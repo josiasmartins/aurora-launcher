@@ -2,7 +2,6 @@
 mod app;
 mod app_ext;
 mod cloud;
-mod gdrive;
 mod sound;
 mod gfx;
 mod winutil;

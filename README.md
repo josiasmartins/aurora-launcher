@@ -48,24 +48,11 @@ Aponte para a pasta do **Google Drive para computador** (detectada sozinha). O A
 `Aurora\Saves` ali dentro (só arquivos mais novos, nunca apaga) antes e depois de cada jogo.
 
 
-## Google Drive (saves na nuvem)
+## Saves na nuvem
 
-O Aurora entra direto na sua conta Google (Configurações → **Conta Google (Drive)** → A, ou ligue
-"Salvar na nuvem" no menu de um jogo). O navegador abre, você escolhe a conta e pronto.
-Os saves ficam organizados em `Aurora/Saves/<Console>/<Jogo>/` no seu Drive, com um `aurora.json` por jogo.
-O Aurora só enxerga o que ele mesmo criou (escopo `drive.file`).
+No menu de um jogo (X), ligue **Salvar na nuvem**. O Aurora usa a pasta sincronizada que já existe no seu PC:
+**OneDrive** (vem com o Windows, sem login extra) ou **Google Drive para computador**. Não precisa de conta nem de credenciais no Aurora.
 
-### Configuração única do desenvolvedor (não é por usuário)
-
-O Google exige um "cliente OAuth" para qualquer app que faça login. Crie um uma vez (grátis, ~5 min):
-
-1. https://console.cloud.google.com → novo projeto → **APIs e serviços** → ativar **Google Drive API**.
-2. **Tela de consentimento OAuth** → Externo → preencha nome (Aurora) e e-mail. Em "Usuários de teste" adicione os e-mails que vão usar
-   (ou clique em *Publicar app* para liberar a qualquer conta).
-3. **Credenciais** → *Criar credenciais* → **ID do cliente OAuth** → tipo **App para computador**.
-4. Baixe o JSON e salve como `google_client.json` ao lado do `Aurora.exe`
-   (ou em `%LOCALAPPDATA%\aurora\Aurora\data\`).
-   Alternativa: compilar com as variáveis `AURORA_GOOGLE_CLIENT_ID` e `AURORA_GOOGLE_CLIENT_SECRET` definidas.
-
-Depois disso, qualquer pessoa só precisa clicar em entrar. Não suba o `google_client.json` para um repositório público
-se não quiser que outros usem a sua cota (o segredo de apps de computador não é confidencial, mas é seu).
+Os saves ficam em `<pasta da nuvem>\Aurora\Saves\<Console>\<Jogo>\` com um `aurora.json` por jogo.
+Antes de abrir o jogo o Aurora traz os saves mais novos; ao fechar, envia. Em Configurações há "Baixar da nuvem os saves de todos os jogos"
+para restaurar tudo num PC novo, e "Pasta da nuvem" para trocar a pasta.

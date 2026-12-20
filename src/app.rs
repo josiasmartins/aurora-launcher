@@ -34,7 +34,6 @@ pub(crate) enum Item {
     GfxScale,
     GfxBackend,
     GfxVsync,
-    CloudDir,
     CloudPick,
     CloudAuto,
     CloudBackup,
@@ -110,10 +109,6 @@ pub struct App {
     pub(crate) closing: bool,
     pub(crate) quiet_until: Option<Instant>,
     pub(crate) cloud_check: Instant,
-    pub(crate) gaccount: Option<String>,
-    pub(crate) gbusy: bool,
-    pub(crate) gtx: crossbeam_channel::Sender<Result<String, String>>,
-    pub(crate) grx: Receiver<Result<String, String>>,
     pub(crate) skip_kill: bool,
 }
 
@@ -198,7 +193,6 @@ impl App {
         let (sig_tx, sig_rx) = unbounded();
         let (cloud_tx, cloud_rx) = unbounded();
         let (relaunch_tx, relaunch_rx) = unbounded();
-        let (gtx, grx) = unbounded();
         let running_flag = Arc::new(AtomicBool::new(false));
         crate::app_ext::spawn_watcher(ctx.clone(), sig_tx, running_flag.clone());
         if cfg.cloud_dir.is_none() {
@@ -225,7 +219,7 @@ impl App {
             accent: [90.0, 80.0, 220.0], frame: 0, want_quit: false,
             ctx: ctx.clone(), browser: Browser::new(), osk: (0, 0), menu_sel: 0, menu_game: 0, pause_sel: 0, pause_at: Instant::now(),
             exit_tx, exit_rx, sig_rx, running_flag, cloud_tx, cloud_rx,
-            relaunch_tx, relaunch_rx, closing: false, skip_kill: false, quiet_until: None, cloud_check: Instant::now(), gaccount: crate::gdrive::account(), gbusy: false, gtx, grx,
+            relaunch_tx, relaunch_rx, closing: false, skip_kill: false, quiet_until: None, cloud_check: Instant::now(),
         };
         app.rebuild_tabs();
         app.rebuild_view(None);
@@ -648,15 +642,7 @@ impl App {
         v.push((Item::GfxBackend, "Gráficos (todos os jogos): renderizador".into(), gl.backend_label().into()));
         v.push((Item::GfxVsync, "Gráficos (todos os jogos): VSync".into(), gl.vsync_label().into()));
         let n_cloud = self.games.iter().filter(|g| g.cloud).count();
-        v.push((Item::CloudDir, "Nuvem dos saves".into(), match (&self.gaccount, self.gbusy) {
-            (_, true) => "Aguardando o login no navegador…".to_string(),
-            (Some(e), _) => format!("Conectada ✓  {e}  —  A para sair"),
-            (None, _) => match &self.cfg.cloud_dir {
-                Some(p) => format!("{} ✓ automático  —  A para usar conta Google", crate::cloud::provider_name(p)),
-                None => "Nenhuma — A para entrar com conta Google".to_string(),
-            },
-        }));
-        v.push((Item::CloudPick, "   Pasta sincronizada (OneDrive / Drive)".into(), match &self.cfg.cloud_dir { Some(p) => p.display().to_string(), None => "A para escolher".into() }));
+        v.push((Item::CloudPick, "Pasta da nuvem (OneDrive / Google Drive)".into(), match &self.cfg.cloud_dir { Some(p) => format!("{} ✓  {}", crate::cloud::provider_name(p), p.display()), None => "Não encontrada — A para escolher".into() }));
         v.push((Item::CloudAuto, "Sincronização automática".into(), format!("{}  ({} jogo(s) marcados)", on(self.cfg.cloud_auto), n_cloud)));
         v.push((Item::CloudBackup, "Enviar saves dos jogos marcados agora".into(), String::new()));
         v.push((Item::CloudRestore, "Baixar da nuvem os saves de todos os jogos".into(), String::new()));
@@ -723,15 +709,6 @@ impl App {
                         self.rebuild_view(None);
                     }
                     Item::Detect => self.start_detect(ctx),
-                    Item::CloudDir => {
-                        if self.gaccount.is_some() {
-                            crate::gdrive::disconnect();
-                            self.gaccount = None;
-                            self.toast("Conta Google desconectada");
-                        } else {
-                            self.start_gconnect();
-                        }
-                    }
                     Item::CloudPick => self.open_browser(BrowseMode::Folder(FolderFor::Cloud)),
                     Item::CloudBackup => {
                         let j = self.cloud_jobs();

@@ -111,18 +111,8 @@ impl App {
         while let Ok(m) = self.cloud_rx.try_recv() {
             self.toast(m);
         }
-        while let Ok(r) = self.grx.try_recv() {
-            self.gbusy = false;
-            match r {
-                Ok(email) => {
-                    self.gaccount = Some(email.clone());
-                    self.toast(format!("Conectado como {email}"));
-                }
-                Err(e) => self.toast(e),
-            }
-        }
         // conecta sozinho assim que o Google Drive aparecer (ex.: logo após instalar e entrar na conta)
-        if self.gaccount.is_none() && self.cfg.cloud_dir.as_ref().map_or(true, |p| !p.is_dir()) && self.cloud_check.elapsed() > Duration::from_secs(5) {
+        if self.cfg.cloud_dir.as_ref().map_or(true, |p| !p.is_dir()) && self.cloud_check.elapsed() > Duration::from_secs(5) {
             self.cloud_check = Instant::now();
             if let Some(d) = cloud::detect_drive() {
                 self.cfg.cloud_dir = Some(d);
@@ -182,35 +172,14 @@ impl App {
             .collect()
     }
 
-    /// Destino ativo dos saves: conta Google conectada no Aurora ou pasta do Drive para computador.
+    /// Destino dos saves: a pasta sincronizada (OneDrive ou Google Drive para computador).
     pub(crate) fn cloud_target(&self) -> Option<cloud::Target> {
-        if self.gaccount.is_some() {
-            Some(cloud::Target::Drive)
-        } else {
-            self.cfg.cloud_dir.clone().map(cloud::Target::Folder)
-        }
-    }
-
-    pub(crate) fn start_gconnect(&mut self) {
-        if self.gbusy {
-            return;
-        }
-        if crate::gdrive::client().is_none() {
-            self.toast("Falta o google_client.json do Aurora — veja o README (Google Drive)");
-            return;
-        }
-        self.gbusy = true;
-        self.toast("Entre na sua conta Google na janela do navegador que abriu…");
-        let (tx, ctx) = (self.gtx.clone(), self.ctx.clone());
-        std::thread::spawn(move || {
-            let _ = tx.send(crate::gdrive::connect());
-            ctx.request_repaint();
-        });
+        self.cfg.cloud_dir.clone().map(cloud::Target::Folder)
     }
 
     pub(crate) fn cloud_job(&mut self, restore: bool, emus: Vec<(String, PathBuf, cloud::GameRef)>, announce: bool) {
         let Some(t) = self.cloud_target() else {
-            self.toast("Conecte sua conta Google em Configurações.");
+            self.toast("Defina a pasta da nuvem em Configurações.");
             return;
         };
         if announce {
@@ -239,7 +208,7 @@ impl App {
     /// Baixa da nuvem os saves de TODOS os jogos guardados lá (serve para um PC novo).
     pub(crate) fn cloud_restore_all(&mut self) {
         let Some(t) = self.cloud_target() else {
-            self.toast("Conecte sua conta Google primeiro.");
+            self.toast("Defina a pasta da nuvem em Configurações.");
             return;
         };
         self.toast("Baixando saves da nuvem…");
@@ -628,7 +597,7 @@ impl App {
                             if self.cloud_target().is_some() {
                                 self.toast("Saves deste jogo serão salvos na nuvem");
                             } else {
-                                self.start_gconnect();
+                                self.toast("Nenhuma pasta de nuvem encontrada: Configurações → Pasta da nuvem");
                             }
                         } else {
                             self.toast("Este jogo não usa mais a nuvem");
