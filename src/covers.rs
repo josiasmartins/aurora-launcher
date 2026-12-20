@@ -223,13 +223,6 @@ fn save_resized(bytes: &[u8], id: &str) -> bool {
 type Indexes = Arc<Mutex<HashMap<String, Option<Arc<Index>>>>>;
 
 fn process(ag: &ureq::Agent, indexes: &Indexes, job: &Job) -> bool {
-    if let Some(local) = &job.local {
-        if let Ok(b) = std::fs::read(local) {
-            if save_resized(&b, &job.id) {
-                return true;
-            }
-        }
-    }
     for thumb in job.thumbs {
         let idx = {
             let mut g = indexes.lock().unwrap();
@@ -252,6 +245,11 @@ fn process(ag: &ureq::Agent, indexes: &Indexes, job: &Job) -> bool {
                     return true;
                 }
             }
+        }
+    }
+    if let Some(local) = &job.local {
+        if let Ok(b) = std::fs::read(local) {
+            return save_resized(&b, &job.id);
         }
     }
     false

@@ -87,7 +87,10 @@ pub fn clean_title(stem: &str) -> String {
 
 /// Lê o TITLE de um arquivo PARAM.SFO (PS3/PS4/PSP).
 pub fn read_sfo_title(path: &Path) -> Option<String> {
-    let d = std::fs::read(path).ok()?;
+    sfo_title_bytes(&std::fs::read(path).ok()?)
+}
+
+fn sfo_title_bytes(d: &[u8]) -> Option<String> {
     if d.len() < 20 || &d[0..4] != b"\0PSF" {
         return None;
     }
@@ -159,6 +162,12 @@ fn sniff_iso(p: &Path) -> Option<&'static str> {
 }
 
 fn pick_system(path: &Path, ext: &str) -> Option<&'static System> {
+    if matches!(ext, "md" | "gen" | "smd") && !is_megadrive_rom(path) {
+        return None;
+    }
+    if ext == "wad" && !is_wii_wad(path) {
+        return None;
+    }
     let cands = systems::candidates(ext);
     match cands.len() {
         0 => return None,
@@ -186,7 +195,7 @@ fn pick_system(path: &Path, ext: &str) -> Option<&'static System> {
 const SKIP_DIRS: &[&str] = &[
     "$recycle.bin", "system volume information", "dev_hdd0", "dev_flash", "dev_flash2", "dev_hdd1", "shaders", "cache",
     "savestates", "saves", "screenshots", "sdmc", "nand", "textures", "memcards", "covers", "node_modules", ".git",
-    "windows", "appdata", "program files", "program files (x86)", "bios", "emulador", "emuladores", "emulator",
+    "windows", "appdata", "steamapps", "steamlibrary", "steam", "epic games", "gog games", "windowsapps", "program files", "program files (x86)", "bios", "emulador", "emuladores", "emulator",
     "emulators", "update", "updates", "dlc", "mods", "mod", "romfs", "exefs", "rpcs3", "eden", "yuzu", "ryujinx", "ppsspp",
     "pcsx2", "xenia", "shadps4", "extracted", "dump", "dumps",
 ];
@@ -271,7 +280,15 @@ pub fn scan(dirs: &[PathBuf], previous: &[Game]) -> Vec<Game> {
                 if !title.contains(' ') && title.chars().count() >= 24 {
                     continue;
                 }
-                push(path, sys.id, title, None);
+                let (mut title, mut cover) = (title, None);
+                if ext == "iso" && (sys.id == "ps3" || sys.id == "psp") {
+                    let (t, c) = iso_meta(&path, sys.id, &game_id(&path));
+                    if let Some(t) = t {
+                        title = t;
+                    }
+                    cover = c;
+                }
+                push(path, sys.id, title, cover);
             }
         }
     }
@@ -324,4 +341,124 @@ fn is_switch_extra(stem: &str) -> bool {
         i += 1;
     }
     false
+}
+
+/// ROMs de Mega Drive têm "SEGA" no cabeçalho (0x100). Evita confundir README.md com jogo.
+fn is_megadrive_rom(p: &Path) -> bool {
+    let Ok(mut f) = File::open(p) else { return false };
+    let Ok(m) = f.metadata() else { return false };
+    if m.len() < 0x200 || m.len() > 64 * 1024 * 1024 {
+        return false;
+    }
+    let mut b = [0u8; 4];
+    // formato .smd tem 512 bytes de cabeçalho extra e embaralha os dados: aceitamos só se achar "SEGA".
+    for off in [0x100u64, 0x100 + 512] {
+        if f.seek(SeekFrom::Start(off)).is_ok() && f.read_exact(&mut b).is_ok() && &b == b"SEGA" {
+            return true;
+        }
+    }
+    false
+}
+
+fn iso_dir_find(f: &mut File, extent: u64, size: usize, name: &str) -> Option<(u64, usize, bool)> {
+    let mut buf = vec![0u8; size.clamp(2048, 262_144)];
+    f.seek(SeekFrom::Start(extent * 2048)).ok()?;
+    let n = f.read(&mut buf).ok()?;
+    let d = &buf[..n];
+    let mut i = 0;
+    while i < d.len() {
+        let len = d[i] as usize;
+        if len == 0 {
+            i = (i / 2048 + 1) * 2048; // registros não cruzam setores
+            continue;
+        }
+        if i + 34 > d.len() {
+            break;
+        }
+        let ext = u32::from_le_bytes([d[i + 2], d[i + 3], d[i + 4], d[i + 5]]) as u64;
+        let sz = u32::from_le_bytes([d[i + 10], d[i + 11], d[i + 12], d[i + 13]]) as usize;
+        let is_dir = d[i + 25] & 2 != 0;
+        let nl = d[i + 32] as usize;
+        if i + 33 + nl <= d.len() {
+            let raw = String::from_utf8_lossy(&d[i + 33..i + 33 + nl]).to_string();
+            let nm = raw.split(';').next().unwrap_or("").to_string();
+            if nm.eq_ignore_ascii_case(name) {
+                return Some((ext, sz, is_dir));
+            }
+        }
+        i += len;
+    }
+    None
+}
+
+/// Lê um arquivo de dentro de uma ISO 9660 (ex.: "PS3_GAME/ICON0.PNG").
+pub fn iso_read(path: &Path, inner: &str, max: usize) -> Option<Vec<u8>> {
+    let mut f = File::open(path).ok()?;
+    let mut pvd = [0u8; 2048];
+    f.seek(SeekFrom::Start(0x8000)).ok()?;
+    f.read_exact(&mut pvd).ok()?;
+    if &pvd[1..6] != b"CD001" {
+        return None;
+    }
+    let mut ext = u32::from_le_bytes([pvd[158], pvd[159], pvd[160], pvd[161]]) as u64;
+    let mut size = u32::from_le_bytes([pvd[166], pvd[167], pvd[168], pvd[169]]) as usize;
+    let parts: Vec<&str> = inner.split('/').collect();
+    for (k, part) in parts.iter().enumerate() {
+        let (e, sz, is_dir) = iso_dir_find(&mut f, ext, size, part)?;
+        if k + 1 == parts.len() {
+            if is_dir || sz > max {
+                return None;
+            }
+            let mut out = vec![0u8; sz];
+            f.seek(SeekFrom::Start(e * 2048)).ok()?;
+            f.read_exact(&mut out).ok()?;
+            return Some(out);
+        }
+        if !is_dir {
+            return None;
+        }
+        ext = e;
+        size = sz;
+    }
+    None
+}
+
+/// Título (PARAM.SFO) e ícone (ICON0.PNG) de uma ISO de PS3/PSP.
+pub fn iso_meta(path: &Path, sys: &str, id: &str) -> (Option<String>, Option<PathBuf>) {
+    let dir = if sys == "ps3" { "PS3_GAME" } else { "PSP_GAME" };
+    let title = iso_read(path, &format!("{dir}/PARAM.SFO"), 1 << 20).and_then(|b| sfo_title_bytes(&b)).map(|t| t.replace(['®', '™'], ""));
+    let icon = iso_read(path, &format!("{dir}/ICON0.PNG"), 8 << 20).and_then(|b| {
+        let d = crate::paths::data_dir().join("icons");
+        std::fs::create_dir_all(&d).ok()?;
+        let out = d.join(format!("{id}.png"));
+        std::fs::write(&out, b).ok()?;
+        Some(out)
+    });
+    (title, icon)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn real_ps3_isos() {
+        let Ok(rd) = std::fs::read_dir("D:\\PS3\\games") else { return };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.extension().map_or(false, |x| x == "iso") {
+                let sniff = sniff_iso(&p);
+                let icon = iso_read(&p, "PS3_GAME/ICON0.PNG", 8 << 20).map(|b| b.len());
+                let title = iso_read(&p, "PS3_GAME/PARAM.SFO", 1 << 20).and_then(|b| sfo_title_bytes(&b));
+                println!("{:?} sniff={:?} icon={:?} title={:?}", p.file_name().unwrap(), sniff, icon, title);
+            }
+        }
+    }
+}
+
+/// WAD de Wii (canal/WiiWare) começa com tamanho 0x20 e tipo "Is", "ib" ou "Bk".
+fn is_wii_wad(p: &Path) -> bool {
+    let Ok(mut f) = File::open(p) else { return false };
+    let mut b = [0u8; 8];
+    f.read_exact(&mut b).is_ok() && b[0..4] == [0, 0, 0, 0x20] && matches!(&b[4..6], b"Is" | b"ib" | b"Bk")
 }
