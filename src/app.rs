@@ -591,6 +591,9 @@ impl App {
             }
             crate::xenia::set_logged(&exe, &logged);
         }
+        if emu.id == "mgba" {
+            crate::mgba::prepare(&exe);
+        }
         if emu.id == "ppsspp" {
             crate::gfx::ppsspp_quiet(&exe);
         }

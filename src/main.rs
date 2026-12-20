@@ -11,6 +11,7 @@ mod vita;
 mod xenia;
 mod firmware;
 mod gfx;
+mod mgba;
 mod winutil;
 mod config;
 mod covers;
