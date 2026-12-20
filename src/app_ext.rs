@@ -116,13 +116,13 @@ impl App {
             self.cloud_boot = true;
             self.cloud_sync_all();
         }
-        // conecta sozinho assim que o Google Drive aparecer (ex.: logo após instalar e entrar na conta)
+        // conecta sozinho assim que o OneDrive aparecer
         if self.cfg.cloud_dir.as_ref().map_or(true, |p| !p.is_dir()) && self.cloud_check.elapsed() > Duration::from_secs(5) {
             self.cloud_check = Instant::now();
             if let Some(d) = cloud::detect_drive() {
                 self.cfg.cloud_dir = Some(d);
                 self.cfg.save();
-                self.toast("Google Drive conectado");
+                self.toast("OneDrive conectado");
             }
         }
     }
@@ -177,7 +177,7 @@ impl App {
             .collect()
     }
 
-    /// Destino dos saves: a pasta sincronizada (OneDrive ou Google Drive para computador).
+    /// Destino dos saves: a pasta sincronizada (OneDrive).
     pub(crate) fn cloud_target(&self) -> Option<cloud::Target> {
         self.cfg.cloud_dir.clone().map(cloud::Target::Folder)
     }
@@ -376,7 +376,7 @@ impl App {
     pub(crate) fn draw_browser(&mut self, ui: &mut egui::Ui, p: &egui::Painter, rect: Rect, u: f32, accent: [u8; 3]) {
         let (title, sub) = match self.browser.mode {
             BrowseMode::Folder(FolderFor::Roms) => ("Escolher pasta de jogos", "A abrir  ·  Y usar a pasta atual  ·  X usar a pasta destacada  ·  B voltar"),
-            BrowseMode::Folder(FolderFor::Cloud) => ("Escolher pasta do Google Drive", "A abrir  ·  Y usar a pasta atual  ·  X usar a pasta destacada  ·  B voltar"),
+            BrowseMode::Folder(FolderFor::Cloud) => ("Escolher a pasta da nuvem", "A abrir  ·  Y usar a pasta atual  ·  X usar a pasta destacada  ·  B voltar"),
             BrowseMode::Exe(_) => ("Escolher o executável do emulador", "A abrir/selecionar  ·  B voltar"),
         };
         let path = self.browser.cwd.as_ref().map(|c| c.display().to_string()).unwrap_or_else(|| "Este computador".into());

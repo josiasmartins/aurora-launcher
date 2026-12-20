@@ -43,16 +43,14 @@ Em Configurações define-se o perfil global (resolução, renderizador, VSync).
 O Aurora grava o perfil na configuração do emulador antes de abrir o jogo (com cópia `.aurora.bak`) e restaura os valores originais
 quando o perfil volta a "Padrão". Suportados: PCSX2, RPCS3, PPSSPP, Xenia, Ryujinx e Eden/Yuzu (renderizador e VSync).
 
-## Saves na nuvem
-Aponte para a pasta do **Google Drive para computador** (detectada sozinha). O Aurora copia os saves dos emuladores para
-`Aurora\Saves` ali dentro (só arquivos mais novos, nunca apaga) antes e depois de cada jogo.
+## Saves na nuvem (OneDrive, automático)
 
+O Aurora usa a pasta do **OneDrive** que já vem no Windows: sem login, sem conta extra e sem configuração.
+Tudo é automático: ao abrir, ele baixa da nuvem o que estiver mais novo e envia o que só existe no PC;
+antes de cada jogo traz os saves mais novos e, ao fechar, envia os novos.
 
-## Saves na nuvem
+Organização: `OneDrive\Aurora\Saves\<Console>\<Jogo>\` (com um `aurora.json` por jogo). Cartões de memória que não separam por jogo
+(PS2) ficam em `_Compartilhado` do console. Save states não vão para a nuvem. Só copia arquivos mais novos e nunca apaga nada.
 
-No menu de um jogo (X), ligue **Salvar na nuvem**. O Aurora usa a pasta sincronizada que já existe no seu PC:
-**OneDrive** (vem com o Windows, sem login extra) ou **Google Drive para computador**. Não precisa de conta nem de credenciais no Aurora.
-
-Os saves ficam em `<pasta da nuvem>\Aurora\Saves\<Console>\<Jogo>\` com um `aurora.json` por jogo.
-Antes de abrir o jogo o Aurora traz os saves mais novos; ao fechar, envia. Em Configurações há "Baixar da nuvem os saves de todos os jogos"
-para restaurar tudo num PC novo, e "Pasta da nuvem" para trocar a pasta.
+No menu de um jogo (X) dá para desligar a sincronização daquele jogo ou enviar/baixar na hora. Em Configurações:
+"Baixar da nuvem os saves de todos os jogos" (útil num PC novo) e "Pasta da nuvem" para escolher outra pasta.

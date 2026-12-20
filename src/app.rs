@@ -643,7 +643,7 @@ impl App {
         v.push((Item::GfxBackend, "Gráficos (todos os jogos): renderizador".into(), gl.backend_label().into()));
         v.push((Item::GfxVsync, "Gráficos (todos os jogos): VSync".into(), gl.vsync_label().into()));
         let n_cloud = self.games.iter().filter(|g| g.cloud_on()).count();
-        v.push((Item::CloudPick, "Pasta da nuvem (OneDrive / Google Drive)".into(), match &self.cfg.cloud_dir { Some(p) => format!("{} ✓  {}", crate::cloud::provider_name(p), p.display()), None => "Não encontrada — A para escolher".into() }));
+        v.push((Item::CloudPick, "Pasta da nuvem (OneDrive)".into(), match &self.cfg.cloud_dir { Some(p) => format!("{} ✓  {}", crate::cloud::provider_name(p), p.display()), None => "Não encontrada — A para escolher".into() }));
         v.push((Item::CloudAuto, "Sincronização automática".into(), format!("{}  ({} jogo(s))", on(self.cfg.cloud_auto), n_cloud)));
         v.push((Item::CloudBackup, "Enviar saves para a nuvem agora".into(), String::new()));
         v.push((Item::CloudRestore, "Baixar da nuvem os saves de todos os jogos".into(), String::new()));

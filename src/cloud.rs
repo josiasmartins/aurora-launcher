@@ -1,4 +1,4 @@
-//! Backup de saves em uma pasta sincronizada (Google Drive para computador).
+//! Backup de saves em uma pasta sincronizada (OneDrive).
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -9,35 +9,19 @@ fn docs() -> PathBuf {
     directories::UserDirs::new().and_then(|u| u.document_dir().map(|p| p.to_path_buf())).unwrap_or_default()
 }
 
-/// Procura a pasta do Google Drive para computador.
+/// Procura a pasta do OneDrive (já vem configurada no Windows: nenhuma conta nem instalação extra).
 pub fn detect_drive() -> Option<PathBuf> {
-    let mut c: Vec<PathBuf> = vec![];
-    for l in b'D'..=b'Z' {
-        for n in ["My Drive", "Meu Drive"] {
-            c.push(PathBuf::from(format!("{}:\\{n}", l as char)));
-        }
-    }
-    if let Some(u) = directories::UserDirs::new() {
-        for n in ["Google Drive", "My Drive", "Meu Drive"] {
-            c.push(u.home_dir().join(n));
-        }
-    }
-    if let Some(p) = c.into_iter().find(|p| p.is_dir()) {
-        return Some(p);
-    }
-    // OneDrive já vem configurado no Windows 10/11: nenhuma conta nem instalação extra
     for var in ["OneDriveConsumer", "OneDrive"] {
         if let Some(p) = std::env::var_os(var).map(PathBuf::from).filter(|p| p.is_dir()) {
             return Some(p);
         }
     }
-    None
+    directories::UserDirs::new().map(|u| u.home_dir().join("OneDrive")).filter(|p| p.is_dir())
 }
 
-/// Nome amigável do serviço da pasta de nuvem.
+/// Nome amigável da pasta de nuvem.
 pub fn provider_name(p: &Path) -> &'static str {
-    let s = p.to_string_lossy().to_lowercase();
-    if s.contains("onedrive") { "OneDrive" } else { "Google Drive" }
+    if p.to_string_lossy().to_lowercase().contains("onedrive") { "OneDrive" } else { "Pasta sincronizada" }
 }
 
 /// Pastas de saves de cada emulador: (rótulo, caminho).
@@ -195,7 +179,7 @@ pub fn list_cloud(cloud: &Path) -> Vec<(GameRef, String)> {
     v
 }
 
-/// Onde ficam os saves: uma pasta sincronizada pelo OneDrive ou pelo Google Drive para computador.
+/// Onde ficam os saves: uma pasta sincronizada (OneDrive).
 #[derive(Clone)]
 pub enum Target {
     Folder(PathBuf),
@@ -242,7 +226,7 @@ mod tests {
         std::fs::create_dir_all(sd.join("BLUS99999-OUTRO")).unwrap();
         std::fs::write(sd.join("BLUS30769-AUTO/DATA.BIN"), b"bleach").unwrap();
         std::fs::write(sd.join("BLUS99999-OUTRO/DATA.BIN"), b"outro").unwrap();
-        let drive = t.join("Meu Drive");
+        let drive = t.join("OneDrive");
         std::fs::create_dir_all(&drive).unwrap();
         let exe = emu.join("rpcs3.exe");
         let g = GameRef { system: "PlayStation 3".into(), title: "BLEACH: Soul Resurreccion".into(), code: Some("BLUS30769".into()) };
