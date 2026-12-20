@@ -26,7 +26,11 @@ pub static EMUS: &[Emu] = &[
     Emu { id: "pcsx2", name: "PCSX2", prefixes: &["pcsx2"], args: &["-batch", "{fs}", "--", "{rom}"], fs_args: &["-fullscreen"] },
     Emu { id: "ppsspp", name: "PPSSPP", prefixes: &["ppsspp"], args: &["{rom}"], fs_args: &["--fullscreen"] },
     Emu { id: "xenia", name: "Xenia", prefixes: &["xenia"], args: &["{rom}"], fs_args: &["--fullscreen=true"] },
-    Emu { id: "dolphin", name: "Dolphin", prefixes: &["dolphin"], args: &["-b", "-e", "{rom}"], fs_args: &[] },
+    Emu { id: "vita3k", name: "Vita3K", prefixes: &["vita3k"], args: &[], fs_args: &[] },
+    Emu { id: "dolphin", name: "Dolphin", prefixes: &["dolphin"], // -C responde de antemão o que o Dolphin perguntaria numa janela
+        args: &["-C", "Dolphin.Analytics.PermissionAsked=True", "-C", "Dolphin.Analytics.Enabled=False",
+                "-C", "Dolphin.Interface.ConfirmStop=False", "-C", "Dolphin.Interface.UsePanicHandlers=False", "-b", "-e", "{rom}"],
+        fs_args: &["-C", "Dolphin.Display.Fullscreen=True"] },
     Emu { id: "duckstation", name: "DuckStation", prefixes: &["duckstation"], args: &["-batch", "{fs}", "--", "{rom}"], fs_args: &["-fullscreen"] },
     Emu { id: "azahar", name: "Azahar (3DS)", prefixes: &["azahar", "lime3ds", "citra"], args: &["{rom}"], fs_args: &["-f"] },
     Emu { id: "melonds", name: "melonDS", prefixes: &["melonds"], args: &["{rom}"], fs_args: &["-f"] },
@@ -117,6 +121,9 @@ pub fn build_command(exe: &Path, emu: &Emu, sys: &System, rom_arg: &Path, fullsc
         core_path = core.to_string_lossy().to_string();
     }
     let mut cmd = Command::new(exe);
+    if emu.id == "vita3k" {
+        cmd.args(crate::vita::launch_args(exe, rom_arg, fullscreen));
+    }
     for a in emu.args {
         match *a {
             "{rom}" => { cmd.arg(rom_arg); }

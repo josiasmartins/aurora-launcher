@@ -100,7 +100,7 @@ fn sfo_title_bytes(d: &[u8]) -> Option<String> {
     sfo_get(d, "TITLE")
 }
 
-fn sfo_get(d: &[u8], key: &str) -> Option<String> {
+pub(crate) fn sfo_get(d: &[u8], key: &str) -> Option<String> {
     if d.len() < 20 || &d[0..4] != b"\0PSF" {
         return None;
     }
@@ -206,7 +206,7 @@ pub(crate) const SKIP_DIRS: &[&str] = &[
     "$recycle.bin", "system volume information", "dev_hdd0", "dev_flash", "dev_flash2", "dev_hdd1", "shaders", "cache",
     "savestates", "saves", "screenshots", "sdmc", "nand", "textures", "memcards", "covers", "node_modules", ".git",
     "windows", "appdata", "steamapps", "steamlibrary", "steam", "epic games", "gog games", "windowsapps", "program files", "program files (x86)", "bios", "emulador", "emuladores", "emulator",
-    "emulators", "update", "updates", "dlc", "mods", "mod", "romfs", "exefs", "rpcs3", "eden", "yuzu", "ryujinx", "ppsspp",
+    "emulators", "update", "updates", "dlc", "mods", "mod", "romfs", "exefs", "rpcs3", "vita3k", "patch", "addcont", "eden", "yuzu", "ryujinx", "ppsspp",
     "pcsx2", "xenia", "shadps4", "extracted", "dump", "dumps",
 ];
 
@@ -222,6 +222,15 @@ fn find_ci(dir: &Path, name: &str) -> Option<PathBuf> {
 
 /// Detecta jogo de PS3/PS4 em formato de pasta.
 fn folder_game(dir: &Path) -> Option<(&'static str, String, Option<PathBuf>)> {
+    // PS Vita extraído: mesma estrutura do PS4, mas o código do jogo é PCSxnnnnn (ou está numa pasta do Vita)
+    if find_ci(dir, "eboot.bin").is_some() && find_ci(dir, "sce_sys").is_some() {
+        if let Some(m) = crate::vita::read(dir) {
+            let in_vita = systems::hint_from_path(&dir.join("eboot.bin")).map_or(false, |s| s.id == "psvita");
+            if m.title_id.starts_with("PCS") || in_vita {
+                return Some(("psvita", m.title.unwrap_or_default(), find_ci(&dir.join("sce_sys"), "icon0.png")));
+            }
+        }
+    }
     if let Some(ps3) = find_ci(dir, "PS3_GAME") {
         let title = find_ci(&ps3, "PARAM.SFO").and_then(|p| read_sfo_title(&p));
         return Some(("ps3", title.unwrap_or_default(), find_ci(&ps3, "ICON0.PNG")));
@@ -281,6 +290,15 @@ pub fn scan(dirs: &[PathBuf], previous: &[Game]) -> Vec<Game> {
                 continue;
             }
             let ext = path.extension().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
+            // PS Vita: .vpk em qualquer lugar; .zip só dentro de uma pasta do Vita
+            if ext == "vpk" || (ext == "zip" && systems::hint_from_path(&path).map_or(false, |s| s.id == "psvita")) {
+                if let Some(m) = crate::vita::read(&path) {
+                    let stem = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+                    let cover = m.icon.as_ref().and_then(|b| save_icon(&game_id(&path), b));
+                    push(path, "psvita", m.title.unwrap_or_else(|| clean_title(&stem)), cover);
+                }
+                continue;
+            }
             if let Some(sys) = pick_system(&path, &ext) {
                 let stem = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
                 if sys.id == "switch" && is_switch_extra(&stem) {
@@ -438,14 +456,16 @@ pub fn iso_read(path: &Path, inner: &str, max: usize) -> Option<Vec<u8>> {
 pub fn iso_meta(path: &Path, sys: &str, id: &str) -> (Option<String>, Option<PathBuf>) {
     let dir = if sys == "ps3" { "PS3_GAME" } else { "PSP_GAME" };
     let title = iso_read(path, &format!("{dir}/PARAM.SFO"), 1 << 20).and_then(|b| sfo_title_bytes(&b)).map(|t| t.replace(['®', '™'], ""));
-    let icon = iso_read(path, &format!("{dir}/ICON0.PNG"), 8 << 20).and_then(|b| {
-        let d = crate::paths::data_dir().join("icons");
-        std::fs::create_dir_all(&d).ok()?;
-        let out = d.join(format!("{id}.png"));
-        std::fs::write(&out, b).ok()?;
-        Some(out)
-    });
+    let icon = iso_read(path, &format!("{dir}/ICON0.PNG"), 8 << 20).and_then(|b| save_icon(id, &b));
     (title, icon)
+}
+
+fn save_icon(id: &str, bytes: &[u8]) -> Option<PathBuf> {
+    let d = crate::paths::data_dir().join("icons");
+    std::fs::create_dir_all(&d).ok()?;
+    let out = d.join(format!("{id}.png"));
+    std::fs::write(&out, bytes).ok()?;
+    Some(out)
 }
 
 #[cfg(test)]

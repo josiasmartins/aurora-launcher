@@ -501,7 +501,7 @@ impl App {
         if emu.id == "rpcs3" && crate::gfx::fix_rpcs3_pad(&exe) {
             self.toast("Controle Xbox configurado no RPCS3".to_string());
         }
-        if (emu.id == "duckstation" || emu.id == "rpcs3") && self.fw.is_some() {
+        if ["duckstation", "rpcs3", "vita3k"].contains(&emu.id) && self.fw.is_some() {
             self.toast("Ainda preparando o console… o jogo abre em seguida".to_string());
             return;
         }
@@ -516,6 +516,17 @@ impl App {
             let (exe, work) = (exe.clone(), crate::paths::data_dir());
             self.fetch_firmware(ctx, idx, "Baixando o firmware oficial do PS3 (200 MB)…", move || crate::firmware::ps3_install(&exe, &work));
             return;
+        }
+        if emu.id == "dolphin" {
+            crate::dolphin::prepare(&exe);
+        }
+        if emu.id == "vita3k" {
+            crate::vita::prepare(&exe);
+            if crate::vita::firmware_missing(&exe) {
+                let (exe, work) = (exe.clone(), crate::paths::data_dir());
+                self.fetch_firmware(ctx, idx, "Baixando o firmware oficial do PS Vita (190 MB)…", move || crate::vita::install_firmware(&exe, &work));
+                return;
+            }
         }
         if let Some(name) = self.cfg.player(0) {
             crate::xenia::apply_name(emu.id, &exe, name);

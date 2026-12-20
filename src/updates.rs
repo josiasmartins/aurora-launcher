@@ -5,7 +5,7 @@ use std::collections::HashMap;
 pub const APP_ID: &str = "aurora";
 pub const APP_REPO: &str = "josiasmartins/aurora-launcher";
 /// Projetos que publicam compilações contínuas (quase diárias), sem versão estável: não geram aviso.
-const ROLLING: &[&str] = &["rpcs3", "xenia", "duckstation"];
+const ROLLING: &[&str] = &["rpcs3", "xenia", "duckstation", "vita3k"];
 
 #[derive(Clone)]
 pub struct Update {

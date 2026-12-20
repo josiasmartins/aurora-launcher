@@ -85,6 +85,10 @@ O Aurora abre o DuckStation já configurado, sem assistente e com o controle map
 
 Se o RPCS3 ainda não tiver firmware, o Aurora baixa o pacote oficial do servidor da Sony e o instala sem mostrar janelas.
 
+## PS Vita
+
+Com o Vita3K (na Loja de emuladores), o Aurora lista os jogos que você extraiu do seu console: `.vpk`, `.zip` (dentro de uma pasta `PSVITA`) ou a pasta do jogo. O firmware oficial é baixado da Sony na primeira vez. Pacotes `.pkg` da loja são criptografados e não são compatíveis.
+
 ## Capas
 
 Baixadas sozinhas e mostradas inteiras, no formato da caixa de cada console (o Switch ainda não tem fonte automática). No PS3 é usada a capa da caixa (base pública [GameTDB](https://www.gametdb.com)), achada pelo código gravado no jogo; o ícone interno só aparece enquanto ela não for baixada.

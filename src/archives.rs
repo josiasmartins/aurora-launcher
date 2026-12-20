@@ -24,7 +24,7 @@ fn safe_contents(names: &[&str]) -> bool {
         && files.iter().any(|n| GAME.contains(&ext(n).as_str()))
 }
 
-fn tar() -> Command {
+pub(crate) fn tar() -> Command {
     let root = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| "C:\\Windows".into());
     let mut c = Command::new(root.join("System32").join("tar.exe"));
     c.creation_flags(0x0800_0000); // sem janela

@@ -26,6 +26,7 @@ pub static PKGS: &[Pkg] = &[
     Pkg { id: "pcsx2", name: "PCSX2", desc: "PlayStation 2", icon: include_bytes!("../assets/emu/pcsx2.png"), repo: "PCSX2/pcsx2", want: &["windows-x64-qt"], deny: &["symbols"] },
     Pkg { id: "duckstation", name: "DuckStation", desc: "PlayStation 1", icon: include_bytes!("../assets/emu/duckstation.png"), repo: "stenzek/duckstation", want: &["windows-x64-release"], deny: &["symbols"] },
     Pkg { id: "ppsspp", name: "PPSSPP", desc: "PSP", icon: include_bytes!("../assets/emu/ppsspp.png"), repo: "hrydgard/ppsspp", want: &["windows-x64"], deny: &[] },
+    Pkg { id: "vita3k", name: "Vita3K", desc: "PlayStation Vita", icon: include_bytes!("../assets/emu/vita3k.png"), repo: "Vita3K/Vita3K", want: &["windows-latest.zip"], deny: &["arm64"] },
     Pkg { id: "shadps4", name: "shadPS4", desc: "PlayStation 4", icon: include_bytes!("../assets/emu/shadps4.png"), repo: "shadps4-emu/shadPS4", want: &["win64-sdl"], deny: &[] },
     Pkg { id: "xenia", name: "Xenia Canary", desc: "Xbox 360", icon: include_bytes!("../assets/emu/xenia.png"), repo: "xenia-canary/xenia-canary-releases", want: &["xenia_canary_windows"], deny: &[] },
     Pkg { id: "azahar", name: "Azahar", desc: "Nintendo 3DS", icon: include_bytes!("../assets/emu/azahar.png"), repo: "azahar-emu/azahar", want: &["azahar-windows-msvc"], deny: &["installer", "libretro"] },
