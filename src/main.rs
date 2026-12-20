@@ -7,6 +7,7 @@ mod sound;
 mod store;
 mod updates;
 mod xenia;
+mod firmware;
 mod gfx;
 mod winutil;
 mod config;

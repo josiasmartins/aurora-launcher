@@ -79,7 +79,11 @@ Um `.zip` ou `.7z` dentro da pasta de um console (ex.: `D:\PS1`) é descompactad
 
 ## PS1
 
-O Aurora abre o DuckStation já configurado, sem assistente e com o controle mapeado. É preciso a BIOS do seu próprio console (ex.: `scph5501.bin`): deixe o arquivo na pasta `PS1` e o Aurora a coloca no lugar.
+O Aurora abre o DuckStation já configurado, sem assistente e com o controle mapeado. Se houver a BIOS do seu console na pasta `PS1` (ex.: `scph5501.bin`), ela é usada; se não houver, o Aurora baixa a [OpenBIOS](https://github.com/grumpycoders/pcsx-redux/tree/main/src/mips/openbios), livre e gratuita, com compatibilidade menor que a original.
+
+## PS3
+
+Se o RPCS3 ainda não tiver firmware, o Aurora baixa o pacote oficial do servidor da Sony e o instala sem mostrar janelas.
 
 ## Capas
 

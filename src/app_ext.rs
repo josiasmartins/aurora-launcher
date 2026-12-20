@@ -132,6 +132,15 @@ impl App {
             self.cfg.xenia_profiles.insert(name, xuid);
             self.cfg.save();
         }
+        if let Some((result, game)) = self.fw.as_ref().and_then(|(r, g)| r.try_recv().ok().map(|x| (x, *g))) {
+            self.fw = None;
+            match result {
+                Ok(()) => {
+                    let _ = self.relaunch_tx.send(game);
+                }
+                Err(e) => self.toast(e),
+            }
+        }
         if self.setup_rx.as_ref().map_or(false, |r| r.try_recv().is_ok()) {
             self.setup_rx = None;
             while let Ok((name, xuid)) = self.profile_rx.try_recv() {
@@ -827,6 +836,17 @@ impl App {
             }
             let _ = tx.send(());
             c2.request_repaint();
+        });
+    }
+
+    pub(crate) fn fetch_firmware(&mut self, ctx: &Context, game: usize, msg: &str, work: impl FnOnce() -> Result<(), String> + Send + 'static) {
+        let (tx, rx) = crossbeam_channel::unbounded();
+        self.fw = Some((rx, game));
+        self.toast(msg.to_string());
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(work());
+            ctx.request_repaint();
         });
     }
 

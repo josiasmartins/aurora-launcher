@@ -39,7 +39,7 @@ fn section(lines: &mut Vec<String>, name: &str) -> (usize, usize) {
     (start, end)
 }
 
-fn set(lines: &mut Vec<String>, sec: &str, key: &str, value: &str) {
+pub(crate) fn set(lines: &mut Vec<String>, sec: &str, key: &str, value: &str) {
     let (a, b) = section(lines, sec);
     let line = format!("{key} = {value}");
     match (a..b).find(|&i| lines[i].split_once('=').map_or(false, |(k, _)| k.trim() == key)) {
@@ -83,9 +83,9 @@ fn find_bios(dirs: &[PathBuf]) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Deixa o DuckStation pronto. `false` = não há BIOS (o emulador só mostraria uma janela de erro).
-pub fn prepare(exe: &Path, rom_dirs: &[PathBuf]) -> bool {
-    let Some(data) = data_dir(exe) else { return true };
+/// Deixa o DuckStation pronto. `Err(pasta)` = não há BIOS nenhuma ali (o emulador só mostraria uma janela de erro).
+pub fn prepare(exe: &Path, rom_dirs: &[PathBuf]) -> Result<(), PathBuf> {
+    let Some(data) = data_dir(exe) else { return Ok(()) };
     let bios = data.join("bios");
     let _ = std::fs::create_dir_all(&bios);
     let ini = data.join("settings.ini");
@@ -100,7 +100,7 @@ pub fn prepare(exe: &Path, rom_dirs: &[PathBuf]) -> bool {
         s.lines().find_map(|l| l.split_once('=').filter(|(k, _)| k.trim() == "SearchDirectory").map(|(_, v)| data.join(v.trim())))
     });
     if has(&bios) || custom.map_or(false, |c| has(&c)) {
-        return true;
+        return Ok(());
     }
     let found = find_bios(rom_dirs);
     for f in &found {
@@ -108,7 +108,7 @@ pub fn prepare(exe: &Path, rom_dirs: &[PathBuf]) -> bool {
             let _ = std::fs::copy(f, bios.join(n));
         }
     }
-    has(&bios)
+    if has(&bios) { Ok(()) } else { Err(bios) }
 }
 
 #[cfg(test)]
@@ -139,7 +139,7 @@ mod tests {
     #[ignore]
     fn real_duck() {
         let exe = PathBuf::from(std::env::var("AURORA_DUCK").unwrap());
-        println!("tem BIOS: {}", prepare(&exe, &[]));
+        println!("tem BIOS: {}", prepare(&exe, &[]).is_ok());
         let mut c = std::process::Command::new(&exe).current_dir(exe.parent().unwrap()).spawn().unwrap();
         std::thread::sleep(std::time::Duration::from_secs(20));
         let _ = c.kill();

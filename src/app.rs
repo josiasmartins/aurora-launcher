@@ -119,6 +119,8 @@ pub struct App {
     pub(crate) osk_name: Option<usize>,
     pub(crate) profile_tried: bool,
     pub(crate) onboarding: bool,
+    /// Baixando BIOS/firmware: (resultado, jogo a abrir depois).
+    pub(crate) fw: Option<(Receiver<Result<(), String>>, usize)>,
     /// Maiúsculas no teclado da tela: 0 não, 1 só a próxima letra, 2 travado.
     pub(crate) osk_caps: u8,
     pub(crate) setup_rx: Option<Receiver<()>>,
@@ -251,7 +253,7 @@ impl App {
             accent: [90.0, 80.0, 220.0], frame: 0, want_quit: false,
             ctx: ctx.clone(), browser: Browser::new(), osk: (0, 0), menu_sel: 0, menu_game: 0, pause_sel: 0, pause_at: Instant::now(),
             exit_tx, exit_rx, sig_rx, running_flag, cloud_tx, cloud_rx,
-            relaunch_tx, relaunch_rx, profile_tx, profile_rx, closing: false, skip_kill: false, quiet_until: None, cloud_check: Instant::now(), cloud_boot: false, osk_name: None, profile_tried: false, onboarding: false, osk_caps: 0, setup_rx: None, pending_launch: None, updates: vec![], updates_rx: None, store_icons: HashMap::new(), last_act: None, store_sel: 0, store_info: HashMap::new(), store_info_rx: None, store_prog: None, store_rx: None, store_err: HashMap::new(), splash_t0: None, splash_skip: None,
+            relaunch_tx, relaunch_rx, profile_tx, profile_rx, closing: false, skip_kill: false, quiet_until: None, cloud_check: Instant::now(), cloud_boot: false, osk_name: None, profile_tried: false, onboarding: false, fw: None, osk_caps: 0, setup_rx: None, pending_launch: None, updates: vec![], updates_rx: None, store_icons: HashMap::new(), last_act: None, store_sel: 0, store_info: HashMap::new(), store_info_rx: None, store_prog: None, store_rx: None, store_err: HashMap::new(), splash_t0: None, splash_skip: None,
         };
         app.rebuild_tabs();
         app.rebuild_view(None);
@@ -499,8 +501,20 @@ impl App {
         if emu.id == "rpcs3" && crate::gfx::fix_rpcs3_pad(&exe) {
             self.toast("Controle Xbox configurado no RPCS3".to_string());
         }
-        if emu.id == "duckstation" && !crate::duck::prepare(&exe, &self.cfg.rom_dirs) {
-            self.toast("PS1: falta a BIOS do seu console. Copie o arquivo (ex.: scph5501.bin) para a pasta PS1".to_string());
+        if (emu.id == "duckstation" || emu.id == "rpcs3") && self.fw.is_some() {
+            self.toast("Ainda preparando o console… o jogo abre em seguida".to_string());
+            return;
+        }
+        // o que falta além do jogo é baixado sozinho; o jogo abre quando terminar
+        if emu.id == "duckstation" {
+            if let Err(bios) = crate::duck::prepare(&exe, &self.cfg.rom_dirs) {
+                self.fetch_firmware(ctx, idx, "Preparando o PS1…", move || crate::firmware::openbios(&bios));
+                return;
+            }
+        }
+        if emu.id == "rpcs3" && crate::firmware::ps3_missing(&exe) {
+            let (exe, work) = (exe.clone(), crate::paths::data_dir());
+            self.fetch_firmware(ctx, idx, "Baixando o firmware oficial do PS3 (200 MB)…", move || crate::firmware::ps3_install(&exe, &work));
             return;
         }
         if let Some(name) = self.cfg.player(0) {
@@ -1024,7 +1038,7 @@ impl eframe::App for App {
 
         // Repintura sob demanda: a interface só se redesenha quando algo muda.
         // O controle e as threads de fundo acordam a interface sozinhos (request_repaint).
-        let busy = animating || self.pad.active() || self.scan_rx.is_some() || self.detect_rx.is_some() || !self.queued.is_empty() || self.toast.is_some() || self.splash_t0.is_some() || self.store_prog.is_some() || self.setup_rx.is_some();
+        let busy = animating || self.pad.active() || self.scan_rx.is_some() || self.detect_rx.is_some() || !self.queued.is_empty() || self.toast.is_some() || self.splash_t0.is_some() || self.store_prog.is_some() || self.setup_rx.is_some() || self.fw.is_some();
         let ms = if self.running.is_some() {
             if self.screen == Screen::Pause {
                 16

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM, RECT};
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetClientRect, GetWindowLongPtrW, GetWindowThreadProcessId, IsWindowVisible, PostMessageW, SetLayeredWindowAttributes,
+    EnumWindows, GetClientRect, GetWindowLongPtrW, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, PostMessageW, SetLayeredWindowAttributes,
     SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, HWND_BOTTOM, LWA_ALPHA, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, WM_CHAR, WM_LBUTTONDOWN,
     WM_LBUTTONUP, WM_MOUSEMOVE, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
@@ -124,6 +124,32 @@ pub(crate) fn window_of(pid: u32) -> Option<HWND> {
     let mut f = Find { pid, hwnd: std::ptr::null_mut() };
     unsafe { EnumWindows(Some(enum_cb), &mut f as *mut Find as LPARAM) };
     (!f.hwnd.is_null()).then_some(f.hwnd)
+}
+
+/// Deixa invisíveis as janelas de um processo (menos a que tiver `keep` no título) e devolve os títulos.
+pub(crate) fn hide_windows(pid: u32, keep: &str) -> Vec<String> {
+    unsafe extern "system" fn all(h: HWND, l: LPARAM) -> BOOL {
+        let f = &mut *(l as *mut (u32, Vec<HWND>));
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(h, &mut pid);
+        if pid == f.0 && IsWindowVisible(h) != 0 {
+            f.1.push(h);
+        }
+        1
+    }
+    let mut f: (u32, Vec<HWND>) = (pid, vec![]);
+    unsafe { EnumWindows(Some(all), &mut f as *mut _ as LPARAM) };
+    f.1.iter()
+        .map(|&h| {
+            let mut t = [0u16; 128];
+            let n = unsafe { GetWindowTextW(h, t.as_mut_ptr(), 128) }.max(0) as usize;
+            let title = String::from_utf16_lossy(&t[..n]);
+            if !title.contains(keep) {
+                hide(h);
+            }
+            title
+        })
+        .collect()
 }
 
 /// Totalmente transparente, fora da barra de tarefas, sem roubar o foco e atrás de tudo.
