@@ -499,6 +499,10 @@ impl App {
         if emu.id == "rpcs3" && crate::gfx::fix_rpcs3_pad(&exe) {
             self.toast("Controle Xbox configurado no RPCS3".to_string());
         }
+        if emu.id == "duckstation" && !crate::duck::prepare(&exe, &self.cfg.rom_dirs) {
+            self.toast("PS1: falta a BIOS do seu console. Copie o arquivo (ex.: scph5501.bin) para a pasta PS1".to_string());
+            return;
+        }
         if let Some(name) = self.cfg.player(0) {
             crate::xenia::apply_name(emu.id, &exe, name);
         }

@@ -11,6 +11,7 @@ mod gfx;
 mod winutil;
 mod config;
 mod covers;
+mod duck;
 mod emulators;
 mod input;
 mod library;

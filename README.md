@@ -77,6 +77,10 @@ Na primeira abertura o Aurora pede o nome do seu usuário e configura sozinho, e
 
 Um `.zip` ou `.7z` dentro da pasta de um console (ex.: `D:\PS1`) é descompactado sozinho, numa pasta ao lado; o original é mantido. Arquivos com senha ou que tragam programas são ignorados.
 
+## PS1
+
+O Aurora abre o DuckStation já configurado, sem assistente e com o controle mapeado. É preciso a BIOS do seu próprio console (ex.: `scph5501.bin`): deixe o arquivo na pasta `PS1` e o Aurora a coloca no lugar.
+
 ## Capas
 
 Baixadas sozinhas e mostradas inteiras, no formato da caixa de cada console (o Switch ainda não tem fonte automática). No PS3 é usada a capa da caixa (base pública [GameTDB](https://www.gametdb.com)), achada pelo código gravado no jogo; o ícone interno só aparece enquanto ela não for baixada.
