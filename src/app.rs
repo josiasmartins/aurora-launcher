@@ -786,7 +786,8 @@ impl eframe::App for App {
         if self.running.is_some() && self.screen == Screen::Pause {
             ctx.request_repaint_after(Duration::from_millis(8));
         } else if self.running.is_some() {
-            ctx.request_repaint_after(Duration::from_millis(500));
+            let focused = ctx.input(|i| i.viewport().focused.unwrap_or(true));
+            ctx.request_repaint_after(Duration::from_millis(if focused { 16 } else { 500 }));
         } else if animating || self.pad.active() || self.scan_rx.is_some() || self.detect_rx.is_some() || !self.queued.is_empty() {
             ctx.request_repaint_after(Duration::from_millis(16));
         } else {
@@ -840,10 +841,13 @@ impl App {
 
         if let Some(r) = &self.running {
             let title = self.games[r.game].title.clone();
-            painter.rect_filled(rect, 0.0, Color32::from_rgba_unmultiplied(6, 6, 12, 245));
-            spinner(&painter, Pos2::new(rect.center().x, rect.center().y - 90.0 * u), 36.0 * u, ui.input(|i| i.time), rgba(accent, 255));
-            text(&painter, rect.center(), Align2::CENTER_CENTER, &title, bold(54.0 * u), Color32::WHITE);
-            text(&painter, Pos2::new(rect.center().x, rect.center().y + 56.0 * u), Align2::CENTER_CENTER, "Jogando…  Segure SELECT + START (ou Ctrl+Alt+Q) para abrir o menu", reg(24.0 * u), Color32::from_gray(170));
+            painter.rect_filled(rect, 0.0, Color32::from_rgb(8, 8, 15));
+            let t = ui.input(|i| i.time);
+            let glow_a = (40.0 + 25.0 * (t * 2.0).sin()) as u8;
+            painter.circle_filled(Pos2::new(rect.center().x, rect.center().y - 70.0 * u), 70.0 * u, rgba(accent, glow_a / 4));
+            spinner(&painter, Pos2::new(rect.center().x, rect.center().y - 70.0 * u), 34.0 * u, t, rgba(accent, 255));
+            text(&painter, Pos2::new(rect.center().x, rect.center().y + 30.0 * u), Align2::CENTER_CENTER, &title, bold(54.0 * u), Color32::WHITE);
+            text(&painter, Pos2::new(rect.center().x, rect.center().y + 100.0 * u), Align2::CENTER_CENTER, "Jogando…  Segure SELECT + START (ou Ctrl+Alt+Q) para abrir o menu", reg(24.0 * u), Color32::from_gray(170));
         }
         if self.screen == Screen::Pause {
             self.draw_pause(ui, &painter, rect, u, accent);
