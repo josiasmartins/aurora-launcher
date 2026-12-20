@@ -737,7 +737,9 @@ impl eframe::App for App {
             self.draw(ui, rect);
         });
 
-        if self.running.is_some() {
+        if self.running.is_some() && self.screen == Screen::Pause {
+            ctx.request_repaint_after(Duration::from_millis(8));
+        } else if self.running.is_some() {
             ctx.request_repaint_after(Duration::from_millis(500));
         } else if animating || self.pad.active() || self.scan_rx.is_some() || self.detect_rx.is_some() || !self.queued.is_empty() {
             ctx.request_repaint_after(Duration::from_millis(16));
