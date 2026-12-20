@@ -413,6 +413,13 @@ impl App {
             self.toast(format!("Emulador não encontrado para {} ({}). Abra Configurações (Start).", sys.name, names.join(" / ")));
             return;
         };
+        // emuladores de instância única (RPCS3 etc.) não abrem se já houver outro jogo rodando
+        if let Some(name) = exe.file_name().map(|n| n.to_string_lossy().to_string()) {
+            if crate::winutil::process_running(&name) {
+                self.toast(format!("{} já está aberto com outro jogo. Feche-o antes de abrir este.", emu.name));
+                return;
+            }
+        }
         // gráficos: perfil do jogo ou global
         let eff = g.gfx.unwrap_or(self.cfg.gfx_global);
         match crate::gfx::apply(emu.id, &exe, &eff, &mut self.cfg.gfx_saved) {

@@ -44,13 +44,33 @@ pub fn menu_hotkey_down() -> bool {
     down(VK_CONTROL as i32) && down(VK_MENU as i32) && down(b'Q' as i32)
 }
 
-/// Encerra o processo e seus filhos.
+/// Fecha o processo e seus filhos: primeiro com educação (WM_CLOSE), e à força se não sair em 6 s.
 pub fn kill_tree(pid: u32) {
     use std::os::windows::process::CommandExt;
-    let _ = std::process::Command::new("taskkill")
-        .args(["/PID", &pid.to_string(), "/T", "/F"])
+    let run = move |force: bool| {
+        let mut c = std::process::Command::new("taskkill");
+        c.args(["/PID", &pid.to_string(), "/T"]);
+        if force {
+            c.arg("/F");
+        }
+        let _ = c.creation_flags(0x0800_0000).output();
+    };
+    std::thread::spawn(move || {
+        run(false);
+        std::thread::sleep(std::time::Duration::from_secs(6));
+        run(true);
+    });
+}
+
+/// Há algum processo com este nome de executável (ex.: "rpcs3.exe") em execução?
+pub fn process_running(exe_name: &str) -> bool {
+    use std::os::windows::process::CommandExt;
+    std::process::Command::new("tasklist")
+        .args(["/FI", &format!("IMAGENAME eq {exe_name}"), "/NH"])
         .creation_flags(0x0800_0000)
-        .spawn();
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).to_lowercase().contains(&exe_name.to_lowercase()))
+        .unwrap_or(false)
 }
 
 /// Botões de todos os controles XInput (funciona mesmo com outra janela em primeiro plano).
