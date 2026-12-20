@@ -88,6 +88,16 @@ fn best_match<'a>(queries: &[&str], idx: &'a Index) -> Option<&'a Entry> {
             return Some(e);
         }
     }
+    // mesmo nome escrito junto ou separado ("DragonBall Z" = "Dragon Ball Z")
+    for q in queries {
+        let sq = normalize(q).replace(' ', "");
+        if sq.is_empty() {
+            continue;
+        }
+        if let Some(e) = idx.iter().filter(|e| e.norm.replace(' ', "") == sq).max_by_key(|e| e.region) {
+            return Some(e);
+        }
+    }
     let mut best: Option<(&Entry, f32)> = None;
     for q in queries {
         let nq = normalize(q);
@@ -220,6 +230,57 @@ fn save_resized(bytes: &[u8], id: &str) -> bool {
     enc.encode_image(&rgb).is_ok()
 }
 
+const LB_BASE: &str = "https://raw.githubusercontent.com/xenia-manager/database/main/data/metadata/launchbox";
+
+/// Xbox 360: o libretro quase não tem capas. Usa a base do projeto Xenia Manager (capas do LaunchBox).
+fn x360_cover(ag: &ureq::Agent, job: &Job) -> Option<Vec<u8>> {
+    let cache = paths::index_dir().join("launchbox_x360.json");
+    let fresh = std::fs::metadata(&cache).ok().and_then(|m| m.modified().ok()).and_then(|m| m.elapsed().ok()).map_or(false, |a| a < Duration::from_secs(30 * 86400));
+    let text = match fresh.then(|| std::fs::read_to_string(&cache).ok()).flatten() {
+        Some(t) => t,
+        None => {
+            let t = ag.get(&format!("{LB_BASE}/search.json")).call().ok()?.into_string().ok()?;
+            let _ = std::fs::write(&cache, &t);
+            t
+        }
+    };
+    let list: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let ids: HashMap<String, String> = list
+        .as_array()?
+        .iter()
+        .filter_map(|e| Some((e["Name"].as_str()?.to_string(), e["DatabaseID"].as_str()?.to_string())))
+        .collect();
+    let idx = build_index(ids.keys().cloned().collect());
+    let name = &best_match(&[&job.title, &job.stem], &idx)?.name;
+    let id = ids.get(name)?;
+    if !id.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let info: serde_json::Value = ag.get(&format!("{LB_BASE}/titles/{id}/info.json")).call().ok()?.into_json().ok()?;
+    let mut fronts: Vec<(&str, &str)> = info["Artwork"]["Box"]["Front"]
+        .as_array()?
+        .iter()
+        .filter_map(|a| Some((a["Region"].as_str().unwrap_or(""), a["URL"].as_str()?)))
+        .collect();
+    fronts.sort_by_key(|(r, _)| match *r {
+        "North America" | "United States" => 0,
+        "World" | "" => 1,
+        "Europe" => 2,
+        _ => 3,
+    });
+    for (_, url) in fronts.into_iter().take(3) {
+        let Some(path) = url.strip_prefix("http://images.launchbox-app.com/").or_else(|| url.strip_prefix("https://images.launchbox-app.com/")) else { continue };
+        if let Ok(r) = ag.get(&format!("https://images.launchbox-app.com/{path}")).call() {
+            let mut buf = vec![];
+            use std::io::Read;
+            if r.into_reader().take(20_000_000).read_to_end(&mut buf).is_ok() && buf.len() > 500 {
+                return Some(buf);
+            }
+        }
+    }
+    None
+}
+
 type Indexes = Arc<Mutex<HashMap<String, Option<Arc<Index>>>>>;
 
 fn process(ag: &ureq::Agent, indexes: &Indexes, job: &Job) -> bool {
@@ -244,6 +305,13 @@ fn process(ag: &ureq::Agent, indexes: &Indexes, job: &Job) -> bool {
                 if save_resized(&bytes, &job.id) {
                     return true;
                 }
+            }
+        }
+    }
+    if job.thumbs.contains(&"Microsoft - Xbox 360") {
+        if let Some(bytes) = x360_cover(ag, job) {
+            if save_resized(&bytes, &job.id) {
+                return true;
             }
         }
     }
@@ -309,5 +377,29 @@ impl Loader {
     }
     pub fn request(&self, id: &str) {
         let _ = self.tx.send(id.to_string());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn joined_words_match() {
+        let idx = build_index(vec!["Dragon Ball Z - Budokai Tenkaichi 3 (USA) (En,Ja)".into(), "Dragon Ball Z - Budokai Tenkaichi 2 (USA)".into()]);
+        let m = best_match(&["DragonBall Z - Budokai Tenkaichi 3"], &idx).unwrap();
+        assert!(m.name.contains("Tenkaichi 3"));
+    }
+
+    /// Teste de rede com os títulos reais que ficavam sem capa.
+    #[test]
+    #[ignore]
+    fn real_x360_covers() {
+        for t in ["Forza Horizon 2", "Dante's Inferno"] {
+            let job = Job { id: "teste".into(), title: t.into(), stem: format!("{t} (USA) (En,Fr,Es)"), thumbs: &["Microsoft - Xbox 360"], local: None };
+            let b = x360_cover(&agent(), &job).expect(t);
+            let img = image::load_from_memory(&b).unwrap();
+            println!("{t}: {}x{}", img.width(), img.height());
+        }
     }
 }
