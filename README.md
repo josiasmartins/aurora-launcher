@@ -34,6 +34,27 @@ Se o caminho do projeto for longo, defina `CARGO_TARGET_DIR` para uma pasta curt
 
 Dados (config, biblioteca, capas) ficam em `%LOCALAPPDATA%\aurora\Aurora\data`.
 
+## O Windows disse que é vírus?
+
+O Windows Defender pode marcar o `Aurora.exe` com um nome como `Trojan:Win32/Bearfoos.A!ml` e removê-lo. O sufixo `!ml` indica uma suspeita **automática** (aprendizado de máquina) sobre programas novos e sem assinatura digital, e esse tipo de alerta erra com frequência. O Aurora é um projeto de código aberto, e o que ele faz está todo neste repositório: abrir emuladores, baixar emuladores e firmware dos sites oficiais, copiar saves para a pasta do OneDrive e mostrar o painel de desempenho. Nenhuma parte envia dados seus para servidores do projeto.
+
+Você não precisa acreditar em mim. Confira:
+
+1. **Código:** leia o código em `src/` ou compile você mesmo (seção "Compilar"). O programa que você compilar é equivalente ao do release.
+2. **Arquivo:** na página do release, o GitHub mostra o SHA-256 de cada arquivo. Compare com o do arquivo baixado:
+   ```powershell
+   Get-FileHash .\Aurora-Setup.exe -Algorithm SHA256
+   ```
+3. **Outros antivírus:** envie o arquivo em https://www.virustotal.com e veja o que cada um diz.
+
+**Se o Defender apagou o programa e você decidiu confiar nele:**
+1. Abra **Segurança do Windows → Proteção contra vírus e ameaças → Histórico de proteção**, ache o item do Aurora e escolha **Restaurar** (ou **Permitir**).
+2. Para não acontecer de novo, em **Gerenciar configurações → Exclusões → Adicionar uma exclusão → Pasta**, escolha `%LOCALAPPDATA%\Programs\Aurora`.
+
+Isso muda uma proteção do seu Windows, então a decisão é sua.
+
+**Ajude a corrigir o alerta:** envie o arquivo como falso positivo em https://www.microsoft.com/wdsi/filesubmission (escolha "Software developer"). Quando a Microsoft liberar, o aviso some para todos. O Aurora ainda não tem assinatura digital, porque o certificado é pago.
+
 ## Menu em jogo
 Durante o jogo, segure **Select + Start** (ou o botão Guide) no controle, ou **Ctrl+Alt+Q** no teclado.
 O Aurora vem para a frente com: voltar ao jogo, fechar o jogo e voltar, backup dos saves.
