@@ -27,6 +27,7 @@ pub(crate) enum Screen {
     Osk,
     GameMenu,
     Pause,
+    Store,
 }
 
 #[derive(Clone, PartialEq)]
@@ -34,6 +35,7 @@ pub(crate) enum Item {
     GfxScale,
     GfxBackend,
     GfxVsync,
+    Store,
     CloudPick,
     CloudAuto,
     CloudBackup,
@@ -110,6 +112,12 @@ pub struct App {
     pub(crate) quiet_until: Option<Instant>,
     pub(crate) cloud_check: Instant,
     pub(crate) cloud_boot: bool,
+    pub(crate) store_sel: usize,
+    pub(crate) store_info: HashMap<String, Result<crate::store::Release, String>>,
+    pub(crate) store_info_rx: Option<Receiver<(String, Result<crate::store::Release, String>)>>,
+    pub(crate) store_prog: Option<(String, Arc<crate::store::Progress>)>,
+    pub(crate) store_rx: Option<Receiver<(String, Result<std::path::PathBuf, String>)>>,
+    pub(crate) store_err: HashMap<String, String>,
     pub(crate) splash_t0: Option<Instant>,
     pub(crate) splash_skip: Option<Instant>,
     pub(crate) skip_kill: bool,
@@ -222,7 +230,7 @@ impl App {
             accent: [90.0, 80.0, 220.0], frame: 0, want_quit: false,
             ctx: ctx.clone(), browser: Browser::new(), osk: (0, 0), menu_sel: 0, menu_game: 0, pause_sel: 0, pause_at: Instant::now(),
             exit_tx, exit_rx, sig_rx, running_flag, cloud_tx, cloud_rx,
-            relaunch_tx, relaunch_rx, closing: false, skip_kill: false, quiet_until: None, cloud_check: Instant::now(), cloud_boot: false, splash_t0: None, splash_skip: None,
+            relaunch_tx, relaunch_rx, closing: false, skip_kill: false, quiet_until: None, cloud_check: Instant::now(), cloud_boot: false, store_sel: 0, store_info: HashMap::new(), store_info_rx: None, store_prog: None, store_rx: None, store_err: HashMap::new(), splash_t0: None, splash_skip: None,
         };
         app.rebuild_tabs();
         app.rebuild_view(None);
@@ -574,6 +582,7 @@ impl App {
         match self.screen {
             Screen::Home => self.apply_home(ctx, a),
             Screen::Settings => self.apply_settings(ctx, a),
+            Screen::Store => self.apply_store(ctx, a),
             Screen::Browser => self.apply_browser(ctx, a),
             Screen::Osk => self.apply_osk(a),
             Screen::GameMenu => self.apply_menu(ctx, a),
@@ -629,7 +638,8 @@ impl App {
     fn items(&self) -> Vec<(Item, String, String)> {
         let on = |b: bool| if b { "Ligado".to_string() } else { "Desligado".to_string() };
         let gl = &self.cfg.gfx_global;
-        let mut v = vec![(Item::AddFolder, "Adicionar pasta de jogos".to_string(), "ROMs, ISOs e pastas de PS3/PS4".to_string())];
+        let mut v = vec![(Item::Store, "Loja de emuladores".to_string(), "Baixar e instalar com um botão".to_string())];
+        v.push((Item::AddFolder, "Adicionar pasta de jogos".to_string(), "ROMs, ISOs e pastas de PS3/PS4".to_string()));
         for (i, d) in self.cfg.rom_dirs.iter().enumerate() {
             v.push((Item::RemoveFolder(i), format!("Pasta: {}", d.display()), "A = remover".to_string()));
         }
@@ -696,6 +706,7 @@ impl App {
                         self.cfg.save();
                     }
                     _ if by_arrow => {}
+                    Item::Store => self.open_store(ctx),
                     Item::AddFolder => self.add_folder(ctx),
                     Item::RemoveFolder(i) => {
                         if i < self.cfg.rom_dirs.len() {
@@ -824,16 +835,23 @@ impl eframe::App for App {
             self.draw(ui, rect);
         });
 
-        if self.running.is_some() && self.screen == Screen::Pause {
-            ctx.request_repaint_after(Duration::from_millis(8));
-        } else if self.running.is_some() {
-            let focused = ctx.input(|i| i.viewport().focused.unwrap_or(true));
-            ctx.request_repaint_after(Duration::from_millis(if focused { 16 } else { 500 }));
-        } else if animating || self.pad.active() || self.scan_rx.is_some() || self.detect_rx.is_some() || !self.queued.is_empty() {
-            ctx.request_repaint_after(Duration::from_millis(16));
+        // Repintura sob demanda: a interface só se redesenha quando algo muda.
+        // O controle e as threads de fundo acordam a interface sozinhos (request_repaint).
+        let busy = animating || self.pad.active() || self.scan_rx.is_some() || self.detect_rx.is_some() || !self.queued.is_empty() || self.toast.is_some() || self.splash_t0.is_some() || self.store_prog.is_some();
+        let ms = if self.running.is_some() {
+            if self.screen == Screen::Pause {
+                16
+            } else if ctx.input(|i| i.viewport().focused.unwrap_or(true)) {
+                33 // girando o círculo de carregamento
+            } else {
+                1000 // janela atrás do jogo: praticamente parada
+            }
+        } else if busy {
+            16
         } else {
-            ctx.request_repaint_after(Duration::from_millis(33));
-        }
+            250 // parado: só um "bater de coração" lento (relógio, segurança)
+        };
+        ctx.request_repaint_after(Duration::from_millis(ms));
     }
 }
 
@@ -859,6 +877,7 @@ impl App {
         self.draw_home(ui, &painter, rect, u, accent);
         match self.screen {
             Screen::Settings => self.draw_settings(ui, &painter, rect, u, accent),
+            Screen::Store => self.draw_store(ui, &painter, rect, u, accent),
             Screen::Browser => self.draw_browser(ui, &painter, rect, u, accent),
             Screen::Osk => self.draw_osk(ui, &painter, rect, u, accent),
             Screen::GameMenu => self.draw_menu(ui, &painter, rect, u, accent),
@@ -1134,6 +1153,7 @@ impl App {
         let mut x = rect.left() + 120.0 * u;
         let hints: &[(&str, &str)] = match self.screen {
             Screen::Home => &[("A", "Jogar"), ("B", "Voltar"), ("Y", "Favorito"), ("X", "Opções"), ("SELECT", "Buscar"), ("LB", "Sistema anterior"), ("RB", "Próximo sistema"), ("START", "Config.")],
+            Screen::Store => &[("A", "Baixar e instalar"), ("B", "Voltar")],
             Screen::Settings => &[("A", "Selecionar"), ("◄►", "Alterar"), ("B", "Voltar"), ("Y", "Limpar emulador")],
             Screen::Browser => &[("A", "Abrir"), ("B", "Subir"), ("Y", "Usar pasta atual"), ("X", "Usar destacada")],
             Screen::Osk => &[("A", "Digitar"), ("B", "Apagar"), ("X", "Espaço"), ("START", "Concluir")],

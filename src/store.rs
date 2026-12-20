@@ -1,0 +1,212 @@
+//! Loja de emuladores: lista os emuladores compatíveis e, com um botão, baixa a versão
+//! mais recente do repositório oficial, confere o hash e instala numa pasta do Aurora.
+use sha2::{Digest, Sha256};
+use std::io::{Read, Write};
+use std::os::windows::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
+
+pub struct Pkg {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub desc: &'static str,
+    /// "dono/repositório" no GitHub (releases oficiais).
+    pub repo: &'static str,
+    /// O arquivo escolhido contém todos estes trechos (minúsculos)...
+    pub want: &'static [&'static str],
+    /// ...e nenhum destes.
+    pub deny: &'static [&'static str],
+}
+
+pub static PKGS: &[Pkg] = &[
+    Pkg { id: "rpcs3", name: "RPCS3", desc: "PlayStation 3", repo: "RPCS3/rpcs3-binaries-win", want: &["win64_msvc"], deny: &[] },
+    Pkg { id: "pcsx2", name: "PCSX2", desc: "PlayStation 2", repo: "PCSX2/pcsx2", want: &["windows-x64-qt"], deny: &["symbols"] },
+    Pkg { id: "duckstation", name: "DuckStation", desc: "PlayStation 1", repo: "stenzek/duckstation", want: &["windows-x64-release"], deny: &["symbols"] },
+    Pkg { id: "ppsspp", name: "PPSSPP", desc: "PSP", repo: "hrydgard/ppsspp", want: &["windows-x64"], deny: &[] },
+    Pkg { id: "shadps4", name: "shadPS4", desc: "PlayStation 4", repo: "shadps4-emu/shadPS4", want: &["win64-sdl"], deny: &[] },
+    Pkg { id: "xenia", name: "Xenia Canary", desc: "Xbox 360", repo: "xenia-canary/xenia-canary-releases", want: &["xenia_canary_windows"], deny: &[] },
+    Pkg { id: "azahar", name: "Azahar", desc: "Nintendo 3DS", repo: "azahar-emu/azahar", want: &["azahar-windows-msvc"], deny: &["installer", "libretro"] },
+    Pkg { id: "melonds", name: "melonDS", desc: "Nintendo DS", repo: "melonDS-emu/melonDS", want: &["windows-x86_64"], deny: &[] },
+    Pkg { id: "mgba", name: "mGBA", desc: "Game Boy / Color / Advance", repo: "mgba-emu/mgba", want: &["win64"], deny: &["installer"] },
+    Pkg { id: "flycast", name: "Flycast", desc: "Dreamcast / Naomi", repo: "flyinghead/flycast", want: &["win64"], deny: &[] },
+];
+
+#[derive(Clone, Debug)]
+pub struct Release {
+    pub tag: String,
+    pub url: String,
+    pub size: u64,
+    pub sha256: Option<String>,
+}
+
+/// Progresso compartilhado entre a thread de instalação e a interface.
+#[derive(Default)]
+pub struct Progress {
+    pub done: AtomicU64,
+    pub total: AtomicU64,
+    /// 0 = baixando, 1 = verificando, 2 = extraindo
+    pub phase: AtomicU8,
+}
+
+fn agent() -> ureq::Agent {
+    ureq::AgentBuilder::new()
+        .user_agent("Aurora-Launcher")
+        .timeout_connect(std::time::Duration::from_secs(15))
+        .timeout_read(std::time::Duration::from_secs(60))
+        .build()
+}
+
+pub fn fetch_release(p: &Pkg) -> Result<Release, String> {
+    let url = format!("https://api.github.com/repos/{}/releases/latest", p.repo);
+    let v: serde_json::Value = agent()
+        .get(&url)
+        .set("Accept", "application/vnd.github+json")
+        .call()
+        .map_err(|e| format!("sem conexão ({e})"))?
+        .into_json()
+        .map_err(|e| e.to_string())?;
+    let tag = v["tag_name"].as_str().unwrap_or("").to_string();
+    for a in v["assets"].as_array().ok_or("sem arquivos")? {
+        let name = a["name"].as_str().unwrap_or("");
+        let l = name.to_lowercase();
+        if !(l.ends_with(".zip") || l.ends_with(".7z")) {
+            continue;
+        }
+        if p.want.iter().all(|w| l.contains(w)) && !p.deny.iter().any(|d| l.contains(d)) {
+            return Ok(Release {
+                tag: tag.clone(),
+                url: a["browser_download_url"].as_str().unwrap_or("").to_string(),
+                size: a["size"].as_u64().unwrap_or(0),
+                sha256: a["digest"].as_str().and_then(|d| d.strip_prefix("sha256:")).map(|s| s.to_lowercase()),
+            });
+        }
+    }
+    Err("nenhum pacote para Windows".into())
+}
+
+pub fn emus_dir() -> PathBuf {
+    crate::paths::data_dir().join("emulators")
+}
+
+pub fn is_managed(exe: &Path) -> bool {
+    exe.starts_with(emus_dir())
+}
+
+fn find_exe(id: &str, root: &Path) -> Option<PathBuf> {
+    let emu = crate::emulators::by_id(id)?;
+    let mut best: Option<((usize, bool), PathBuf)> = None;
+    for e in walkdir::WalkDir::new(root).max_depth(4).into_iter().flatten() {
+        if !e.file_type().is_file() {
+            continue;
+        }
+        let n = e.file_name().to_string_lossy().to_string();
+        if crate::emulators::exe_matches(emu, &n) && !n.to_lowercase().contains("room") {
+            let d = (e.depth(), n.to_lowercase().contains("sdl"));
+            if best.as_ref().map_or(true, |(bd, _)| d < *bd) {
+                best = Some((d, e.path().to_path_buf()));
+            }
+        }
+    }
+    best.map(|b| b.1)
+}
+
+/// Baixa, confere e extrai. Nunca apaga a pasta existente: atualizar sobrescreve só os arquivos do emulador,
+/// então configurações e dados que o emulador guarda ali dentro continuam no lugar.
+pub fn install(p: &Pkg, rel: &Release, prog: &Progress, on_tick: &dyn Fn()) -> Result<PathBuf, String> {
+    let dir = emus_dir().join(p.id);
+    let dl = emus_dir().join("_download");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dl).map_err(|e| e.to_string())?;
+    let ext = if rel.url.to_lowercase().ends_with(".7z") { "7z" } else { "zip" };
+    let file = dl.join(format!("{}.{ext}", p.id));
+    let r = (|| -> Result<PathBuf, String> {
+        prog.phase.store(0, Ordering::Relaxed);
+        prog.done.store(0, Ordering::Relaxed);
+        let resp = agent().get(&rel.url).call().map_err(|e| format!("falha no download ({e})"))?;
+        let total = resp.header("Content-Length").and_then(|s| s.parse().ok()).unwrap_or(rel.size);
+        prog.total.store(total, Ordering::Relaxed);
+        let mut rd = resp.into_reader();
+        let mut out = std::io::BufWriter::new(std::fs::File::create(&file).map_err(|e| e.to_string())?);
+        let mut h = Sha256::new();
+        let mut buf = vec![0u8; 256 * 1024];
+        let mut last = std::time::Instant::now();
+        loop {
+            let n = rd.read(&mut buf).map_err(|e| format!("download interrompido ({e})"))?;
+            if n == 0 {
+                break;
+            }
+            h.update(&buf[..n]);
+            out.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+            prog.done.fetch_add(n as u64, Ordering::Relaxed);
+            if last.elapsed().as_millis() > 120 {
+                last = std::time::Instant::now();
+                on_tick();
+            }
+        }
+        out.flush().map_err(|e| e.to_string())?;
+        drop(out);
+        prog.phase.store(1, Ordering::Relaxed);
+        on_tick();
+        if let Some(want) = &rel.sha256 {
+            let got: String = h.finalize().iter().map(|b| format!("{b:02x}")).collect();
+            if &got != want {
+                return Err("arquivo corrompido (hash não confere)".into());
+            }
+        }
+        prog.phase.store(2, Ordering::Relaxed);
+        on_tick();
+        // tar do Windows 10/11 (libarchive) lê .zip e .7z; recusa caminhos com ".." ou absolutos
+        let sys = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
+        let st = std::process::Command::new(format!("{sys}\\System32\\tar.exe"))
+            .arg("-xf")
+            .arg(&file)
+            .arg("-C")
+            .arg(&dir)
+            .creation_flags(0x0800_0000)
+            .output()
+            .map_err(|e| format!("não consegui extrair ({e})"))?;
+        if !st.status.success() {
+            return Err(format!("falha ao extrair: {}", String::from_utf8_lossy(&st.stderr).lines().next().unwrap_or("")));
+        }
+        find_exe(p.id, &dir).ok_or_else(|| "executável não encontrado no pacote".to_string())
+    })();
+    let _ = std::fs::remove_file(&file);
+    r
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// Teste de rede: baixa de verdade (zip com hash e 7z sem hash) numa pasta temporária.
+    #[test]
+    #[ignore]
+    fn real_install() {
+        let tmp = std::env::temp_dir().join("aurora-store-test");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::env::set_var("AURORA_DATA", &tmp);
+        for id in ["flycast", "mgba"] {
+            let p = PKGS.iter().find(|p| p.id == id).unwrap();
+            let rel = fetch_release(p).unwrap();
+            println!("{id}: {} {} bytes sha={:?}", rel.tag, rel.size, rel.sha256.is_some());
+            let pr = Progress::default();
+            let exe = install(p, &rel, &pr, &|| {}).unwrap();
+            println!("  exe = {}", exe.display());
+            assert!(exe.exists() && is_managed(&exe));
+        }
+        // hash errado precisa ser recusado
+        let p = PKGS.iter().find(|p| p.id == "flycast").unwrap();
+        let mut rel = fetch_release(p).unwrap();
+        rel.sha256 = Some("00".repeat(32));
+        assert!(install(p, &rel, &Progress::default(), &|| {}).unwrap_err().contains("hash"));
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+    #[test]
+    #[ignore]
+    fn all_packages_resolve() {
+        for p in PKGS {
+            let r = fetch_release(p);
+            println!("{:12} {:?}", p.id, r.as_ref().map(|r| (r.tag.clone(), r.size / 1048576, r.sha256.is_some())));
+            assert!(r.is_ok(), "{}", p.id);
+        }
+    }
+}

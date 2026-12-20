@@ -46,7 +46,7 @@ const SKIP_DIRS: &[&str] = &[
     "savestates", "screenshots", "sdmc", "nand", "dump", "textures", "memcards", "covers", "packages", "temp", "microsoft",
 ];
 
-fn exe_matches(emu: &Emu, fname: &str) -> bool {
+pub(crate) fn exe_matches(emu: &Emu, fname: &str) -> bool {
     let l = fname.to_lowercase();
     l.ends_with(".exe") && emu.prefixes.iter().any(|p| l.starts_with(p)) && !BAD_WORDS.iter().any(|b| l.contains(b))
 }

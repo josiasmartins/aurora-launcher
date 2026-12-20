@@ -69,22 +69,38 @@ const OSK_ROWS: [&str; 4] = ["ABCDEFGHIJ", "KLMNOPQRST", "UVWXYZ0123", "456789 .
 pub fn spawn_watcher(ctx: Context, tx: Sender<()>, running: Arc<AtomicBool>) {
     std::thread::spawn(move || {
         let mut latched = false;
+        let mut conn = [true; 4];
+        let mut next_scan = Instant::now();
+        let mut last = 0u32;
         loop {
-            std::thread::sleep(Duration::from_millis(30));
-            if !running.load(Ordering::Relaxed) {
-                latched = false;
+            if running.load(Ordering::Relaxed) {
+                // jogo aberto: procura o atalho do menu (Select+Start / Guide / Ctrl+Alt+Q)
+                std::thread::sleep(Duration::from_millis(30));
+                let b = winutil::xinput_buttons();
+                let combo = (b & 0x0030) == 0x0030 || (b & 0x0400) != 0 || winutil::menu_hotkey_down();
+                if combo && !latched {
+                    latched = true;
+                    winutil::bring_to_front();
+                    let _ = tx.send(());
+                    ctx.request_repaint();
+                }
+                if !combo {
+                    latched = false;
+                }
                 continue;
             }
-            let b = winutil::xinput_buttons();
-            let combo = (b & 0x0030) == 0x0030 || (b & 0x0400) != 0 || winutil::menu_hotkey_down();
-            if combo && !latched {
-                latched = true;
-                winutil::bring_to_front();
-                let _ = tx.send(());
-                ctx.request_repaint();
+            latched = false;
+            // Aurora aberto: acorda a interface só quando o controle muda (assim ela pode ficar parada sem gastar CPU/GPU)
+            let any = conn.iter().any(|c| *c);
+            std::thread::sleep(Duration::from_millis(if any { 12 } else { 700 }));
+            let rescan = Instant::now() >= next_scan;
+            if rescan {
+                next_scan = Instant::now() + Duration::from_secs(2);
             }
-            if !combo {
-                latched = false;
+            let m = winutil::xinput_poll(&mut conn, rescan);
+            if m != last {
+                last = m;
+                ctx.request_repaint();
             }
         }
     });
@@ -93,6 +109,7 @@ pub fn spawn_watcher(ctx: Context, tx: Sender<()>, running: Arc<AtomicBool>) {
 impl App {
     // ---------------- eventos em segundo plano ----------------
     pub(crate) fn poll_events(&mut self, ctx: &Context) {
+        self.poll_store();
         while self.sig_rx.try_recv().is_ok() {
             if self.running.is_some() {
                 self.screen = Screen::Pause;
@@ -152,6 +169,172 @@ impl App {
             if self.games.get(r.game).map_or(false, |g| g.cloud_on()) {
                 let gr = self.game_ref(r.game);
                 self.cloud_job(false, vec![(r.emu.to_string(), r.exe.clone(), gr)], false);
+            }
+        }
+    }
+
+    // ---------------- loja de emuladores ----------------
+    pub(crate) fn open_store(&mut self, ctx: &Context) {
+        self.screen = Screen::Store;
+        self.store_sel = 0;
+        let need: Vec<usize> = crate::store::PKGS.iter().enumerate().filter(|(_, p)| !matches!(self.store_info.get(p.id), Some(Ok(_)))).map(|(i, _)| i).collect();
+        if self.store_info_rx.is_none() && !need.is_empty() {
+            let (tx, rx) = crossbeam_channel::unbounded();
+            self.store_info_rx = Some(rx);
+            for i in &need {
+                self.store_info.remove(crate::store::PKGS[*i].id);
+            }
+            let ctx = ctx.clone();
+            std::thread::spawn(move || {
+                for i in need {
+                    let p = &crate::store::PKGS[i];
+                    let _ = tx.send((p.id.to_string(), crate::store::fetch_release(p)));
+                    ctx.request_repaint();
+                }
+            });
+        }
+    }
+
+    pub(crate) fn poll_store(&mut self) {
+        if let Some(rx) = &self.store_info_rx {
+            loop {
+                match rx.try_recv() {
+                    Ok((id, r)) => { self.store_info.insert(id, r); }
+                    Err(crossbeam_channel::TryRecvError::Empty) => break,
+                    Err(_) => { self.store_info_rx = None; break; }
+                }
+            }
+        }
+        let mut done = None;
+        if let Some(rx) = &self.store_rx {
+            if let Ok(m) = rx.try_recv() {
+                done = Some(m);
+            }
+        }
+        if let Some((id, r)) = done {
+            self.store_rx = None;
+            self.store_prog = None;
+            let name = crate::store::PKGS.iter().find(|p| p.id == id).map_or("Emulador", |p| p.name);
+            match r {
+                Ok(exe) => {
+                    self.cfg.emu_manual.insert(id.clone(), exe.to_string_lossy().to_string());
+                    self.cfg.save();
+                    self.store_err.remove(&id);
+                    self.toast(format!("{name} instalado ✓ — pronto para usar"));
+                }
+                Err(e) => {
+                    self.toast(format!("{name}: {e}"));
+                    self.store_err.insert(id, e);
+                }
+            }
+        }
+    }
+
+    pub(crate) fn apply_store(&mut self, ctx: &Context, a: Act) {
+        let n = crate::store::PKGS.len();
+        match a {
+            Act::Up => self.store_sel = (self.store_sel + n - 1) % n,
+            Act::Down => self.store_sel = (self.store_sel + 1) % n,
+            Act::PageUp => self.store_sel = self.store_sel.saturating_sub(5),
+            Act::PageDown => self.store_sel = (self.store_sel + 5).min(n - 1),
+            Act::Back | Act::Settings => self.screen = Screen::Settings,
+            Act::Accept => {
+                let p = &crate::store::PKGS[self.store_sel];
+                if self.store_prog.is_some() {
+                    self.toast("Aguarde: já existe uma instalação em andamento.");
+                    return;
+                }
+                if let Some(exe) = self.cfg.emu_path(p.id) {
+                    if !crate::store::is_managed(&exe) {
+                        self.toast(format!("{} já está instalado em {}", p.name, exe.display()));
+                        return;
+                    }
+                }
+                let rel = match self.store_info.get(p.id) {
+                    Some(Ok(r)) => r.clone(),
+                    Some(Err(_)) => { self.open_store(ctx); self.screen = Screen::Store; self.toast("Tentando conectar de novo…"); return; }
+                    None => { self.toast("Consultando a versão mais recente…"); return; }
+                };
+                let prog = Arc::new(crate::store::Progress::default());
+                self.store_prog = Some((p.id.to_string(), prog.clone()));
+                self.store_err.remove(p.id);
+                let (tx, rx) = crossbeam_channel::unbounded();
+                self.store_rx = Some(rx);
+                let ctx2 = ctx.clone();
+                let sel = self.store_sel;
+                std::thread::spawn(move || {
+                    let p = &crate::store::PKGS[sel];
+                    let tick = || ctx2.request_repaint();
+                    let r = crate::store::install(p, &rel, &prog, &tick);
+                    let _ = tx.send((p.id.to_string(), r));
+                    ctx2.request_repaint();
+                });
+            }
+            _ => {}
+        }
+    }
+
+    pub(crate) fn draw_store(&mut self, ui: &mut egui::Ui, p: &egui::Painter, rect: Rect, u: f32, accent: [u8; 3]) {
+        p.rect_filled(rect, 0.0, Color32::from_rgba_unmultiplied(6, 6, 12, 252));
+        let panel = Rect::from_center_size(Pos2::new(rect.center().x, rect.center().y - 10.0 * u), Vec2::new(1280.0 * u, 820.0 * u));
+        text(p, Pos2::new(panel.left(), panel.top() - 14.0 * u), Align2::LEFT_BOTTOM, "Loja de emuladores", bold(48.0 * u), Color32::WHITE);
+        text(p, Pos2::new(panel.right(), panel.top() - 22.0 * u), Align2::RIGHT_BOTTOM, "Versões oficiais, direto do GitHub de cada projeto", reg(20.0 * u), Color32::from_gray(150));
+        let row_h = 76.0 * u;
+        let vis = ((panel.height() / row_h) as usize).max(3);
+        let total = crate::store::PKGS.len();
+        let first = self.store_sel.saturating_sub(vis / 2).min(total.saturating_sub(vis));
+        let clip = p.with_clip_rect(panel.expand(40.0 * u));
+        for (n, pk) in crate::store::PKGS.iter().enumerate().skip(first).take(vis) {
+            let r = Rect::from_min_size(Pos2::new(panel.left(), panel.top() + 10.0 * u + (n - first) as f32 * row_h), Vec2::new(panel.width(), row_h - 8.0 * u));
+            let sel = n == self.store_sel;
+            clip.rect_filled(r, cr(16.0 * u), if sel { rgba(accent, 70) } else { Color32::from_white_alpha(12) });
+            let busy = self.store_prog.as_ref().filter(|(id, _)| id == pk.id).map(|(_, pr)| pr.clone());
+            let mut vcol = Color32::from_gray(175);
+            let status = if let Some(pr) = &busy {
+                let d = pr.done.load(Ordering::Relaxed) as f32;
+                let t = pr.total.load(Ordering::Relaxed).max(1) as f32;
+                match pr.phase.load(Ordering::Relaxed) {
+                    0 => {
+                        let f = (d / t).clamp(0.0, 1.0);
+                        let bar = Rect::from_min_size(r.min, Vec2::new(r.width() * f, r.height()));
+                        clip.rect_filled(bar, cr(16.0 * u), rgba(accent, 90));
+                        vcol = Color32::WHITE;
+                        format!("Baixando {:.0}%  ({:.0}/{:.0} MB)", f * 100.0, d / 1048576.0, t / 1048576.0)
+                    }
+                    1 => { vcol = Color32::WHITE; "Verificando…".to_string() }
+                    _ => { vcol = Color32::WHITE; "Instalando…".to_string() }
+                }
+            } else if let Some(e) = self.store_err.get(pk.id) {
+                vcol = Color32::from_rgb(255, 150, 90);
+                format!("Falhou: {e} — A para tentar de novo")
+            } else if let Some(exe) = self.cfg.emu_path(pk.id) {
+                vcol = Color32::from_rgb(120, 230, 150);
+                if crate::store::is_managed(&exe) {
+                    match self.store_info.get(pk.id) {
+                        Some(Ok(rel)) => format!("Instalado ✓  •  A = atualizar ({})", rel.tag.chars().take(14).collect::<String>()),
+                        _ => "Instalado ✓".to_string(),
+                    }
+                } else {
+                    "Já instalado no PC ✓".to_string()
+                }
+            } else {
+                match self.store_info.get(pk.id) {
+                    Some(Ok(rel)) => format!("A = Baixar e instalar  •  {:.0} MB", rel.size as f32 / 1048576.0),
+                    Some(Err(e)) => { vcol = Color32::from_rgb(255, 150, 90); format!("Sem conexão: {e}") }
+                    None => "Consultando…".to_string(),
+                }
+            };
+            if sel {
+                clip.rect_stroke(r, cr(16.0 * u), Stroke::new(2.5, rgba(accent, 255)), StrokeKind::Inside);
+            }
+            text(&clip, Pos2::new(r.left() + 26.0 * u, r.center().y - 12.0 * u), Align2::LEFT_CENTER, pk.name, bold(27.0 * u), Color32::WHITE);
+            text(&clip, Pos2::new(r.left() + 26.0 * u, r.center().y + 17.0 * u), Align2::LEFT_CENTER, pk.desc, reg(19.0 * u), Color32::from_gray(150));
+            let vf = reg(21.0 * u);
+            let v = ellipsize(p, &status, &vf, panel.width() * 0.62);
+            text(&clip, Pos2::new(r.right() - 26.0 * u, r.center().y), Align2::RIGHT_CENTER, &v, vf, vcol);
+            if ui.interact(r, egui::Id::new(("store", n)), Sense::click()).clicked() {
+                self.store_sel = n;
+                self.apply_store(ui.ctx(), Act::Accept);
             }
         }
     }

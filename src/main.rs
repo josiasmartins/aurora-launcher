@@ -3,6 +3,7 @@ mod app;
 mod app_ext;
 mod cloud;
 mod sound;
+mod store;
 mod gfx;
 mod winutil;
 mod config;

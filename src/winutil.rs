@@ -139,6 +139,31 @@ pub fn xinput_state() -> (u16, i16, i16) {
     (b, lx, ly)
 }
 
+/// Leitura barata para "acordar" a interface: só consulta slots já conectados (reprocura os outros só quando `rescan`).
+/// Devolve uma máscara com botões, direções do analógico e gatilhos; qualquer mudança nela é uma ação do usuário.
+pub fn xinput_poll(conn: &mut [bool; 4], rescan: bool) -> u32 {
+    use windows_sys::Win32::UI::Input::XboxController::{XInputGetState, XINPUT_STATE};
+    let mut m = 0u32;
+    for i in 0..4usize {
+        if !conn[i] && !rescan {
+            continue;
+        }
+        let mut st: XINPUT_STATE = unsafe { std::mem::zeroed() };
+        conn[i] = unsafe { XInputGetState(i as u32, &mut st) } == 0;
+        if conn[i] {
+            let g = st.Gamepad;
+            m |= g.wButtons as u32;
+            if g.sThumbLY > 18000 { m |= 0x10000; }
+            if g.sThumbLY < -18000 { m |= 0x20000; }
+            if g.sThumbLX < -18000 { m |= 0x40000; }
+            if g.sThumbLX > 18000 { m |= 0x80000; }
+            if g.bLeftTrigger > 100 { m |= 0x100000; }
+            if g.bRightTrigger > 100 { m |= 0x200000; }
+        }
+    }
+    m
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

@@ -189,9 +189,8 @@ static BORN: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new(
 
 fn play_mem(w: &'static [u8]) {
     use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
-    unsafe {
-        PlaySoundW(w.as_ptr() as *const u16, std::ptr::null_mut(), SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
-    }
+    let ok = unsafe { PlaySoundW(w.as_ptr() as *const u16, std::ptr::null_mut(), SND_MEMORY | SND_ASYNC | SND_NODEFAULT) };
+    crate::paths::dbg(&format!("sound len={} ok={ok}", w.len()));
 }
 
 /// Inicia a thread de áudio e toca a abertura. Tudo é sintetizado lá, sem atrasar a janela.
