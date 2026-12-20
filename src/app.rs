@@ -594,6 +594,12 @@ impl App {
         if emu.id == "mgba" {
             crate::mgba::prepare(&exe);
         }
+        if emu.id == "rpcs3" {
+            crate::firmware::quiet_gui(&exe);
+        }
+        if self.cfg.show_stats {
+            crate::gfx::overlay_friendly(emu.id, &exe);
+        }
         if emu.id == "ppsspp" {
             crate::gfx::ppsspp_quiet(&exe);
         }

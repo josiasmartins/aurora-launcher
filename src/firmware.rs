@@ -62,16 +62,25 @@ pub fn ps3_install(exe: &Path, work: &Path) -> Result<(), String> {
     result
 }
 
-fn run_installer(exe: &Path, pup: &Path) -> Result<(), String> {
-    let dir = exe.parent().ok_or("PS3: pasta do RPCS3 inválida")?;
-    // sem a tela de boas-vindas nem o "instalado com sucesso"
+/// RPCS3 sem a tela de boas-vindas nem o aviso de "firmware instalado".
+pub fn quiet_gui(exe: &Path) {
+    let Some(dir) = exe.parent() else { return };
     let gui = dir.join("GuiConfigs").join("CurrentSettings.ini");
-    let _ = std::fs::create_dir_all(dir.join("GuiConfigs"));
-    let mut lines: Vec<String> = std::fs::read_to_string(&gui).unwrap_or_default().lines().map(str::to_string).collect();
+    let text = std::fs::read_to_string(&gui).unwrap_or_default();
+    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
     for key in ["infoBoxEnabledWelcome", "infoBoxEnabledInstallPUP"] {
         crate::duck::set(&mut lines, "main_window", key, "false");
     }
-    let _ = std::fs::write(&gui, lines.join("\n") + "\n");
+    let new = lines.join("\n") + "\n";
+    if new != text {
+        let _ = std::fs::create_dir_all(dir.join("GuiConfigs"));
+        let _ = std::fs::write(&gui, new);
+    }
+}
+
+fn run_installer(exe: &Path, pup: &Path) -> Result<(), String> {
+    let dir = exe.parent().ok_or("PS3: pasta do RPCS3 inválida")?;
+    quiet_gui(exe);
 
     let mut child = std::process::Command::new(exe).arg("--installfw").arg(pup).current_dir(dir).spawn().map_err(|e| format!("PS3: {e}"))?;
     let pid = child.id();

@@ -383,6 +383,21 @@ pub fn ppsspp_quiet(exe: &Path) {
     }
 }
 
+/// Na tela cheia exclusiva nenhuma janela aparece por cima do jogo; com o painel ligado, PCSX2 e RPCS3 usam sem borda.
+pub fn overlay_friendly(emu: &str, exe: &Path) {
+    let (s, v) = match emu {
+        "pcsx2" => (Setting { kind: Kind::Ini, section: Some("EmuCore/GS"), key: "ExclusiveFullscreenControl", val: None, quote: false }, "0"),
+        "rpcs3" => (Setting { kind: Kind::Yaml, section: Some("Video"), key: "Exclusive Fullscreen Mode", val: None, quote: false }, "Disable"),
+        _ => return,
+    };
+    let Some(ini) = config_path(emu, exe) else { return };
+    let Ok(text) = std::fs::read_to_string(&ini) else { return };
+    let new = patch_text(&text, &s, v).map_or_else(|| text.clone(), |(t, _)| t);
+    if new != text {
+        let _ = std::fs::write(&ini, new);
+    }
+}
+
 /// Aplica o perfil no emulador. Devolve quantas opções foram alteradas.
 pub fn apply(emu: &str, exe: &Path, g: &Gfx, saved: &mut Saved) -> Result<usize, String> {
     let Some(path) = config_path(emu, exe) else { return Err(format!("config. gráfica do {emu} não encontrada")) };
