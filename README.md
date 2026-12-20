@@ -69,6 +69,10 @@ O Eden (Switch) é baixado do site do próprio projeto (git.eden-emu.dev). Não 
 
 Parado, o Aurora redesenha só 4 vezes por segundo e acorda sozinho quando o controle se mexe: cerca de 0,2% de CPU e 100 MB de memória.
 
-## Perfis por controle
+## Usuário e perfis
 
-Em **Configurações**, cada controle ligado (jogador 1 a 4) escolhe seu perfil: ◄► troca entre os perfis criados e **A** cria um novo com o teclado da tela. No Xbox 360 (Xenia), o Aurora cria o perfil na primeira vez e entra com cada um no seu controle, sem pedir "Sign in". RPCS3 e PPSSPP recebem o nome do jogador 1. No Xenia, o Aurora também marca o aviso inicial como visto. Use apenas jogos que você possui.
+Na primeira abertura o Aurora pede o nome do seu usuário e configura sozinho, em segundo plano e sem janelas, os emuladores que precisam de conta (perfil no Xenia; nome no RPCS3 e no PPSSPP). Em **Configurações**, cada controle ligado (jogador 1 a 4) escolhe seu perfil: ◄► troca e **A** cria outro. No Xenia o aviso inicial é marcado como visto. Use apenas jogos que você possui.
+
+## Avisos de atualização
+
+Ao abrir, o Aurora verifica se saiu versão estável nova do próprio Aurora ou de um emulador instalado. O aviso aparece no topo da tela e em Configurações. Emuladores instalados pela Loja são atualizados com **A**. RPCS3, Xenia e DuckStation publicam compilações contínuas e não geram aviso.

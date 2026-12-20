@@ -59,6 +59,12 @@ fn agent() -> ureq::Agent {
         .build()
 }
 
+/// Última versão publicada (não pré-lançamento) de um repositório do GitHub.
+pub fn github_latest_tag(repo: &str) -> Option<String> {
+    let v: serde_json::Value = agent().get(&format!("https://api.github.com/repos/{repo}/releases/latest")).call().ok()?.into_json().ok()?;
+    v["tag_name"].as_str().map(str::to_string)
+}
+
 fn fetch_dolphin() -> Result<Release, String> {
     // o Dolphin não usa o GitHub: o site oficial publica um JSON com a versão estável
     let v: serde_json::Value = agent()

@@ -21,6 +21,10 @@ pub struct Config {
     pub players: Vec<String>,
     /// Perfil escolhido por controle (posição 0 = jogador 1); vazio = nenhum.
     pub slot_player: Vec<String>,
+    /// Já pedimos a criação do usuário na primeira abertura.
+    pub account_asked: bool,
+    /// Versão instalada/conhecida por emulador, para os avisos de atualização.
+    pub known_versions: HashMap<String, String>,
     /// Perfis do Xenia já criados (nome -> XUID).
     pub xenia_profiles: HashMap<String, String>,
 }
@@ -40,6 +44,8 @@ impl Default for Config {
             cloud_auto: true,
             players: vec![],
             slot_player: vec![],
+            account_asked: false,
+            known_versions: HashMap::new(),
             xenia_profiles: HashMap::new(),
         }
     }

@@ -4,11 +4,13 @@
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEINPUT};
-use windows_sys::Win32::Foundation::{POINT, RECT};
-use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
+use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM, RECT};
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
-use windows_sys::Win32::UI::WindowsAndMessaging::{GetClientRect, GetCursorPos, GetForegroundWindow, GetWindowThreadProcessId, SetCursorPos};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    EnumWindows, GetClientRect, GetWindowLongPtrW, GetWindowThreadProcessId, IsWindowVisible, PostMessageW, SetLayeredWindowAttributes,
+    SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, HWND_BOTTOM, LWA_ALPHA, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, WM_CHAR, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WM_MOUSEMOVE, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+};
 
 /// Nome padrão enquanto o usuário não escolhe um em Configurações.
 pub const DEFAULT_NAME: &str = "Aurora";
@@ -102,47 +104,57 @@ pub fn first_profile(exe: &Path) -> Option<String> {
     None
 }
 
-fn focused(pid: u32) -> bool {
-    let mut p = 0u32;
-    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut p) };
-    p == pid
+struct Find {
+    pid: u32,
+    hwnd: HWND,
 }
 
-fn key(vk: u16, scan: u16, flags: u32) {
-    let i = INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: 0 } } };
-    unsafe { SendInput(1, &i, std::mem::size_of::<INPUT>() as i32) };
-}
-
-fn mouse(flags: u32) {
-    let i = INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dx: 0, dy: 0, mouseData: 0, dwFlags: flags, time: 0, dwExtraInfo: 0 } } };
-    unsafe { SendInput(1, &i, std::mem::size_of::<INPUT>() as i32) };
-}
-
-/// Clica num ponto da janela em foco: fração do tamanho + deslocamento em pixels a 125% de escala
-/// (os diálogos do Xenia não aceitam teclado, só mouse ou controle). Devolve o cursor ao lugar.
-fn click(pid: u32, fx: f32, fy: f32, dx: f32, dy: f32) -> bool {
-    if !focused(pid) {
-        return false;
+unsafe extern "system" fn enum_cb(h: HWND, l: LPARAM) -> BOOL {
+    let f = &mut *(l as *mut Find);
+    let mut pid = 0u32;
+    GetWindowThreadProcessId(h, &mut pid);
+    if pid == f.pid && IsWindowVisible(h) != 0 {
+        f.hwnd = h;
+        return 0;
     }
+    1
+}
+
+fn window_of(pid: u32) -> Option<HWND> {
+    let mut f = Find { pid, hwnd: std::ptr::null_mut() };
+    unsafe { EnumWindows(Some(enum_cb), &mut f as *mut Find as LPARAM) };
+    (!f.hwnd.is_null()).then_some(f.hwnd)
+}
+
+/// Totalmente transparente, fora da barra de tarefas, sem roubar o foco e atrás de tudo.
+/// (Fora da tela não serve: o Xenia para de desenhar e não processa os cliques.)
+fn hide(h: HWND) {
     unsafe {
-        let h = GetForegroundWindow();
-        let mut r: RECT = std::mem::zeroed();
-        let mut o = POINT { x: 0, y: 0 };
-        let mut old = POINT { x: 0, y: 0 };
-        if GetClientRect(h, &mut r) == 0 || ClientToScreen(h, &mut o) == 0 {
-            return false;
-        }
-        let s = GetDpiForWindow(h).max(96) as f32 / 120.0;
-        GetCursorPos(&mut old);
-        SetCursorPos(o.x + (r.right as f32 * fx + dx * s) as i32, o.y + (r.bottom as f32 * fy + dy * s) as i32);
-        std::thread::sleep(Duration::from_millis(150));
-        mouse(MOUSEEVENTF_LEFTDOWN);
-        std::thread::sleep(Duration::from_millis(100));
-        mouse(MOUSEEVENTF_LEFTUP);
-        std::thread::sleep(Duration::from_millis(100));
-        SetCursorPos(old.x, old.y);
+        let ex = GetWindowLongPtrW(h, GWL_EXSTYLE) as u32;
+        let new = (ex | WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) & !WS_EX_APPWINDOW;
+        SetWindowLongPtrW(h, GWL_EXSTYLE, new as isize);
+        SetLayeredWindowAttributes(h, 0, 0, LWA_ALPHA);
+        SetWindowPos(h, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
-    true
+}
+
+fn post(h: HWND, msg: u32, w: usize, l: isize) {
+    unsafe { PostMessageW(h, msg, w, l) };
+}
+
+/// Clique enviado direto à janela (não mexe no mouse): fração do tamanho + deslocamento em pixels a 125%.
+fn click(h: HWND, fx: f32, fy: f32, dx: f32, dy: f32) {
+    let mut r: RECT = unsafe { std::mem::zeroed() };
+    unsafe { GetClientRect(h, &mut r) };
+    let s = unsafe { GetDpiForWindow(h) }.max(96) as f32 / 120.0;
+    let x = (r.right as f32 * fx + dx * s) as isize;
+    let y = (r.bottom as f32 * fy + dy * s) as isize;
+    let at = (y << 16) | (x & 0xffff);
+    post(h, WM_MOUSEMOVE, 0, at);
+    std::thread::sleep(Duration::from_millis(200));
+    post(h, WM_LBUTTONDOWN, 1, at);
+    std::thread::sleep(Duration::from_millis(150));
+    post(h, WM_LBUTTONUP, 0, at);
 }
 
 /// Pasta de conteúdo (onde ficam perfis e saves) deste Xenia.
@@ -194,41 +206,40 @@ pub fn create_profile(exe: &Path, name: &str, target: &Path) -> Option<String> {
     done
 }
 
-/// Preenche o diálogo "No Profiles Found". Só clica e digita enquanto a janela do Xenia está em foco.
+/// Preenche o diálogo "No Profiles Found" com a janela do Xenia invisível.
 fn drive_dialog(exe: &Path, name: &str, content: &Path) -> Option<String> {
     let mut cmd = std::process::Command::new(exe);
-    cmd.current_dir(exe.parent()?).arg("--fullscreen=true");
+    cmd.current_dir(exe.parent()?);
     let mut child = cmd.spawn().ok()?;
     let pid = child.id();
     let wait = |ms| std::thread::sleep(Duration::from_millis(ms));
     let ok = (|| {
         let t0 = Instant::now();
-        while !focused(pid) {
+        let h = loop {
+            if let Some(h) = window_of(pid) {
+                break h;
+            }
             if t0.elapsed() > Duration::from_secs(25) {
                 return false;
             }
-            wait(100);
+            wait(2);
+        };
+        // some antes do primeiro quadro; reaplica porque o Xenia ainda ajusta a janela ao iniciar
+        for _ in 0..40 {
+            hide(h);
+            wait(10);
         }
         wait(3500);
-        // "Create Profile": o diálogo fica em 35% x 40% da janela
-        if !click(pid, 0.35, 0.4, 57.0, 132.0) {
-            return false;
-        }
+        hide(h);
+        click(h, 0.35, 0.4, 57.0, 132.0); // "Create Profile"
         wait(1000);
         for c in name.encode_utf16() {
-            if !focused(pid) {
-                return false;
-            }
-            key(0, c, KEYEVENTF_UNICODE);
-            key(0, c, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP);
+            post(h, WM_CHAR, c as usize, 1);
             wait(40);
         }
-        wait(400);
-        // "Create": a janela "Create Profile" é centralizada
-        if !click(pid, 0.5, 0.5, -115.0, 39.0) {
-            return false;
-        }
-        for _ in 0..50 {
+        wait(500);
+        click(h, 0.5, 0.5, -115.0, 39.0); // "Create" (janela centralizada)
+        for _ in 0..60 {
             if profile_in(content).is_some() {
                 wait(1500); // deixa o Xenia terminar de gravar
                 return true;

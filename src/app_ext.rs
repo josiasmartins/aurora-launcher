@@ -124,6 +124,28 @@ impl App {
             self.cfg.xenia_profiles.insert(name, xuid);
             self.cfg.save();
         }
+        if self.setup_rx.as_ref().map_or(false, |r| r.try_recv().is_ok()) {
+            self.setup_rx = None;
+            while let Ok((name, xuid)) = self.profile_rx.try_recv() {
+                self.cfg.xenia_profiles.insert(name, xuid);
+                self.cfg.save();
+            }
+            if let Some(i) = self.pending_launch.take() {
+                // o perfil chega antes (mesma ordem de envio)
+                let _ = self.relaunch_tx.send(i);
+            }
+        }
+        if let Some((ups, base)) = self.updates_rx.as_ref().and_then(|r| r.try_recv().ok()) {
+            self.updates_rx = None;
+            if !base.is_empty() {
+                self.cfg.known_versions.extend(base);
+                self.cfg.save();
+            }
+            if let Some(u) = ups.first() {
+                self.toast(if ups.len() == 1 { format!("Nova versão: {} {} — veja em Configurações", u.name, u.tag) } else { format!("{} atualizações disponíveis — veja em Configurações", ups.len()) });
+            }
+            self.updates = ups;
+        }
         while let Ok(i) = self.relaunch_rx.try_recv() {
             self.closing = false;
             self.skip_kill = true;
@@ -231,10 +253,16 @@ impl App {
             let name = crate::store::PKGS.iter().find(|p| p.id == id).map_or("Emulador", |p| p.name);
             match r {
                 Ok(exe) => {
+                    if let Some(Ok(rel)) = self.store_info.get(&id) {
+                        self.cfg.known_versions.insert(id.clone(), rel.tag.clone());
+                    }
+                    self.updates.retain(|u| u.id != id);
                     self.cfg.emu_manual.insert(id.clone(), exe.to_string_lossy().to_string());
                     self.cfg.save();
                     self.store_err.remove(&id);
                     self.toast(format!("{name} instalado ✓ — pronto para usar"));
+                    let ctx = self.ctx.clone();
+                    self.setup_accounts(&ctx);
                 }
                 Err(e) => {
                     self.toast(format!("{name}: {e}"));
@@ -736,6 +764,7 @@ impl App {
 
     /// Fecha o teclado: na busca volta à Home; no nome da conta, salva e volta às Configurações.
     fn osk_close(&mut self) {
+        let first = std::mem::take(&mut self.onboarding);
         let Some(slot) = self.osk_name.take() else {
             self.screen = Screen::Home;
             return;
@@ -743,12 +772,86 @@ impl App {
         let name = crate::xenia::clean_name(&self.search);
         self.search.clear();
         self.rebuild_view(None);
-        self.screen = Screen::Settings;
+        self.screen = if first { Screen::Home } else { Screen::Settings };
+        let name = if name.is_empty() && first { crate::xenia::DEFAULT_NAME.to_string() } else { name };
         if !name.is_empty() {
             self.cfg.set_player(slot, &name);
             self.cfg.save();
-            self.toast(format!("Perfil {name} no jogador {}", slot + 1));
+            self.toast(if first { format!("Bem-vindo, {name}!") } else { format!("Perfil {name} no jogador {}", slot + 1) });
+            let ctx = self.ctx.clone();
+            self.setup_accounts(&ctx);
         }
+    }
+
+    // ---------------- contas nos emuladores, em segundo plano ----------------
+    pub(crate) fn setup_accounts(&mut self, ctx: &Context) {
+        if self.setup_rx.is_some() {
+            return;
+        }
+        for id in ["rpcs3", "ppsspp"] {
+            if let (Some(exe), Some(name)) = (self.cfg.emu_path(id), self.cfg.player(0)) {
+                crate::xenia::apply_name(id, &exe, name);
+            }
+        }
+        let Some(exe) = self.cfg.emu_path("xenia") else { return };
+        let Some(content) = crate::xenia::content_root(&exe) else { return };
+        let missing: Vec<String> = (0..4)
+            .filter_map(|i| self.cfg.player(i))
+            .filter(|n| !self.cfg.xenia_profiles.get(*n).map_or(false, |x| content.join(x).is_dir()))
+            .map(str::to_string)
+            .collect();
+        if missing.is_empty() {
+            return;
+        }
+        let (tx, rx) = crossbeam_channel::unbounded();
+        self.setup_rx = Some(rx);
+        let (ptx, c2) = (self.profile_tx.clone(), ctx.clone());
+        if crate::xenia::prepare(&exe) {
+            self.toast("Xenia pronto. Use apenas jogos que você possui.");
+        }
+        std::thread::spawn(move || {
+            for name in missing {
+                if let Some(x) = crate::xenia::create_profile(&exe, &name, &content) {
+                    let _ = ptx.send((name, x));
+                }
+            }
+            let _ = tx.send(());
+            c2.request_repaint();
+        });
+    }
+
+    // ---------------- avisos de versão nova ----------------
+    pub(crate) fn check_updates(&mut self, ctx: &Context) {
+        let installed: Vec<(String, bool)> = crate::store::PKGS
+            .iter()
+            .filter_map(|p| self.cfg.emu_path(p.id).map(|e| (p.id.to_string(), crate::store::is_managed(&e))))
+            .collect();
+        let known = self.cfg.known_versions.clone();
+        let (tx, rx) = crossbeam_channel::unbounded();
+        self.updates_rx = Some(rx);
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(crate::updates::check(&installed, &known));
+            ctx.request_repaint();
+        });
+    }
+
+    pub(crate) fn open_update(&mut self, ctx: &Context, i: usize) {
+        let Some(up) = self.updates.get(i).cloned() else { return };
+        if up.id == crate::updates::APP_ID {
+            let url = format!("https://github.com/{}/releases/latest", crate::updates::APP_REPO);
+            let _ = std::process::Command::new("explorer").arg(url).spawn();
+        } else if up.managed {
+            self.open_store(ctx);
+            if let Some(n) = crate::store::PKGS.iter().position(|p| p.id == up.id) {
+                self.store_sel = n;
+            }
+            return; // o aviso sai quando a instalação terminar
+        }
+        // dispensado: só avisa de novo quando sair outra versão
+        self.cfg.known_versions.insert(up.id.clone(), up.tag.clone());
+        self.cfg.save();
+        self.updates.remove(i);
     }
 
     fn osk_press(&mut self) {
@@ -818,7 +921,7 @@ impl App {
     pub(crate) fn draw_osk(&mut self, ui: &mut egui::Ui, p: &egui::Painter, rect: Rect, u: f32, accent: [u8; 3]) {
         p.rect_filled(rect, 0.0, Color32::from_rgba_unmultiplied(6, 6, 12, 238));
         let c = rect.center();
-        text(p, Pos2::new(c.x, c.y - 360.0 * u), Align2::CENTER_CENTER, if self.osk_name.is_some() { "Nome do novo perfil" } else { "Buscar jogo" }, bold(46.0 * u), Color32::WHITE);
+        text(p, Pos2::new(c.x, c.y - 360.0 * u), Align2::CENTER_CENTER, if self.osk_name.is_some() { if self.onboarding { "Crie seu usuário" } else { "Nome do novo perfil" } } else { "Buscar jogo" }, bold(46.0 * u), Color32::WHITE);
         let field = Rect::from_center_size(Pos2::new(c.x, c.y - 270.0 * u), Vec2::new(1000.0 * u, 78.0 * u));
         p.rect_filled(field, cr(20.0 * u), Color32::from_white_alpha(18));
         p.rect_stroke(field, cr(20.0 * u), Stroke::new(2.0, rgba(accent, 220)), StrokeKind::Inside);

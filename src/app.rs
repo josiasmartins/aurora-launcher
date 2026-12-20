@@ -37,6 +37,7 @@ pub(crate) enum Item {
     GfxVsync,
     Store,
     Player(usize),
+    Update(usize),
     CloudPick,
     CloudAuto,
     CloudBackup,
@@ -117,6 +118,11 @@ pub struct App {
     pub(crate) cloud_boot: bool,
     pub(crate) osk_name: Option<usize>,
     pub(crate) profile_tried: bool,
+    pub(crate) onboarding: bool,
+    pub(crate) setup_rx: Option<Receiver<()>>,
+    pub(crate) pending_launch: Option<usize>,
+    pub(crate) updates: Vec<crate::updates::Update>,
+    pub(crate) updates_rx: Option<Receiver<(Vec<crate::updates::Update>, Vec<(String, String)>)>>,
     pub(crate) store_icons: HashMap<&'static str, TextureHandle>,
     pub(crate) last_dir: Option<(Act, Instant)>,
     pub(crate) store_sel: usize,
@@ -238,7 +244,7 @@ impl App {
             accent: [90.0, 80.0, 220.0], frame: 0, want_quit: false,
             ctx: ctx.clone(), browser: Browser::new(), osk: (0, 0), menu_sel: 0, menu_game: 0, pause_sel: 0, pause_at: Instant::now(),
             exit_tx, exit_rx, sig_rx, running_flag, cloud_tx, cloud_rx,
-            relaunch_tx, relaunch_rx, profile_tx, profile_rx, closing: false, skip_kill: false, quiet_until: None, cloud_check: Instant::now(), cloud_boot: false, osk_name: None, profile_tried: false, store_icons: HashMap::new(), last_dir: None, store_sel: 0, store_info: HashMap::new(), store_info_rx: None, store_prog: None, store_rx: None, store_err: HashMap::new(), splash_t0: None, splash_skip: None,
+            relaunch_tx, relaunch_rx, profile_tx, profile_rx, closing: false, skip_kill: false, quiet_until: None, cloud_check: Instant::now(), cloud_boot: false, osk_name: None, profile_tried: false, onboarding: false, setup_rx: None, pending_launch: None, updates: vec![], updates_rx: None, store_icons: HashMap::new(), last_dir: None, store_sel: 0, store_info: HashMap::new(), store_info_rx: None, store_prog: None, store_rx: None, store_err: HashMap::new(), splash_t0: None, splash_skip: None,
         };
         app.rebuild_tabs();
         app.rebuild_view(None);
@@ -489,6 +495,11 @@ impl App {
         }
         let mut logged: [Option<String>; 4] = Default::default();
         if emu.id == "xenia" {
+            if self.setup_rx.is_some() {
+                self.pending_launch = Some(idx);
+                self.toast("Preparando seu usuário… o jogo abre em seguida".to_string());
+                return;
+            }
             if crate::xenia::prepare(&exe) {
                 self.toast("Xenia pronto. Use apenas jogos que você possui.");
             }
@@ -525,7 +536,7 @@ impl App {
                 if let Some(target) = content {
                     self.profile_tried = true;
                     self.closing = true;
-                    self.toast("Criando o perfil no Xbox 360… não precisa fazer nada".to_string());
+                    self.toast("Preparando seu usuário…".to_string());
                     let (tx, ptx, c2, exe2) = (self.relaunch_tx.clone(), self.profile_tx.clone(), ctx.clone(), exe.clone());
                     std::thread::spawn(move || {
                         for name in missing {
@@ -642,6 +653,17 @@ impl App {
             ctx.send_viewport_cmd(ViewportCommand::Fullscreen(self.cfg.window_fullscreen));
             self.cfg.save();
         }
+        // teclado físico também digita no teclado da tela
+        if self.screen == Screen::Osk && !typed.is_empty() {
+            for c in typed.chars() {
+                if c == '\u{8}' {
+                    self.search.pop();
+                } else if !c.is_control() && !(c == ' ' && self.search.is_empty()) {
+                    self.search.push(c);
+                }
+            }
+            self.rebuild_view(None);
+        }
         if self.screen == Screen::Home && self.running.is_none() && !typed.is_empty() {
             let mut changed = false;
             for c in typed.chars() {
@@ -719,7 +741,12 @@ impl App {
     fn items(&self) -> Vec<(Item, String, String)> {
         let on = |b: bool| if b { "Ligado".to_string() } else { "Desligado".to_string() };
         let gl = &self.cfg.gfx_global;
-        let mut v = vec![(Item::Store, "Loja de emuladores".to_string(), "Baixar e instalar com um botão".to_string())];
+        let mut v = vec![];
+        for (i, u) in self.updates.iter().enumerate() {
+            let how = if u.id == crate::updates::APP_ID { "A = abrir a página de download" } else if u.managed { "A = atualizar na Loja" } else { "atualize pelo emulador  •  A = dispensar" };
+            v.push((Item::Update(i), format!("★ Nova versão: {} {}", u.name, u.tag), how.to_string()));
+        }
+        v.push((Item::Store, "Loja de emuladores".to_string(), "Baixar e instalar com um botão".to_string()));
         let mut pads = [true; 4];
         crate::winutil::xinput_poll(&mut pads, true);
         for i in 0..4 {
@@ -814,6 +841,7 @@ impl App {
                     }
                     _ if by_arrow => {}
                     Item::Store => self.open_store(ctx),
+                    Item::Update(i) => self.open_update(ctx, i),
                     Item::Player(i) => {
                         self.search.clear();
                         self.osk_name = Some(i);
@@ -872,6 +900,20 @@ impl eframe::App for App {
                 self.splash_t0 = Some(Instant::now());
             }
             crate::sound::start_startup();
+            self.check_updates(ctx);
+        }
+        // primeira abertura: depois da animação, o Aurora pede o usuário
+        if self.splash_t0.is_none() && self.frame > 2 && self.running.is_none() && self.screen == Screen::Home && !self.cfg.account_asked {
+            self.cfg.account_asked = true;
+            self.cfg.save();
+            if self.cfg.player(0).is_none() {
+                self.onboarding = true;
+                self.search.clear();
+                self.osk_name = Some(0);
+                self.open_osk();
+            } else {
+                self.setup_accounts(ctx);
+            }
         }
         // ao abrir, vem para a frente: sem foco o Windows não entrega o controle ao app
         if self.frame == 20 && self.running.is_none() {
@@ -968,7 +1010,7 @@ impl eframe::App for App {
 
         // Repintura sob demanda: a interface só se redesenha quando algo muda.
         // O controle e as threads de fundo acordam a interface sozinhos (request_repaint).
-        let busy = animating || self.pad.active() || self.scan_rx.is_some() || self.detect_rx.is_some() || !self.queued.is_empty() || self.toast.is_some() || self.splash_t0.is_some() || self.store_prog.is_some();
+        let busy = animating || self.pad.active() || self.scan_rx.is_some() || self.detect_rx.is_some() || !self.queued.is_empty() || self.toast.is_some() || self.splash_t0.is_some() || self.store_prog.is_some() || self.setup_rx.is_some();
         let ms = if self.running.is_some() {
             if self.screen == Screen::Pause {
                 16
@@ -1051,6 +1093,11 @@ impl App {
         p.image(self.logo.id(), lr, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
         text(p, Pos2::new(lr.right() + 16.0 * u, lr.center().y), Align2::LEFT_CENTER, "AURORA", bold(30.0 * u), Color32::WHITE);
 
+        if !self.updates.is_empty() {
+            let n = self.updates.len();
+            let msg = if n == 1 { "★ 1 atualização  (START)".to_string() } else { format!("★ {n} atualizações  (START)") };
+            text(p, Pos2::new(rect.right() - 56.0 * u, lr.center().y + 42.0 * u), Align2::RIGHT_CENTER, &msg, bold(21.0 * u), Color32::from_rgb(255, 200, 90));
+        }
         let clock = chrono::Local::now().format("%H:%M").to_string();
         let cr_ = text(p, Pos2::new(rect.right() - 56.0 * u, lr.center().y), Align2::RIGHT_CENTER, &clock, bold(30.0 * u), Color32::WHITE);
         let (dot, label) = match &self.pad.name {
