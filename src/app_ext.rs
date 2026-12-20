@@ -113,6 +113,7 @@ impl App {
     fn handle_exit(&mut self, ctx: &Context) {
         let Some(r) = self.running.take() else { return };
         self.running_flag.store(false, Ordering::Relaxed);
+        self.quiet_until = Some(std::time::Instant::now() + Duration::from_millis(1500));
         let secs = r.since.elapsed().as_secs();
         paths::dbg(&format!("exited after {secs}s"));
         if let Some(g) = self.games.get_mut(r.game) {

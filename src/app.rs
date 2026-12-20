@@ -107,6 +107,7 @@ pub struct App {
     pub(crate) relaunch_tx: crossbeam_channel::Sender<usize>,
     pub(crate) relaunch_rx: Receiver<usize>,
     pub(crate) closing: bool,
+    pub(crate) quiet_until: Option<Instant>,
     pub(crate) skip_kill: bool,
 }
 
@@ -217,7 +218,7 @@ impl App {
             accent: [90.0, 80.0, 220.0], frame: 0, want_quit: false,
             ctx: ctx.clone(), browser: Browser::new(), osk: (0, 0), menu_sel: 0, menu_game: 0, pause_sel: 0, pause_at: Instant::now(),
             exit_tx, exit_rx, sig_rx, running_flag, cloud_tx, cloud_rx,
-            relaunch_tx, relaunch_rx, closing: false, skip_kill: false,
+            relaunch_tx, relaunch_rx, closing: false, skip_kill: false, quiet_until: None,
         };
         app.rebuild_tabs();
         app.rebuild_view(None);
@@ -505,9 +506,14 @@ impl App {
             return acts;
         }
         if self.running.is_some() {
+            // esvazia a fila do gilrs: botões apertados no jogo não podem vazar para o Aurora depois
+            self.pad.poll(&mut Vec::new());
             self.pad.poll_xinput(&mut acts);
         } else {
             self.pad.poll(&mut acts);
+        }
+        if self.quiet_until.map_or(false, |t| Instant::now() < t) {
+            acts.clear();
         }
         let mut typed = String::new();
         let mut f11 = false;
@@ -1091,7 +1097,7 @@ impl App {
         let y = rect.bottom() - 52.0 * u;
         let mut x = rect.left() + 120.0 * u;
         let hints: &[(&str, &str)] = match self.screen {
-            Screen::Home => &[("A", "Jogar"), ("B", "Voltar"), ("Y", "Favorito"), ("X", "Opções"), ("SELECT", "Buscar"), ("LB", "Sistema"), ("RB", "Sistema"), ("START", "Config.")],
+            Screen::Home => &[("A", "Jogar"), ("B", "Voltar"), ("Y", "Favorito"), ("X", "Opções"), ("SELECT", "Buscar"), ("LB", "Sistema anterior"), ("RB", "Próximo sistema"), ("START", "Config.")],
             Screen::Settings => &[("A", "Selecionar"), ("◄►", "Alterar"), ("B", "Voltar"), ("Y", "Limpar emulador")],
             Screen::Browser => &[("A", "Abrir"), ("B", "Subir"), ("Y", "Usar pasta atual"), ("X", "Usar destacada")],
             Screen::Osk => &[("A", "Digitar"), ("B", "Apagar"), ("X", "Espaço"), ("START", "Concluir")],
