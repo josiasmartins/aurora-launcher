@@ -112,6 +112,7 @@ pub struct App {
     pub(crate) quiet_until: Option<Instant>,
     pub(crate) cloud_check: Instant,
     pub(crate) cloud_boot: bool,
+    pub(crate) last_dir: Option<(Act, Instant)>,
     pub(crate) store_sel: usize,
     pub(crate) store_info: HashMap<String, Result<crate::store::Release, String>>,
     pub(crate) store_info_rx: Option<Receiver<(String, Result<crate::store::Release, String>)>>,
@@ -230,7 +231,7 @@ impl App {
             accent: [90.0, 80.0, 220.0], frame: 0, want_quit: false,
             ctx: ctx.clone(), browser: Browser::new(), osk: (0, 0), menu_sel: 0, menu_game: 0, pause_sel: 0, pause_at: Instant::now(),
             exit_tx, exit_rx, sig_rx, running_flag, cloud_tx, cloud_rx,
-            relaunch_tx, relaunch_rx, closing: false, skip_kill: false, quiet_until: None, cloud_check: Instant::now(), cloud_boot: false, store_sel: 0, store_info: HashMap::new(), store_info_rx: None, store_prog: None, store_rx: None, store_err: HashMap::new(), splash_t0: None, splash_skip: None,
+            relaunch_tx, relaunch_rx, closing: false, skip_kill: false, quiet_until: None, cloud_check: Instant::now(), cloud_boot: false, last_dir: None, store_sel: 0, store_info: HashMap::new(), store_info_rx: None, store_prog: None, store_rx: None, store_err: HashMap::new(), splash_t0: None, splash_skip: None,
         };
         app.rebuild_tabs();
         app.rebuild_view(None);
@@ -428,8 +429,16 @@ impl App {
         }
         let Some((exe, emu)) = chosen else {
             paths::dbg("no emulator");
-            let names: Vec<&str> = sys.emus.iter().filter_map(|id| emulators::by_id(id)).map(|e| e.name).take(3).collect();
-            self.toast(format!("Emulador não encontrado para {} ({}). Abra Configurações (Start).", sys.name, names.join(" / ")));
+            // há na loja? abre direto nela, com o emulador certo selecionado
+            if let Some(i) = crate::store::PKGS.iter().position(|p| sys.emus.contains(&p.id)) {
+                let name = crate::store::PKGS[i].name;
+                self.open_store(ctx);
+                self.store_sel = i;
+                self.toast(format!("{name} não está instalado — aperte A para baixar e instalar"));
+            } else {
+                let names: Vec<&str> = sys.emus.iter().filter_map(|id| emulators::by_id(id)).map(|e| e.name).take(3).collect();
+                self.toast(format!("Emulador não encontrado para {} ({}). Abra Configurações (Start).", sys.name, names.join(" / ")));
+            }
             return;
         };
         // emuladores de instância única (RPCS3 etc.): se já houver um aberto (ou travado), o Aurora o fecha
@@ -755,8 +764,10 @@ impl App {
 impl eframe::App for App {
     fn update(&mut self, ctx: &Context, _f: &mut eframe::Frame) {
         self.frame += 1;
-        if self.frame == 1 && std::env::var_os("AURORA_NOSPLASH").is_none() {
-            self.splash_t0 = Some(Instant::now());
+        if self.frame == 1 {
+            if std::env::var_os("AURORA_NOSPLASH").is_none() {
+                self.splash_t0 = Some(Instant::now());
+            }
             crate::sound::start_startup();
         }
         // ao abrir, vem para a frente: sem foco o Windows não entrega o controle ao app
@@ -767,6 +778,23 @@ impl eframe::App for App {
         self.poll_background(ctx);
         self.poll_events(ctx);
         let mut acts = self.gather_acts(ctx);
+        // um único toque nunca move duas posições: direções iguais que chegam coladas (controle + tecla simulada, ou dois eventos) viram uma só
+        {
+            let now = Instant::now();
+            let mut keep = Vec::with_capacity(acts.len());
+            for a in acts.drain(..) {
+                if matches!(a, Act::Up | Act::Down | Act::Left | Act::Right) {
+                    if let Some((la, lt)) = self.last_dir {
+                        if la == a && now.duration_since(lt) < Duration::from_millis(40) {
+                            continue;
+                        }
+                    }
+                    self.last_dir = Some((a, now));
+                }
+                keep.push(a);
+            }
+            acts = keep;
+        }
         if self.splash_t0.is_some() {
             // qualquer botão pula a abertura; enquanto ela roda, nada é acionado por baixo
             let started = self.splash_t0.map_or(0.0, |t| t.elapsed().as_secs_f32());
