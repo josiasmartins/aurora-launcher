@@ -193,6 +193,100 @@ fn play_mem(w: &'static [u8]) {
     crate::paths::dbg(&format!("sound len={} ok={ok}", w.len()));
 }
 
+// ---------------- mixer dos efeitos ----------------
+// O PlaySound trata um tique de 50 ms como "ocupado" por ~250 ms e, ao ser reiniciado várias vezes seguidas,
+// acaba calando (só o primeiro som se ouvia ao navegar rápido). Os efeitos vão por um fluxo contínuo
+// (waveOut) em que os tiques se sobrepõem.
+
+/// Um efeito em execução: amostras e posição.
+pub(crate) type Voice = (&'static [i16], usize);
+const MAX_VOICES: usize = 8;
+/// Amostras por bloco enviado ao driver (~5,8 ms).
+const BLOCK: usize = 256;
+
+/// Mistura o próximo bloco de todas as vozes em `out` (soma com limite) e descarta as que acabaram.
+pub(crate) fn mix_block(voices: &mut Vec<Voice>, out: &mut [i16]) {
+    let mut acc = vec![0i32; out.len()];
+    for (data, pos) in voices.iter_mut() {
+        let n = (data.len() - *pos).min(out.len());
+        for (a, &x) in acc.iter_mut().zip(&data[*pos..*pos + n]) {
+            *a += x as i32;
+        }
+        *pos += n;
+    }
+    voices.retain(|(d, p)| *p < d.len());
+    for (o, a) in out.iter_mut().zip(acc) {
+        *o = a.clamp(-32768, 32767) as i16;
+    }
+}
+
+fn pcm_of(wav: &[u8]) -> Vec<i16> {
+    wav[44..].chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]])).collect()
+}
+
+struct WaveOut {
+    hwo: windows_sys::Win32::Media::Audio::HWAVEOUT,
+    hdr: Vec<windows_sys::Win32::Media::Audio::WAVEHDR>,
+    _bufs: Vec<Box<[i16]>>,
+    queued: Vec<bool>,
+    next: usize,
+}
+
+impl WaveOut {
+    fn open() -> Option<WaveOut> {
+        use windows_sys::Win32::Media::Audio::*;
+        let fmt = WAVEFORMATEX { wFormatTag: 1, nChannels: 1, nSamplesPerSec: RATE, nAvgBytesPerSec: RATE * 2, nBlockAlign: 2, wBitsPerSample: 16, cbSize: 0 };
+        let mut hwo: HWAVEOUT = std::ptr::null_mut();
+        let r = unsafe { waveOutOpen(&mut hwo, WAVE_MAPPER, &fmt, 0, 0, CALLBACK_NULL) };
+        crate::paths::dbg(&format!("waveOutOpen={r}"));
+        if r != 0 {
+            return None;
+        }
+        let mut bufs: Vec<Box<[i16]>> = (0..4).map(|_| vec![0i16; BLOCK].into_boxed_slice()).collect();
+        let mut hdr = Vec::new();
+        for b in bufs.iter_mut() {
+            let mut h: WAVEHDR = unsafe { std::mem::zeroed() };
+            h.lpData = b.as_mut_ptr() as *mut u8;
+            h.dwBufferLength = (BLOCK * 2) as u32;
+            hdr.push(h);
+        }
+        for h in hdr.iter_mut() {
+            if unsafe { waveOutPrepareHeader(hwo, h, std::mem::size_of::<WAVEHDR>() as u32) } != 0 {
+                return None;
+            }
+        }
+        Some(WaveOut { hwo, hdr, _bufs: bufs, queued: vec![false; 4], next: 0 })
+    }
+
+    /// Mistura e envia o próximo bloco. false = os 4 blocos ainda estão tocando (tentar daqui a pouco).
+    fn feed(&mut self, voices: &mut Vec<Voice>) -> bool {
+        use windows_sys::Win32::Media::Audio::*;
+        let i = self.next;
+        let flags = self.hdr[i].dwFlags;
+        if self.queued[i] && flags & WHDR_DONE == 0 {
+            return false;
+        }
+        let data = self.hdr[i].lpData as *mut i16;
+        let out = unsafe { std::slice::from_raw_parts_mut(data, BLOCK) };
+        mix_block(voices, out);
+        let r = unsafe { waveOutWrite(self.hwo, &mut self.hdr[i], std::mem::size_of::<WAVEHDR>() as u32) };
+        self.queued[i] = r == 0;
+        self.next = (i + 1) % self.hdr.len();
+        true
+    }
+}
+
+fn effect_index(s: Sfx) -> usize {
+    match s {
+        Sfx::Move => 0,
+        Sfx::Select => 1,
+        Sfx::Back => 2,
+        Sfx::Tab => 3,
+        Sfx::Open => 4,
+        Sfx::Fav => 5,
+    }
+}
+
 /// Inicia a thread de áudio e toca a abertura. Tudo é sintetizado lá, sem atrasar a janela.
 pub fn init() {
     if std::env::var_os("AURORA_MUTE").is_some() {
@@ -202,18 +296,39 @@ pub fn init() {
     let _ = TX.set(tx);
     std::thread::spawn(move || {
         let startup: &'static [u8] = Box::leak(startup_wav().into_boxed_slice());
-        let mk = |s| -> &'static [u8] { Box::leak(sfx_wav(s).into_boxed_slice()) };
-        let (mv, sel, back, tab, open, fav) = (mk(Sfx::Move), mk(Sfx::Select), mk(Sfx::Back), mk(Sfx::Tab), mk(Sfx::Open), mk(Sfx::Fav));
-        while let Ok(m) = rx.recv() {
-            play_mem(match m {
-                Msg::Startup => startup,
-                Msg::Fx(Sfx::Move) => mv,
-                Msg::Fx(Sfx::Select) => sel,
-                Msg::Fx(Sfx::Back) => back,
-                Msg::Fx(Sfx::Tab) => tab,
-                Msg::Fx(Sfx::Open) => open,
-                Msg::Fx(Sfx::Fav) => fav,
-            });
+        let fx: Vec<&'static [i16]> = [Sfx::Move, Sfx::Select, Sfx::Back, Sfx::Tab, Sfx::Open, Sfx::Fav]
+            .into_iter()
+            .map(|s| &*Box::leak(pcm_of(&sfx_wav(s)).into_boxed_slice()))
+            .collect();
+        let mut out = WaveOut::open();
+        let mut voices: Vec<Voice> = vec![];
+        let mut add = |m: Msg, voices: &mut Vec<Voice>| match m {
+            Msg::Startup => play_mem(startup),
+            Msg::Fx(s) => {
+                if voices.len() >= MAX_VOICES {
+                    voices.remove(0);
+                }
+                voices.push((fx[effect_index(s)], 0));
+            }
+        };
+        loop {
+            if voices.is_empty() {
+                match rx.recv() {
+                    Ok(m) => add(m, &mut voices),
+                    Err(_) => break,
+                }
+            }
+            while let Ok(m) = rx.try_recv() {
+                add(m, &mut voices);
+            }
+            match out.as_mut() {
+                Some(w) => {
+                    if !voices.is_empty() && !w.feed(&mut voices) {
+                        std::thread::sleep(Duration::from_millis(2));
+                    }
+                }
+                None => voices.clear(),
+            }
         }
     });
 }
@@ -315,6 +430,65 @@ mod tests {
         }
         super::start_startup();
         super::play(super::Sfx::Move);
+    }
+
+    #[test]
+    fn mixer_sums_overlapping_ticks_and_drops_finished_ones() {
+        static A: [i16; 4] = [100, 100, 100, 100];
+        static B: [i16; 2] = [50, -50];
+        let mut v: Vec<super::Voice> = vec![(&A, 0), (&B, 0)];
+        let mut out = [0i16; 3];
+        super::mix_block(&mut v, &mut out);
+        assert_eq!(out, [150, 50, 100]);
+        assert_eq!(v.len(), 1, "o efeito curto terminou e saiu");
+        super::mix_block(&mut v, &mut out);
+        assert_eq!(out, [100, 0, 0], "completa com silêncio");
+        assert!(v.is_empty());
+        super::mix_block(&mut v, &mut out);
+        assert_eq!(out, [0, 0, 0]);
+    }
+
+    #[test]
+    fn mixer_never_wraps_around_when_many_ticks_overlap() {
+        static LOUD: [i16; 2] = [30000, -30000];
+        let mut v: Vec<super::Voice> = (0..5).map(|_| (&LOUD[..], 0)).collect();
+        let mut out = [0i16; 2];
+        super::mix_block(&mut v, &mut out);
+        assert_eq!(out, [32767, -32768]);
+    }
+
+    #[test]
+    fn every_effect_decodes_to_samples() {
+        for s in [super::Sfx::Move, super::Sfx::Select, super::Sfx::Back, super::Sfx::Tab, super::Sfx::Open, super::Sfx::Fav] {
+            let pcm = super::pcm_of(&super::sfx_wav(s));
+            assert!(pcm.len() > 2000 && pcm.iter().any(|&x| x.abs() > 8000), "{s:?}");
+            assert!(super::effect_index(s) < 6);
+        }
+    }
+
+    /// Medição no aparelho de som real: 40 tiques a cada 45 ms (segurar a direção). Mostra quantos blocos o driver consumiu.
+    #[test]
+    #[ignore]
+    fn rapid_ticks_probe() {
+        let Some(mut w) = super::WaveOut::open() else { println!("sem dispositivo de áudio"); return };
+        let tick: &'static [i16] = Box::leak(super::pcm_of(&super::sfx_wav(super::Sfx::Move)).into_boxed_slice());
+        let mut voices: Vec<super::Voice> = vec![];
+        let (mut sent, mut next_tick, t0) = (0, 0u64, std::time::Instant::now());
+        let mut ticks = 0;
+        while t0.elapsed() < std::time::Duration::from_millis(2600) {
+            if ticks < 40 && t0.elapsed().as_millis() as u64 >= next_tick {
+                voices.push((tick, 0));
+                ticks += 1;
+                next_tick += 45;
+            }
+            if !voices.is_empty() {
+                if w.feed(&mut voices) { sent += 1 } else { std::thread::sleep(std::time::Duration::from_millis(1)) }
+            } else {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        }
+        println!("ticks {ticks}, blocos enviados {sent}, vozes restantes {}", voices.len());
+        assert!(sent > 100 && voices.is_empty(), "o driver parou de consumir blocos ou deixou tiques presos");
     }
 
     #[test]
