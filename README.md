@@ -73,6 +73,10 @@ Parado, o Aurora redesenha só 4 vezes por segundo e acorda sozinho quando o con
 
 Na primeira abertura o Aurora pede o nome do seu usuário e configura sozinho, em segundo plano e sem janelas, os emuladores que precisam de conta (perfil no Xenia; nome no RPCS3 e no PPSSPP). Em **Configurações**, cada controle ligado (jogador 1 a 4) escolhe seu perfil: ◄► troca e **A** cria outro. No Xenia o aviso inicial é marcado como visto. Use apenas jogos que você possui.
 
+## Jogos compactados
+
+Um `.zip` ou `.7z` dentro da pasta de um console (ex.: `D:\PS1`) é descompactado sozinho, numa pasta ao lado; o original é mantido. Arquivos com senha ou que tragam programas são ignorados.
+
 ## Capas
 
 Baixadas sozinhas e mostradas inteiras, no formato da caixa de cada console (o Switch ainda não tem fonte automática). No PS3 é usada a capa da caixa (base pública [GameTDB](https://www.gametdb.com)), achada pelo código gravado no jogo; o ícone interno só aparece enquanto ela não for baixada.

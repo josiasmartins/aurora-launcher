@@ -202,7 +202,7 @@ fn pick_system(path: &Path, ext: &str) -> Option<&'static System> {
     cands.first().copied()
 }
 
-const SKIP_DIRS: &[&str] = &[
+pub(crate) const SKIP_DIRS: &[&str] = &[
     "$recycle.bin", "system volume information", "dev_hdd0", "dev_flash", "dev_flash2", "dev_hdd1", "shaders", "cache",
     "savestates", "saves", "screenshots", "sdmc", "nand", "textures", "memcards", "covers", "node_modules", ".git",
     "windows", "appdata", "steamapps", "steamlibrary", "steam", "epic games", "gog games", "windowsapps", "program files", "program files (x86)", "bios", "emulador", "emuladores", "emulator",
@@ -260,6 +260,7 @@ pub fn scan(dirs: &[PathBuf], previous: &[Game]) -> Vec<Game> {
         }
         out.insert(id, g);
     };
+    crate::archives::extract_all(dirs);
     for root in dirs {
         let mut it = WalkDir::new(root).max_depth(7).follow_links(false).into_iter();
         while let Some(Ok(e)) = it.next() {
@@ -267,7 +268,7 @@ pub fn scan(dirs: &[PathBuf], previous: &[Game]) -> Vec<Game> {
             if e.file_type().is_dir() {
                 if e.depth() > 0 {
                     let n = e.file_name().to_string_lossy().to_lowercase();
-                    if SKIP_DIRS.contains(&n.as_str()) {
+                    if SKIP_DIRS.contains(&n.as_str()) || n.ends_with(".aurora-tmp") {
                         it.skip_current_dir();
                         continue;
                     }
