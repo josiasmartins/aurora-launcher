@@ -109,6 +109,7 @@ pub struct App {
     pub(crate) closing: bool,
     pub(crate) quiet_until: Option<Instant>,
     pub(crate) cloud_check: Instant,
+    pub(crate) cloud_boot: bool,
     pub(crate) skip_kill: bool,
 }
 
@@ -219,7 +220,7 @@ impl App {
             accent: [90.0, 80.0, 220.0], frame: 0, want_quit: false,
             ctx: ctx.clone(), browser: Browser::new(), osk: (0, 0), menu_sel: 0, menu_game: 0, pause_sel: 0, pause_at: Instant::now(),
             exit_tx, exit_rx, sig_rx, running_flag, cloud_tx, cloud_rx,
-            relaunch_tx, relaunch_rx, closing: false, skip_kill: false, quiet_until: None, cloud_check: Instant::now(),
+            relaunch_tx, relaunch_rx, closing: false, skip_kill: false, quiet_until: None, cloud_check: Instant::now(), cloud_boot: false,
         };
         app.rebuild_tabs();
         app.rebuild_view(None);
@@ -472,7 +473,7 @@ impl App {
             }
         }
         // saves: traz da nuvem o que estiver mais novo
-        if self.cfg.cloud_auto && g.cloud {
+        if self.cfg.cloud_auto && g.cloud_on() {
             if let Some(t) = self.cloud_target() {
                 let gr = self.game_ref(idx);
                 if let Err(e) = crate::cloud::restore_game(&t, emu.id, &exe, &gr) {
@@ -641,10 +642,10 @@ impl App {
         v.push((Item::GfxScale, "Gráficos (todos os jogos): resolução".into(), gl.scale_label()));
         v.push((Item::GfxBackend, "Gráficos (todos os jogos): renderizador".into(), gl.backend_label().into()));
         v.push((Item::GfxVsync, "Gráficos (todos os jogos): VSync".into(), gl.vsync_label().into()));
-        let n_cloud = self.games.iter().filter(|g| g.cloud).count();
+        let n_cloud = self.games.iter().filter(|g| g.cloud_on()).count();
         v.push((Item::CloudPick, "Pasta da nuvem (OneDrive / Google Drive)".into(), match &self.cfg.cloud_dir { Some(p) => format!("{} ✓  {}", crate::cloud::provider_name(p), p.display()), None => "Não encontrada — A para escolher".into() }));
-        v.push((Item::CloudAuto, "Sincronização automática".into(), format!("{}  ({} jogo(s) marcados)", on(self.cfg.cloud_auto), n_cloud)));
-        v.push((Item::CloudBackup, "Enviar saves dos jogos marcados agora".into(), String::new()));
+        v.push((Item::CloudAuto, "Sincronização automática".into(), format!("{}  ({} jogo(s))", on(self.cfg.cloud_auto), n_cloud)));
+        v.push((Item::CloudBackup, "Enviar saves para a nuvem agora".into(), String::new()));
         v.push((Item::CloudRestore, "Baixar da nuvem os saves de todos os jogos".into(), String::new()));
         for e in emulators::EMUS {
             let val = match self.cfg.emu_path(e.id) {
@@ -712,7 +713,7 @@ impl App {
                     Item::CloudPick => self.open_browser(BrowseMode::Folder(FolderFor::Cloud)),
                     Item::CloudBackup => {
                         let j = self.cloud_jobs();
-                        if j.is_empty() { self.toast("Nenhum jogo marcado. Abra um jogo (X) e ligue \"Salvar na nuvem\"."); } else { self.cloud_job(false, j, true); }
+                        if j.is_empty() { self.toast("Nenhum jogo com sincronização ligada."); } else { self.cloud_job(false, j, true); }
                     }
                     Item::CloudRestore => self.cloud_restore_all(),
                     Item::Emu(id) => self.open_browser(BrowseMode::Exe(id)),
@@ -754,6 +755,17 @@ impl eframe::App for App {
                 use std::io::Write;
                 if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(paths::data_dir().join("input.log")) {
                     let _ = writeln!(f, "{} {:?}", self.frame, a);
+                }
+            }
+            if self.running.is_none() || self.screen == Screen::Pause {
+                use crate::sound::{play, Sfx};
+                match a {
+                    Act::Up | Act::Down | Act::Left | Act::Right | Act::PageUp | Act::PageDown | Act::Letter => play(Sfx::Move),
+                    Act::Accept => play(Sfx::Select),
+                    Act::Back => play(Sfx::Back),
+                    Act::TabPrev | Act::TabNext => play(Sfx::Tab),
+                    Act::Settings | Act::Menu | Act::Search => play(Sfx::Open),
+                    Act::Fav => play(Sfx::Fav),
                 }
             }
             self.apply(ctx, a);

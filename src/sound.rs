@@ -83,22 +83,167 @@ pub fn startup_wav() -> Vec<u8> {
     w
 }
 
-/// Toca o som de abertura sem bloquear nada (thread própria; toca de forma assíncrona).
-pub fn play_startup() {
+// ---------------- efeitos de navegação ----------------
+
+#[derive(Clone, Copy, Debug)]
+pub enum Sfx {
+    Move,
+    Select,
+    Back,
+    Tab,
+    Open,
+    Fav,
+}
+
+/// Tom com varredura de frequência (f0 -> f1), envelope de ataque rápido e queda exponencial.
+fn tone(buf: &mut Vec<f32>, start: f32, f0: f32, f1: f32, dur: f32, decay: f32, amp: f32) {
+    let sr = RATE as f32;
+    let from = (start * sr) as usize;
+    let n = (dur * sr) as usize;
+    if buf.len() < from + n {
+        buf.resize(from + n, 0.0);
+    }
+    let mut ph = 0f32;
+    for i in 0..n {
+        let t = i as f32 / sr;
+        let f = f0 + (f1 - f0) * (i as f32 / n as f32);
+        ph += std::f32::consts::TAU * f / sr;
+        let env = (1.0 - (-t * 900.0).exp()) * (-t * decay).exp();
+        buf[from + i] += (ph.sin() + 0.25 * (ph * 2.0).sin()) * env * amp;
+    }
+}
+
+fn mono_wav(samples: &[f32]) -> Vec<u8> {
+    let peak = samples.iter().fold(0f32, |m, &x| m.max(x.abs())).max(1e-6);
+    let g = (0.7f32 / peak).min(1.0);
+    let n = samples.len();
+    let fade = (0.01 * RATE as f32) as usize;
+    let mut pcm = Vec::with_capacity(n * 2);
+    for (i, &x) in samples.iter().enumerate() {
+        let f = if i + fade > n { (n - i) as f32 / fade as f32 } else { 1.0 };
+        pcm.extend_from_slice(&(((x * g * f).clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes());
+    }
+    let mut w = Vec::with_capacity(44 + pcm.len());
+    w.extend_from_slice(b"RIFF");
+    w.extend_from_slice(&(36 + pcm.len() as u32).to_le_bytes());
+    w.extend_from_slice(b"WAVEfmt ");
+    w.extend_from_slice(&16u32.to_le_bytes());
+    w.extend_from_slice(&1u16.to_le_bytes());
+    w.extend_from_slice(&1u16.to_le_bytes());
+    w.extend_from_slice(&RATE.to_le_bytes());
+    w.extend_from_slice(&(RATE * 2).to_le_bytes());
+    w.extend_from_slice(&2u16.to_le_bytes());
+    w.extend_from_slice(&16u16.to_le_bytes());
+    w.extend_from_slice(b"data");
+    w.extend_from_slice(&(pcm.len() as u32).to_le_bytes());
+    w.extend_from_slice(&pcm);
+    w
+}
+
+pub fn sfx_wav(s: Sfx) -> Vec<u8> {
+    let mut b = Vec::new();
+    match s {
+        // "tique" curto e suave ao mover o foco
+        Sfx::Move => {
+            tone(&mut b, 0.0, 1500.0, 1250.0, 0.05, 90.0, 0.5);
+            tone(&mut b, 0.0, 750.0, 700.0, 0.05, 90.0, 0.25);
+        }
+        // confirmação: dois toques ascendentes
+        Sfx::Select => {
+            tone(&mut b, 0.0, 880.0, 880.0, 0.09, 28.0, 0.5);
+            tone(&mut b, 0.055, 1320.0, 1320.0, 0.14, 24.0, 0.55);
+        }
+        // voltar: descendente
+        Sfx::Back => {
+            tone(&mut b, 0.0, 740.0, 740.0, 0.08, 30.0, 0.5);
+            tone(&mut b, 0.05, 494.0, 440.0, 0.13, 26.0, 0.5);
+        }
+        // trocar de aba: varredura rápida
+        Sfx::Tab => {
+            tone(&mut b, 0.0, 520.0, 980.0, 0.09, 38.0, 0.45);
+            tone(&mut b, 0.03, 1040.0, 1040.0, 0.06, 60.0, 0.2);
+        }
+        // abrir menu: acorde curto e brilhante
+        Sfx::Open => {
+            tone(&mut b, 0.0, 523.0, 523.0, 0.2, 14.0, 0.35);
+            tone(&mut b, 0.02, 784.0, 784.0, 0.2, 14.0, 0.35);
+            tone(&mut b, 0.04, 1047.0, 1047.0, 0.2, 16.0, 0.3);
+        }
+        // favoritar: brilho em arpejo
+        Sfx::Fav => {
+            tone(&mut b, 0.0, 1568.0, 1568.0, 0.08, 30.0, 0.4);
+            tone(&mut b, 0.045, 2093.0, 2093.0, 0.08, 30.0, 0.4);
+            tone(&mut b, 0.09, 2637.0, 2637.0, 0.16, 22.0, 0.4);
+        }
+    }
+    mono_wav(&b)
+}
+
+enum Msg {
+    Startup,
+    Fx(Sfx),
+}
+
+static TX: std::sync::OnceLock<std::sync::mpsc::Sender<Msg>> = std::sync::OnceLock::new();
+static BORN: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+
+fn play_mem(w: &'static [u8]) {
+    use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
+    unsafe {
+        PlaySoundW(w.as_ptr() as *const u16, std::ptr::null_mut(), SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
+    }
+}
+
+/// Inicia a thread de áudio e toca a abertura. Tudo é sintetizado lá, sem atrasar a janela.
+pub fn init() {
     if std::env::var_os("AURORA_MUTE").is_some() {
         return;
     }
-    std::thread::spawn(|| {
-        use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
-        let wav: &'static [u8] = Box::leak(startup_wav().into_boxed_slice());
-        unsafe {
-            PlaySoundW(wav.as_ptr() as *const u16, std::ptr::null_mut(), SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
+    let _ = BORN.set(std::time::Instant::now());
+    let (tx, rx) = std::sync::mpsc::channel::<Msg>();
+    let _ = TX.set(tx);
+    std::thread::spawn(move || {
+        let startup: &'static [u8] = Box::leak(startup_wav().into_boxed_slice());
+        play_mem(startup);
+        let mk = |s| -> &'static [u8] { Box::leak(sfx_wav(s).into_boxed_slice()) };
+        let (mv, sel, back, tab, open, fav) = (mk(Sfx::Move), mk(Sfx::Select), mk(Sfx::Back), mk(Sfx::Tab), mk(Sfx::Open), mk(Sfx::Fav));
+        while let Ok(m) = rx.recv() {
+            play_mem(match m {
+                Msg::Startup => startup,
+                Msg::Fx(Sfx::Move) => mv,
+                Msg::Fx(Sfx::Select) => sel,
+                Msg::Fx(Sfx::Back) => back,
+                Msg::Fx(Sfx::Tab) => tab,
+                Msg::Fx(Sfx::Open) => open,
+                Msg::Fx(Sfx::Fav) => fav,
+            });
         }
     });
 }
 
+/// Toca um efeito (não bloqueia). Nos primeiros segundos fica quieto para não cortar a música de abertura.
+pub fn play(s: Sfx) {
+    if BORN.get().map_or(true, |b| b.elapsed() < Duration::from_millis(3200)) {
+        return;
+    }
+    if let Some(tx) = TX.get() {
+        let _ = tx.send(Msg::Fx(s));
+    }
+}
+
+use std::time::Duration;
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn sfx_are_short_and_valid() {
+        for s in [super::Sfx::Move, super::Sfx::Select, super::Sfx::Back, super::Sfx::Tab, super::Sfx::Open, super::Sfx::Fav] {
+            let w = super::sfx_wav(s);
+            assert_eq!(&w[0..4], b"RIFF");
+            assert!(w.len() > 1000 && w.len() < 40_000, "{s:?} {}", w.len());
+        }
+    }
+
     #[test]
     fn wav_is_valid_and_fast() {
         let t = std::time::Instant::now();

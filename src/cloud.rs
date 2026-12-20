@@ -48,13 +48,11 @@ pub fn save_dirs(emu: &str, exe: &Path) -> Vec<(String, PathBuf)> {
         "pcsx2" => {
             let base = if dir.join("portable.ini").exists() { dir.clone() } else { docs().join("PCSX2") };
             v.push(("memcards".into(), base.join("memcards")));
-            v.push(("sstates".into(), base.join("sstates")));
         }
         "rpcs3" => v.push(("savedata".into(), dir.join("dev_hdd0/home/00000001/savedata"))),
         "ppsspp" => {
             let base = if dir.join("memstick").exists() { dir.join("memstick/PSP") } else { docs().join("PPSSPP/PSP") };
             v.push(("SAVEDATA".into(), base.join("SAVEDATA")));
-            v.push(("PPSSPP_STATE".into(), base.join("PPSSPP_STATE")));
         }
         "eden" | "yuzu" | "suyu" | "citron" | "sudachi" => {
             let a = appdata().join(emu).join("nand/user/save");
@@ -131,10 +129,19 @@ fn filter_for<'a>(emu: &str, label: &str, code: Option<&'a str>) -> Option<&'a s
     }
 }
 
+/// Pasta de um item de save: por jogo quando dá para separar pelo código; senão compartilhada do console (uma cópia só).
+fn dest(cloud: &Path, emu: &str, label: &str, g: &GameRef) -> PathBuf {
+    if filter_for(emu, label, g.code.as_deref()).is_some() {
+        game_root(cloud, g).join(emu).join(label)
+    } else {
+        cloud.join("Aurora").join("Saves").join(safe(&g.system)).join("_Compartilhado").join(emu).join(label)
+    }
+}
+
 /// Envia os saves do jogo para a nuvem e grava um manifesto legível.
 pub fn backup(cloud: &Path, emu: &str, exe: &Path, g: &GameRef) -> usize {
     let root = game_root(cloud, g);
-    let n = save_dirs(emu, exe).iter().map(|(l, p)| mirror(p, &root.join(emu).join(l), filter_for(emu, l, g.code.as_deref()))).sum();
+    let n = save_dirs(emu, exe).iter().map(|(l, p)| mirror(p, &dest(cloud, emu, l, g), filter_for(emu, l, g.code.as_deref()))).sum();
     let when = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
     let m = format!(
         "{{\n  \"jogo\": {:?},\n  \"console\": {:?},\n  \"emulador\": {:?},\n  \"codigo\": {:?},\n  \"ultimo_backup\": {:?}\n}}\n",
@@ -147,8 +154,7 @@ pub fn backup(cloud: &Path, emu: &str, exe: &Path, g: &GameRef) -> usize {
 
 /// Traz da nuvem os saves de um jogo para o emulador.
 pub fn restore(cloud: &Path, emu: &str, exe: &Path, g: &GameRef) -> usize {
-    let root = game_root(cloud, g);
-    save_dirs(emu, exe).iter().map(|(l, p)| mirror(&root.join(emu).join(l), p, filter_for(emu, l, g.code.as_deref()))).sum()
+    save_dirs(emu, exe).iter().map(|(l, p)| mirror(&dest(cloud, emu, l, g), p, filter_for(emu, l, g.code.as_deref()))).sum()
 }
 
 fn json_field(t: &str, key: &str) -> Option<String> {
@@ -243,7 +249,17 @@ mod tests {
         assert_eq!(backup(&drive, "rpcs3", &exe, &g), 1, "só o save do jogo");
         let man = drive.join("Aurora/Saves/PlayStation 3/BLEACH_ Soul Resurreccion/aurora.json");
         println!("{}", std::fs::read_to_string(&man).unwrap());
-        let l = list_cloud(&drive);
+        std::fs::create_dir_all(t.join("pcsx2/memcards")).unwrap();
+        std::fs::write(t.join("pcsx2/memcards/Mcd001.ps2"), b"mc").unwrap();
+        let g2 = GameRef { system: "PlayStation 2".into(), title: "GTA SA".into(), code: None };
+        let g3 = GameRef { system: "PlayStation 2".into(), title: "God of War".into(), code: None };
+        let pexe = t.join("pcsx2/pcsx2-qt.exe");
+        std::fs::write(t.join("pcsx2/portable.ini"), b"").unwrap();
+        assert_eq!(backup(&drive, "pcsx2", &pexe, &g2), 1);
+        assert_eq!(backup(&drive, "pcsx2", &pexe, &g3), 0, "cartão compartilhado enviado só uma vez");
+        assert!(drive.join("Aurora/Saves/PlayStation 2/_Compartilhado/pcsx2/memcards/Mcd001.ps2").exists());
+        assert_eq!(list_cloud(&drive).len(), 3);
+        let l: Vec<_> = list_cloud(&drive).into_iter().filter(|(g, _)| g.title.starts_with("BLEACH")).collect();
         assert_eq!(l.len(), 1);
         assert_eq!(l[0].0.title, "BLEACH: Soul Resurreccion");
         assert_eq!(l[0].0.code.as_deref(), Some("BLUS30769"));

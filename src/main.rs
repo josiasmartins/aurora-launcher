@@ -18,7 +18,7 @@ fn main() -> eframe::Result<()> {
     std::panic::set_hook(Box::new(|info| {
         let _ = std::fs::write(paths::data_dir().join("crash.log"), format!("{info}\n{}", std::backtrace::Backtrace::force_capture()));
     }));
-    sound::play_startup();
+    sound::init();
     let icon = image::load_from_memory(include_bytes!("../assets/icon256.png")).ok().map(|i| {
         let rgba = i.to_rgba8();
         egui::IconData { width: rgba.width(), height: rgba.height(), rgba: rgba.into_raw() }

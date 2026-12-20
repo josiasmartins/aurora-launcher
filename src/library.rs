@@ -28,12 +28,15 @@ pub struct Game {
     pub sys_locked: bool,
     #[serde(default)]
     pub hidden: bool,
-    /// Sincroniza os saves deste jogo com o Google Drive.
+    /// Exceção: o usuário desligou a sincronização de saves deste jogo (o padrão é sincronizar tudo).
     #[serde(default)]
-    pub cloud: bool,
+    pub cloud_off: bool,
 }
 
 impl Game {
+    pub fn cloud_on(&self) -> bool {
+        !self.cloud_off
+    }
     pub fn sys(&self) -> &'static System {
         systems::by_id(&self.system).unwrap_or(&systems::SYSTEMS[0])
     }
@@ -243,7 +246,7 @@ pub fn scan(dirs: &[PathBuf], previous: &[Game]) -> Vec<Game> {
     let mut out: HashMap<String, Game> = HashMap::new();
     let mut push = |path: PathBuf, sys: &str, title: String, cover: Option<PathBuf>| {
         let id = game_id(&path);
-        let mut g = Game { id: id.clone(), path, title, system: sys.to_string(), local_cover: cover, favorite: false, last_played: 0, play_secs: 0, gfx: None, sys_locked: false, hidden: false, cloud: false };
+        let mut g = Game { id: id.clone(), path, title, system: sys.to_string(), local_cover: cover, favorite: false, last_played: 0, play_secs: 0, gfx: None, sys_locked: false, hidden: false, cloud_off: false };
         if let Some(p) = prev.get(id.as_str()) {
             g.favorite = p.favorite;
             g.last_played = p.last_played;

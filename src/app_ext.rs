@@ -111,6 +111,11 @@ impl App {
         while let Ok(m) = self.cloud_rx.try_recv() {
             self.toast(m);
         }
+        // ao abrir: puxa da nuvem o que for mais novo e envia o que só existe aqui (tudo automático)
+        if !self.cloud_boot && self.cfg.cloud_auto && self.cloud_target().is_some() && self.running.is_none() {
+            self.cloud_boot = true;
+            self.cloud_sync_all();
+        }
         // conecta sozinho assim que o Google Drive aparecer (ex.: logo após instalar e entrar na conta)
         if self.cfg.cloud_dir.as_ref().map_or(true, |p| !p.is_dir()) && self.cloud_check.elapsed() > Duration::from_secs(5) {
             self.cloud_check = Instant::now();
@@ -144,7 +149,7 @@ impl App {
         if secs < 4 {
             self.toast("O emulador fechou logo ao abrir. Verifique o caminho em Configurações.");
         } else if self.cfg.cloud_auto && self.cloud_target().is_some() {
-            if self.games.get(r.game).map_or(false, |g| g.cloud) {
+            if self.games.get(r.game).map_or(false, |g| g.cloud_on()) {
                 let gr = self.game_ref(r.game);
                 self.cloud_job(false, vec![(r.emu.to_string(), r.exe.clone(), gr)], false);
             }
@@ -167,7 +172,7 @@ impl App {
     /// Jobs de todos os jogos marcados para a nuvem.
     pub(crate) fn cloud_jobs(&self) -> Vec<(String, PathBuf, cloud::GameRef)> {
         (0..self.games.len())
-            .filter(|&i| self.games[i].cloud)
+            .filter(|&i| self.games[i].cloud_on())
             .filter_map(|i| self.emu_for(i).map(|(e, p)| (e, p, self.game_ref(i))))
             .collect()
     }
@@ -202,6 +207,22 @@ impl App {
                 None => format!("Backup na nuvem concluído: {n} arquivo(s)"),
             });
             ctx.request_repaint();
+        });
+    }
+
+    /// Sincronização silenciosa: baixa o que está mais novo na nuvem e envia o que está mais novo aqui.
+    pub(crate) fn cloud_sync_all(&mut self) {
+        let Some(t) = self.cloud_target() else { return };
+        let emus: Vec<(String, PathBuf)> = emulators::EMUS.iter().filter_map(|e| self.cfg.emu_path(e.id).map(|p| (e.id.to_string(), p))).collect();
+        let jobs = self.cloud_jobs();
+        let (tx, ctx) = (self.cloud_tx.clone(), self.ctx.clone());
+        std::thread::spawn(move || {
+            let down = cloud::restore_everything(&t, &emus).map(|r| r.1).unwrap_or(0);
+            let up: usize = jobs.iter().map(|(id, exe, g)| cloud::backup_game(&t, id, exe, g).unwrap_or(0)).sum();
+            if down + up > 0 {
+                let _ = tx.send(format!("Nuvem sincronizada: {down} baixado(s), {up} enviado(s)"));
+                ctx.request_repaint();
+            }
         });
     }
 
@@ -537,8 +558,8 @@ impl App {
                 v.push((MI::GfxVsync, "   VSync".into(), x.vsync_label().into()));
             }
         }
-        v.push((MI::Cloud, "Salvar na nuvem (Google Drive)".into(), if g.cloud { "Ligado".into() } else { "Desligado".into() }));
-        if g.cloud {
+        v.push((MI::Cloud, "Sincronizar saves na nuvem (automático)".into(), if g.cloud_on() { "Ligado".into() } else { "Desligado".into() }));
+        if g.cloud_on() {
             v.push((MI::CloudUp, "   Enviar saves agora".into(), String::new()));
             v.push((MI::CloudDown, "   Baixar saves da nuvem".into(), String::new()));
         }
@@ -591,9 +612,9 @@ impl App {
                         library::save(&self.games);
                     }
                     MI::Cloud => {
-                        self.games[gi].cloud = !self.games[gi].cloud;
+                        self.games[gi].cloud_off = !self.games[gi].cloud_off;
                         library::save(&self.games);
-                        if self.games[gi].cloud {
+                        if self.games[gi].cloud_on() {
                             if self.cloud_target().is_some() {
                                 self.toast("Saves deste jogo serão salvos na nuvem");
                             } else {
