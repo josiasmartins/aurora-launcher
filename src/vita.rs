@@ -106,10 +106,11 @@ pub fn install_firmware(exe: &Path, work: &Path) -> Result<(), String> {
     if urls.len() != 2 {
         return Err("PS Vita: a Sony mudou a lista de firmware".into());
     }
+    crate::firmware::progress_begin(2);
     for url in urls {
         let pup = work.join("PSP2UPDAT.PUP");
         let resp = ag.get(&url).call().map_err(net)?;
-        let ok = std::fs::File::create(&pup).and_then(|mut f| std::io::copy(&mut std::io::Read::take(resp.into_reader(), 600_000_000), &mut f)).is_ok();
+        let ok = std::fs::File::create(&pup).and_then(|mut f| crate::firmware::copy_with_progress(resp, &mut f)).is_ok();
         let done = ok
             && Command::new(exe)
                 .args(["--frontend", "sdl", "--firmware"])
@@ -118,6 +119,7 @@ pub fn install_firmware(exe: &Path, work: &Path) -> Result<(), String> {
                 .status()
                 .map_or(false, |s| s.success());
         let _ = std::fs::remove_file(&pup);
+        crate::firmware::progress_next();
         if !done {
             return Err("PS Vita: a instalação do firmware falhou".into());
         }

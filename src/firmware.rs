@@ -51,7 +51,7 @@ pub fn ps3_install(exe: &Path, work: &Path) -> Result<(), String> {
     let resp = ag.get(url).call().map_err(net)?;
     let size: u64 = resp.header("content-length").and_then(|v| v.parse().ok()).unwrap_or(0);
     let got = std::fs::File::create(&pup)
-        .and_then(|mut f| std::io::copy(&mut resp.into_reader().take(600_000_000), &mut f))
+        .and_then(|mut f| copy_with_progress(resp, &mut f))
         .map_err(|_| "PS3: o download do firmware falhou".to_string())?;
     let result = if got == 0 || (size > 0 && got != size) {
         Err("PS3: o firmware chegou incompleto".to_string())
@@ -63,6 +63,58 @@ pub fn ps3_install(exe: &Path, work: &Path) -> Result<(), String> {
 }
 
 /// RPCS3 sem a tela de boas-vindas nem o aviso de "firmware instalado".
+/// Progresso do download em andamento (para a tela mostrar "Preparando… 42%").
+static DONE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static TOTAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static STEP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static STEPS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+/// Começa a contar: `steps` arquivos no total.
+pub fn progress_begin(steps: u64) {
+    use std::sync::atomic::Ordering::Relaxed;
+    STEPS.store(steps.max(1), Relaxed);
+    STEP.store(0, Relaxed);
+    DONE.store(0, Relaxed);
+    TOTAL.store(0, Relaxed);
+}
+
+/// Percentual geral (0-100) do que já foi baixado.
+pub fn progress_pct() -> u32 {
+    use std::sync::atomic::Ordering::Relaxed;
+    let (d, t, s, n) = (DONE.load(Relaxed), TOTAL.load(Relaxed), STEP.load(Relaxed), STEPS.load(Relaxed));
+    let cur = if t > 0 { (d as f64 / t as f64).min(1.0) } else { 0.0 };
+    (((s as f64 + cur) / n as f64) * 100.0) as u32
+}
+
+/// Copia o download para o arquivo atualizando o progresso.
+pub fn copy_with_progress(resp: ureq::Response, f: &mut std::fs::File) -> std::io::Result<u64> {
+    use std::io::{Read, Write};
+    use std::sync::atomic::Ordering::Relaxed;
+    let total = resp.header("Content-Length").and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+    TOTAL.store(total, Relaxed);
+    DONE.store(0, Relaxed);
+    let mut r = resp.into_reader().take(600_000_000);
+    let mut buf = vec![0u8; 1 << 16];
+    let mut n = 0u64;
+    loop {
+        let k = r.read(&mut buf)?;
+        if k == 0 {
+            break;
+        }
+        f.write_all(&buf[..k])?;
+        n += k as u64;
+        DONE.store(n, Relaxed);
+    }
+    Ok(n)
+}
+
+/// Passa para o próximo arquivo da sequência.
+pub fn progress_next() {
+    STEP.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    DONE.store(0, std::sync::atomic::Ordering::Relaxed);
+    TOTAL.store(0, std::sync::atomic::Ordering::Relaxed);
+}
+
 pub fn quiet_gui(exe: &Path) {
     let Some(dir) = exe.parent() else { return };
     let gui = dir.join("GuiConfigs").join("CurrentSettings.ini");

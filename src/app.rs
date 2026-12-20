@@ -518,7 +518,7 @@ impl App {
         }
         if emu.id == "rpcs3" && crate::firmware::ps3_missing(&exe) {
             let (exe, work) = (exe.clone(), crate::paths::data_dir());
-            self.fetch_firmware(ctx, idx, "Baixando o firmware oficial do PS3 (200 MB)…", move || crate::firmware::ps3_install(&exe, &work));
+            self.fetch_firmware(ctx, idx, "Baixando o firmware oficial do PS3 (200 MB)…", move || { crate::firmware::progress_begin(1); crate::firmware::ps3_install(&exe, &work) });
             return;
         }
         if emu.id == "dolphin" {
