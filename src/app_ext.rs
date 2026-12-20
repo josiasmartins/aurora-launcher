@@ -1,0 +1,638 @@
+//! Telas extras: navegador de pastas, teclado virtual, menu do jogo, menu em jogo, backup na nuvem.
+use crate::app::{App, Screen};
+use crate::covers::Job;
+use crate::input::Act;
+use crate::systems;
+use crate::ui::*;
+use crate::{cloud, emulators, library, paths, winutil};
+use crossbeam_channel::Sender;
+use egui::{Align2, Color32, Context, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum FolderFor {
+    Roms,
+    Cloud,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum BrowseMode {
+    Folder(FolderFor),
+    Exe(&'static str),
+}
+
+pub struct Browser {
+    pub mode: BrowseMode,
+    pub cwd: Option<PathBuf>,
+    /// (rótulo, caminho, é pasta). O primeiro item (com cwd definido) é "Subir".
+    pub entries: Vec<(String, Option<PathBuf>, bool)>,
+    pub sel: usize,
+}
+
+impl Browser {
+    pub fn new() -> Browser {
+        Browser { mode: BrowseMode::Folder(FolderFor::Roms), cwd: None, entries: vec![], sel: 0 }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum MI {
+    Play,
+    Fav,
+    GfxMode,
+    GfxScale,
+    GfxBackend,
+    GfxVsync,
+    System,
+    Cover,
+    Hide,
+    Close,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum PI {
+    Resume,
+    Kill,
+    Backup,
+}
+
+const OSK_ROWS: [&str; 4] = ["ABCDEFGHIJ", "KLMNOPQRST", "UVWXYZ0123", "456789 .-'"];
+
+/// Observa o controle (Select+Start / Guide) e o teclado (Ctrl+Alt+Q) enquanto um jogo roda.
+pub fn spawn_watcher(ctx: Context, tx: Sender<()>, running: Arc<AtomicBool>) {
+    std::thread::spawn(move || {
+        use gilrs::{Button, EventType, Gilrs};
+        let mut g = Gilrs::new().ok();
+        let (mut sel, mut start) = (false, false);
+        let mut latched = false;
+        loop {
+            std::thread::sleep(Duration::from_millis(30));
+            let mut guide = false;
+            if let Some(g) = g.as_mut() {
+                while let Some(ev) = g.next_event() {
+                    match ev.event {
+                        EventType::ButtonPressed(Button::Select, _) => sel = true,
+                        EventType::ButtonReleased(Button::Select, _) => sel = false,
+                        EventType::ButtonPressed(Button::Start, _) => start = true,
+                        EventType::ButtonReleased(Button::Start, _) => start = false,
+                        EventType::ButtonPressed(Button::Mode, _) => guide = true,
+                        _ => {}
+                    }
+                }
+            }
+            if !running.load(Ordering::Relaxed) {
+                latched = false;
+                continue;
+            }
+            let combo = (sel && start) || winutil::menu_hotkey_down();
+            if (combo || guide) && !latched {
+                latched = true;
+                winutil::bring_to_front();
+                let _ = tx.send(());
+                ctx.request_repaint();
+            }
+            if !combo && !guide {
+                latched = false;
+            }
+        }
+    });
+}
+
+impl App {
+    // ---------------- eventos em segundo plano ----------------
+    pub(crate) fn poll_events(&mut self, ctx: &Context) {
+        while self.sig_rx.try_recv().is_ok() {
+            if self.running.is_some() {
+                self.screen = Screen::Pause;
+                self.pause_sel = 0;
+                self.pause_at = Instant::now();
+            }
+        }
+        if self.exit_rx.try_recv().is_ok() {
+            self.handle_exit(ctx);
+        }
+        while let Ok(m) = self.cloud_rx.try_recv() {
+            self.toast(m);
+        }
+    }
+
+    fn handle_exit(&mut self, ctx: &Context) {
+        let Some(r) = self.running.take() else { return };
+        self.running_flag.store(false, Ordering::Relaxed);
+        let secs = r.since.elapsed().as_secs();
+        paths::dbg(&format!("exited after {secs}s"));
+        if let Some(g) = self.games.get_mut(r.game) {
+            g.last_played = crate::app::now_secs();
+            if secs > 10 {
+                g.play_secs += secs;
+            }
+        }
+        library::save(&self.games);
+        let keep = self.selected_id();
+        self.rebuild_view(keep);
+        if self.screen == Screen::Pause {
+            self.screen = Screen::Home;
+        }
+        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        if secs < 4 {
+            self.toast("O emulador fechou logo ao abrir. Verifique o caminho em Configurações.");
+        } else if self.cfg.cloud_auto && self.cfg.cloud_dir.is_some() {
+            self.cloud_job(false, vec![(r.emu.to_string(), r.exe.clone())], false);
+        }
+    }
+
+    // ---------------- nuvem ----------------
+    pub(crate) fn all_emus(&self) -> Vec<(String, PathBuf)> {
+        emulators::EMUS.iter().filter_map(|e| self.cfg.emu_path(e.id).map(|p| (e.id.to_string(), p))).collect()
+    }
+
+    pub(crate) fn cloud_job(&mut self, restore: bool, emus: Vec<(String, PathBuf)>, announce: bool) {
+        let Some(dir) = self.cfg.cloud_dir.clone() else {
+            self.toast("Defina a pasta do Google Drive em Configurações.");
+            return;
+        };
+        if announce {
+            self.toast(if restore { "Restaurando saves da nuvem…" } else { "Fazendo backup dos saves…" });
+        }
+        let tx = self.cloud_tx.clone();
+        let ctx = self.ctx.clone();
+        std::thread::spawn(move || {
+            let n: usize = emus
+                .iter()
+                .map(|(id, exe)| if restore { cloud::restore(&dir, id, exe) } else { cloud::backup(&dir, id, exe) })
+                .sum();
+            let _ = tx.send(if restore { format!("Restauração concluída: {n} arquivo(s)") } else { format!("Backup na nuvem concluído: {n} arquivo(s)") });
+            ctx.request_repaint();
+        });
+    }
+
+    // ---------------- navegador de pastas ----------------
+    pub(crate) fn open_browser(&mut self, mode: BrowseMode) {
+        self.browser = Browser { mode, cwd: None, entries: vec![], sel: 0 };
+        if let BrowseMode::Exe(id) = mode {
+            // começa perto do emulador já conhecido
+            if let Some(p) = self.cfg.emu_path(id).and_then(|p| p.parent().map(|x| x.to_path_buf())) {
+                self.browser.cwd = Some(p);
+            }
+        }
+        self.refresh_browser();
+        self.screen = Screen::Browser;
+    }
+
+    fn refresh_browser(&mut self) {
+        let mut e: Vec<(String, Option<PathBuf>, bool)> = vec![];
+        match self.browser.cwd.clone() {
+            None => {
+                for l in b'A'..=b'Z' {
+                    let r = PathBuf::from(format!("{}:\\", l as char));
+                    if r.exists() {
+                        e.push((format!("Disco {}:", l as char), Some(r), true));
+                    }
+                }
+            }
+            Some(dir) => {
+                e.push(("⬑  Subir um nível".into(), None, true));
+                let exe_mode = matches!(self.browser.mode, BrowseMode::Exe(_));
+                let mut dirs = vec![];
+                let mut files = vec![];
+                if let Ok(rd) = std::fs::read_dir(&dir) {
+                    for it in rd.flatten().take(5000) {
+                        let name = it.file_name().to_string_lossy().to_string();
+                        if name.starts_with('$') || name.starts_with('.') {
+                            continue;
+                        }
+                        let p = it.path();
+                        if p.is_dir() {
+                            dirs.push((name, p));
+                        } else if exe_mode && name.to_lowercase().ends_with(".exe") {
+                            files.push((name, p));
+                        }
+                    }
+                }
+                dirs.sort_by_key(|(n, _)| n.to_lowercase());
+                files.sort_by_key(|(n, _)| n.to_lowercase());
+                e.extend(dirs.into_iter().map(|(n, p)| (format!("▸  {n}"), Some(p), true)));
+                e.extend(files.into_iter().map(|(n, p)| (format!("●  {n}"), Some(p), false)));
+            }
+        }
+        self.browser.entries = e;
+        self.browser.sel = if self.browser.cwd.is_some() && self.browser.entries.len() > 1 { 1 } else { 0 };
+    }
+
+    fn browser_up(&mut self) {
+        match self.browser.cwd.clone() {
+            None => self.screen = Screen::Settings,
+            Some(d) => {
+                self.browser.cwd = d.parent().map(|p| p.to_path_buf());
+                self.refresh_browser();
+            }
+        }
+    }
+
+    fn choose_folder(&mut self, ctx: &Context, p: PathBuf, f: FolderFor) {
+        match f {
+            FolderFor::Roms => {
+                if !self.cfg.rom_dirs.contains(&p) {
+                    self.cfg.rom_dirs.push(p);
+                    self.cfg.save();
+                }
+                self.start_scan(ctx);
+                self.toast("Pasta adicionada. Procurando jogos…");
+            }
+            FolderFor::Cloud => {
+                self.cfg.cloud_dir = Some(p);
+                self.cfg.save();
+                self.toast("Pasta de backup definida");
+            }
+        }
+        self.screen = Screen::Settings;
+    }
+
+    pub(crate) fn apply_browser(&mut self, ctx: &Context, a: Act) {
+        let n = self.browser.entries.len().max(1);
+        match a {
+            Act::Up => self.browser.sel = (self.browser.sel + n - 1) % n,
+            Act::Down => self.browser.sel = (self.browser.sel + 1) % n,
+            Act::PageUp => self.browser.sel = self.browser.sel.saturating_sub(8),
+            Act::PageDown => self.browser.sel = (self.browser.sel + 8).min(n - 1),
+            Act::Back | Act::Left => self.browser_up(),
+            Act::Settings => self.screen = Screen::Settings,
+            Act::Fav => {
+                if let (BrowseMode::Folder(f), Some(d)) = (self.browser.mode, self.browser.cwd.clone()) {
+                    self.choose_folder(ctx, d, f);
+                }
+            }
+            Act::Menu => {
+                if let (BrowseMode::Folder(f), Some((_, Some(p), true))) = (self.browser.mode, self.browser.entries.get(self.browser.sel).cloned()) {
+                    self.choose_folder(ctx, p, f);
+                }
+            }
+            Act::Accept | Act::Right => {
+                let Some((_, path, is_dir)) = self.browser.entries.get(self.browser.sel).cloned() else { return };
+                if is_dir {
+                    match path {
+                        None => self.browser_up(),
+                        Some(p) => {
+                            self.browser.cwd = Some(p);
+                            self.refresh_browser();
+                        }
+                    }
+                } else if let (Some(p), BrowseMode::Exe(id)) = (path, self.browser.mode) {
+                    self.cfg.emu_manual.insert(id.to_string(), p.to_string_lossy().to_string());
+                    self.cfg.save();
+                    self.toast("Emulador definido");
+                    self.screen = Screen::Settings;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub(crate) fn draw_browser(&mut self, ui: &mut egui::Ui, p: &egui::Painter, rect: Rect, u: f32, accent: [u8; 3]) {
+        let (title, sub) = match self.browser.mode {
+            BrowseMode::Folder(FolderFor::Roms) => ("Escolher pasta de jogos", "A abrir  ·  Y usar a pasta atual  ·  X usar a pasta destacada  ·  B voltar"),
+            BrowseMode::Folder(FolderFor::Cloud) => ("Escolher pasta do Google Drive", "A abrir  ·  Y usar a pasta atual  ·  X usar a pasta destacada  ·  B voltar"),
+            BrowseMode::Exe(_) => ("Escolher o executável do emulador", "A abrir/selecionar  ·  B voltar"),
+        };
+        let path = self.browser.cwd.as_ref().map(|c| c.display().to_string()).unwrap_or_else(|| "Este computador".into());
+        let rows: Vec<(String, String, bool)> = self.browser.entries.iter().map(|(l, _, _)| (l.clone(), String::new(), false)).collect();
+        let heading = format!("{sub}\n{path}");
+        if let Some(i) = self.draw_list(ui, p, rect, u, accent, title, &heading, &rows, self.browser.sel) {
+            self.browser.sel = i;
+            self.apply_browser(ui.ctx(), Act::Accept);
+        }
+    }
+
+    // ---------------- lista genérica ----------------
+    pub(crate) fn draw_list(&self, ui: &mut egui::Ui, p: &egui::Painter, rect: Rect, u: f32, accent: [u8; 3], title: &str, heading: &str, rows: &[(String, String, bool)], sel: usize) -> Option<usize> {
+        p.rect_filled(rect, 0.0, Color32::from_rgba_unmultiplied(6, 6, 12, 242));
+        let panel = Rect::from_center_size(Pos2::new(rect.center().x, rect.center().y + 20.0 * u), Vec2::new(1280.0 * u, 760.0 * u));
+        text(p, Pos2::new(panel.left(), panel.top() - 70.0 * u), Align2::LEFT_BOTTOM, title, bold(46.0 * u), Color32::WHITE);
+        for (i, l) in heading.lines().enumerate() {
+            let f = reg(20.0 * u);
+            let t = ellipsize(p, l, &f, panel.width());
+            text(p, Pos2::new(panel.left(), panel.top() - 56.0 * u + i as f32 * 26.0 * u), Align2::LEFT_TOP, &t, f, Color32::from_gray(170));
+        }
+        let row_h = 70.0 * u;
+        let vis = ((panel.height() / row_h) as usize).max(3);
+        let first = sel.saturating_sub(vis / 2).min(rows.len().saturating_sub(vis));
+        let clip = p.with_clip_rect(panel.expand(30.0 * u));
+        let mut clicked = None;
+        for (n, (label, val, warn)) in rows.iter().enumerate().skip(first).take(vis) {
+            let r = Rect::from_min_size(Pos2::new(panel.left(), panel.top() + 20.0 * u + (n - first) as f32 * row_h), Vec2::new(panel.width(), row_h - 8.0 * u));
+            let s = n == sel;
+            clip.rect_filled(r, cr(16.0 * u), if s { rgba(accent, 70) } else { Color32::from_white_alpha(12) });
+            if s {
+                clip.rect_stroke(r, cr(16.0 * u), Stroke::new(2.5, rgba(accent, 255)), StrokeKind::Inside);
+            }
+            let lf = bold(25.0 * u);
+            let lab = ellipsize(p, label, &lf, panel.width() * if val.is_empty() { 0.92 } else { 0.5 });
+            text(&clip, Pos2::new(r.left() + 26.0 * u, r.center().y), Align2::LEFT_CENTER, &lab, lf, Color32::WHITE);
+            if !val.is_empty() {
+                let vf = reg(20.0 * u);
+                let v = ellipsize(p, val, &vf, panel.width() * 0.44);
+                let col = if *warn { Color32::from_rgb(255, 150, 90) } else { Color32::from_gray(175) };
+                text(&clip, Pos2::new(r.right() - 26.0 * u, r.center().y), Align2::RIGHT_CENTER, &v, vf, col);
+            }
+            if ui.interact(r, egui::Id::new(("list", title, n)), Sense::click()).clicked() {
+                clicked = Some(n);
+            }
+        }
+        if rows.len() > vis {
+            text(p, Pos2::new(panel.right(), panel.bottom() + 28.0 * u), Align2::RIGHT_TOP, &format!("{} / {}", sel + 1, rows.len()), reg(18.0 * u), Color32::from_gray(130));
+        }
+        clicked
+    }
+
+    // ---------------- teclado virtual ----------------
+    pub(crate) fn open_osk(&mut self) {
+        self.osk = (0, 0);
+        self.screen = Screen::Osk;
+    }
+
+    fn osk_press(&mut self) {
+        let (r, c) = self.osk;
+        if r < 4 {
+            if let Some(ch) = OSK_ROWS[r].chars().nth(c) {
+                if !(ch == ' ' && self.search.is_empty()) {
+                    self.search.push(ch.to_ascii_lowercase());
+                }
+            }
+        } else {
+            match c {
+                0 => {
+                    self.search.pop();
+                }
+                1 => {
+                    if !self.search.is_empty() {
+                        self.search.push(' ');
+                    }
+                }
+                2 => self.search.clear(),
+                _ => {
+                    self.screen = Screen::Home;
+                    return;
+                }
+            }
+        }
+        self.rebuild_view(None);
+    }
+
+    pub(crate) fn apply_osk(&mut self, a: Act) {
+        let (mut r, mut c) = self.osk;
+        let cols = |r: usize| if r < 4 { 10 } else { 4 };
+        match a {
+            Act::Up => r = (r + 4) % 5,
+            Act::Down => r = (r + 1) % 5,
+            Act::Left => c = (c + cols(r) - 1) % cols(r),
+            Act::Right => c = (c + 1) % cols(r),
+            Act::Accept => {
+                self.osk_press();
+                return;
+            }
+            Act::Back | Act::Fav => {
+                if self.search.pop().is_none() && a == Act::Back {
+                    self.screen = Screen::Home;
+                }
+                self.rebuild_view(None);
+                return;
+            }
+            Act::Menu => {
+                if !self.search.is_empty() {
+                    self.search.push(' ');
+                    self.rebuild_view(None);
+                }
+                return;
+            }
+            Act::Settings | Act::Search => {
+                self.screen = Screen::Home;
+                return;
+            }
+            _ => {}
+        }
+        c = c.min(cols(r) - 1);
+        self.osk = (r, c);
+    }
+
+    pub(crate) fn draw_osk(&mut self, ui: &mut egui::Ui, p: &egui::Painter, rect: Rect, u: f32, accent: [u8; 3]) {
+        p.rect_filled(rect, 0.0, Color32::from_rgba_unmultiplied(6, 6, 12, 238));
+        let c = rect.center();
+        text(p, Pos2::new(c.x, c.y - 360.0 * u), Align2::CENTER_CENTER, "Buscar jogo", bold(46.0 * u), Color32::WHITE);
+        let field = Rect::from_center_size(Pos2::new(c.x, c.y - 270.0 * u), Vec2::new(1000.0 * u, 78.0 * u));
+        p.rect_filled(field, cr(20.0 * u), Color32::from_white_alpha(18));
+        p.rect_stroke(field, cr(20.0 * u), Stroke::new(2.0, rgba(accent, 220)), StrokeKind::Inside);
+        let shown = if self.search.is_empty() { "Digite o nome…".to_string() } else { self.search.clone() };
+        text(p, Pos2::new(field.left() + 28.0 * u, field.center().y), Align2::LEFT_CENTER, &shown, bold(34.0 * u), if self.search.is_empty() { Color32::from_gray(110) } else { Color32::WHITE });
+        let cell = 96.0 * u;
+        let x0 = c.x - cell * 5.0;
+        let y0 = c.y - 190.0 * u;
+        for r in 0..5 {
+            let n = if r < 4 { 10 } else { 4 };
+            let w = if r < 4 { cell } else { cell * 2.5 };
+            for col in 0..n {
+                let rr = Rect::from_min_size(Pos2::new(x0 + col as f32 * w, y0 + r as f32 * (cell + 8.0 * u)), Vec2::new(w - 8.0 * u, cell));
+                let sel = self.osk == (r, col);
+                p.rect_filled(rr, cr(16.0 * u), if sel { Color32::WHITE } else { Color32::from_white_alpha(20) });
+                let label = if r < 4 {
+                    let ch = OSK_ROWS[r].chars().nth(col).unwrap();
+                    if ch == ' ' { "␣".to_string() } else { ch.to_string() }
+                } else {
+                    ["⌫ Apagar", "Espaço", "Limpar", "Concluir"][col].to_string()
+                };
+                text(p, rr.center(), Align2::CENTER_CENTER, &label, bold(30.0 * u), if sel { Color32::from_rgb(14, 14, 24) } else { Color32::WHITE });
+                if ui.interact(rr, egui::Id::new(("osk", r, col)), Sense::click()).clicked() {
+                    self.osk = (r, col);
+                    self.osk_press();
+                }
+            }
+        }
+        text(p, Pos2::new(c.x, y0 + 5.0 * (cell + 8.0 * u) + 20.0 * u), Align2::CENTER_CENTER, &format!("{} resultado(s)", self.view.len()), reg(22.0 * u), Color32::from_gray(160));
+    }
+
+    // ---------------- menu do jogo ----------------
+    pub(crate) fn open_game_menu(&mut self) {
+        if let Some(i) = self.selected() {
+            self.menu_game = i;
+            self.menu_sel = 0;
+            self.screen = Screen::GameMenu;
+        }
+    }
+
+    pub(crate) fn menu_items(&self) -> Vec<(MI, String, String)> {
+        let g = &self.games[self.menu_game];
+        let mut v = vec![
+            (MI::Play, "Jogar".to_string(), String::new()),
+            (MI::Fav, "Favorito".into(), if g.favorite { "Sim".into() } else { "Não".into() }),
+        ];
+        match g.gfx {
+            None => v.push((MI::GfxMode, "Gráficos deste jogo".into(), "Usar o global (Configurações)".to_string())),
+            Some(x) => {
+                v.push((MI::GfxMode, "Gráficos deste jogo".into(), "Personalizado".into()));
+                v.push((MI::GfxScale, "   Resolução".into(), x.scale_label()));
+                v.push((MI::GfxBackend, "   Renderizador".into(), x.backend_label().into()));
+                v.push((MI::GfxVsync, "   VSync".into(), x.vsync_label().into()));
+            }
+        }
+        v.push((MI::System, "Sistema (corrigir se estiver errado)".into(), g.sys().name.into()));
+        v.push((MI::Cover, "Buscar a capa novamente".into(), String::new()));
+        v.push((MI::Hide, "Ocultar da biblioteca".into(), String::new()));
+        v.push((MI::Close, "Voltar".into(), String::new()));
+        v
+    }
+
+    pub(crate) fn apply_menu(&mut self, ctx: &Context, a: Act) {
+        let items = self.menu_items();
+        let n = items.len();
+        let d = match a {
+            Act::Left => -1,
+            Act::Right | Act::Accept => 1,
+            _ => 0,
+        };
+        match a {
+            Act::Up => self.menu_sel = (self.menu_sel + n - 1) % n,
+            Act::Down => self.menu_sel = (self.menu_sel + 1) % n,
+            Act::Back | Act::Menu | Act::Settings => self.screen = Screen::Home,
+            Act::Left | Act::Right | Act::Accept => {
+                let gi = self.menu_game;
+                let Some((item, _, _)) = items.get(self.menu_sel).cloned() else { return };
+                let glob = self.cfg.gfx_global;
+                match item {
+                    MI::Play => {
+                        self.screen = Screen::Home;
+                        self.launch(ctx, gi);
+                    }
+                    MI::Fav => {
+                        let id = self.games[gi].id.clone();
+                        self.games[gi].favorite = !self.games[gi].favorite;
+                        library::save(&self.games);
+                        self.rebuild_view(Some(id));
+                    }
+                    MI::GfxMode => {
+                        self.games[gi].gfx = if self.games[gi].gfx.is_some() { None } else { Some(glob) };
+                        library::save(&self.games);
+                    }
+                    MI::GfxScale | MI::GfxBackend | MI::GfxVsync => {
+                        if let Some(x) = self.games[gi].gfx.as_mut() {
+                            match item {
+                                MI::GfxScale => x.cycle_scale(d),
+                                MI::GfxBackend => x.cycle_backend(d),
+                                _ => x.cycle_vsync(d),
+                            }
+                        }
+                        library::save(&self.games);
+                    }
+                    MI::System => {
+                        let list = systems::SYSTEMS;
+                        let cur = list.iter().position(|s| s.id == self.games[gi].system).unwrap_or(0) as i32;
+                        let next = (cur + if d == 0 { 1 } else { d }).rem_euclid(list.len() as i32) as usize;
+                        let id = self.games[gi].id.clone();
+                        self.games[gi].system = list[next].id.to_string();
+                        self.games[gi].sys_locked = true;
+                        library::save(&self.games);
+                        self.refetch_cover(gi);
+                        self.rebuild_tabs();
+                        self.rebuild_view(Some(id));
+                    }
+                    MI::Cover => {
+                        self.refetch_cover(gi);
+                        self.toast("Buscando a capa novamente…");
+                    }
+                    MI::Hide => {
+                        self.games[gi].hidden = true;
+                        library::save(&self.games);
+                        self.rebuild_tabs();
+                        self.rebuild_view(None);
+                        self.screen = Screen::Home;
+                        self.toast("Jogo ocultado (restaure em Configurações)");
+                    }
+                    MI::Close => self.screen = Screen::Home,
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn refetch_cover(&mut self, gi: usize) {
+        let id = self.games[gi].id.clone();
+        let _ = std::fs::remove_file(paths::cover_file(&id));
+        self.ready.remove(&id);
+        self.failed.remove(&id);
+        self.textures.remove(&id);
+        self.tex_pending.remove(&id);
+        if self.queued.insert(id) {
+            self.downloader.enqueue(Job::from_game(&self.games[gi]));
+        }
+    }
+
+    pub(crate) fn draw_menu(&mut self, ui: &mut egui::Ui, p: &egui::Painter, rect: Rect, u: f32, accent: [u8; 3]) {
+        let items = self.menu_items();
+        let rows: Vec<(String, String, bool)> = items.iter().map(|(_, l, v)| (l.clone(), v.clone(), false)).collect();
+        let g = &self.games[self.menu_game];
+        let title = g.title.clone();
+        let sub = format!("{}  ·  ←/→ altera valores  ·  A seleciona  ·  B volta", g.sys().name);
+        if let Some(i) = self.draw_list(ui, p, rect, u, accent, &title, &sub, &rows, self.menu_sel) {
+            self.menu_sel = i;
+            self.apply_menu(ui.ctx(), Act::Accept);
+        }
+    }
+
+    // ---------------- menu em jogo ----------------
+    fn pause_items(&self) -> Vec<(PI, String, String)> {
+        let mut v = vec![
+            (PI::Resume, "Voltar ao jogo".to_string(), String::new()),
+            (PI::Kill, "Fechar o jogo e voltar ao Aurora".into(), String::new()),
+        ];
+        if self.cfg.cloud_dir.is_some() {
+            v.push((PI::Backup, "Fazer backup dos saves na nuvem agora".into(), String::new()));
+        }
+        v
+    }
+
+    pub(crate) fn apply_pause(&mut self, a: Act) {
+        if self.pause_at.elapsed() < Duration::from_millis(700) {
+            return;
+        }
+        let items = self.pause_items();
+        let n = items.len();
+        match a {
+            Act::Up => self.pause_sel = (self.pause_sel + n - 1) % n,
+            Act::Down => self.pause_sel = (self.pause_sel + 1) % n,
+            Act::Back => self.resume_game(),
+            Act::Accept => match items[self.pause_sel.min(n - 1)].0 {
+                PI::Resume => self.resume_game(),
+                PI::Kill => {
+                    if let Some(r) = &self.running {
+                        winutil::kill_tree(r.pid);
+                    }
+                    self.toast("Fechando o jogo…");
+                }
+                PI::Backup => {
+                    if let Some(r) = &self.running {
+                        let e = vec![(r.emu.to_string(), r.exe.clone())];
+                        self.cloud_job(false, e, true);
+                    }
+                }
+            },
+            _ => {}
+        }
+    }
+
+    fn resume_game(&mut self) {
+        self.screen = Screen::Home;
+        winutil::minimize();
+    }
+
+    pub(crate) fn draw_pause(&mut self, ui: &mut egui::Ui, p: &egui::Painter, rect: Rect, u: f32, accent: [u8; 3]) {
+        let items = self.pause_items();
+        let rows: Vec<(String, String, bool)> = items.iter().map(|(_, l, v)| (l.clone(), v.clone(), false)).collect();
+        let title = self.running.as_ref().map(|r| self.games[r.game].title.clone()).unwrap_or_default();
+        if let Some(i) = self.draw_list(ui, p, rect, u, accent, &title, "Menu em jogo  ·  A seleciona  ·  B volta ao jogo", &rows, self.pause_sel) {
+            self.pause_sel = i;
+            self.pause_at = Instant::now() - Duration::from_secs(5);
+            self.apply_pause(Act::Accept);
+        }
+    }
+}

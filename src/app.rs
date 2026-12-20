@@ -1,0 +1,1082 @@
+use crate::covers::{CoverEvent, Downloader, Job, Loader};
+use crate::input::{Act, Pad};
+use crate::library::{self, Game};
+use crate::systems::{self, System};
+use crate::ui::*;
+use crate::{config::Config, emulators, paths};
+use crossbeam_channel::{unbounded, Receiver};
+use egui::{Align2, Color32, Context, Event, Key, Pos2, Rect, Sense, Stroke, StrokeKind, TextureHandle, TextureOptions, Vec2, ViewportCommand};
+use std::collections::{HashMap, HashSet};
+use crate::app_ext::{Browser, BrowseMode, FolderFor};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+#[derive(Clone, Copy, PartialEq)]
+enum Tab {
+    Home,
+    Favs,
+    Sys(&'static System),
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Screen {
+    Home,
+    Settings,
+    Browser,
+    Osk,
+    GameMenu,
+    Pause,
+}
+
+#[derive(Clone, PartialEq)]
+pub(crate) enum Item {
+    GfxScale,
+    GfxBackend,
+    GfxVsync,
+    CloudDir,
+    CloudAuto,
+    CloudBackup,
+    CloudRestore,
+    Unhide,
+    AddFolder,
+    RemoveFolder(usize),
+    Rescan,
+    Detect,
+    WinFs,
+    GameFs,
+    Emu(&'static str),
+    Quit,
+    Close,
+}
+
+pub(crate) struct Running {
+    pub pid: u32,
+    pub game: usize,
+    pub since: Instant,
+    pub emu: &'static str,
+    pub exe: std::path::PathBuf,
+}
+
+pub struct App {
+    pub(crate) cfg: Config,
+    pub(crate) games: Vec<Game>,
+    pub(crate) tabs: Vec<Tab>,
+    pub(crate) tab: usize,
+    pub(crate) tab_scroll: f32,
+    pub(crate) view: Vec<usize>,
+    pub(crate) sel: usize,
+    pub(crate) scroll: f32,
+    pub(crate) focus_tabs: bool,
+    pub(crate) search: String,
+    pub(crate) screen: Screen,
+    pub(crate) set_sel: usize,
+    pub(crate) scan_rx: Option<Receiver<Vec<Game>>>,
+    pub(crate) detect_rx: Option<Receiver<HashMap<String, String>>>,
+    pub(crate) cover_rx: Receiver<CoverEvent>,
+    pub(crate) downloader: Downloader,
+    pub(crate) loader: Loader,
+    pub(crate) textures: HashMap<String, (TextureHandle, u64)>,
+    pub(crate) tex_pending: HashSet<String>,
+    pub(crate) ready: HashSet<String>,
+    pub(crate) failed: HashSet<String>,
+    pub(crate) queued: HashSet<String>,
+    pub(crate) logo: TextureHandle,
+    pub(crate) pad: Pad,
+    pub(crate) running: Option<Running>,
+    pub(crate) toast: Option<(String, Instant)>,
+    pub(crate) bg_cur: Option<String>,
+    pub(crate) bg_prev: Option<String>,
+    pub(crate) bg_t: f32,
+    pub(crate) accent: [f32; 3],
+    pub(crate) frame: u64,
+    pub(crate) want_quit: bool,
+    pub(crate) ctx: Context,
+    pub(crate) browser: Browser,
+    pub(crate) osk: (usize, usize),
+    pub(crate) menu_sel: usize,
+    pub(crate) menu_game: usize,
+    pub(crate) pause_sel: usize,
+    pub(crate) pause_at: Instant,
+    pub(crate) exit_tx: crossbeam_channel::Sender<()>,
+    pub(crate) exit_rx: Receiver<()>,
+    pub(crate) sig_rx: Receiver<()>,
+    pub(crate) running_flag: Arc<AtomicBool>,
+    pub(crate) cloud_tx: crossbeam_channel::Sender<String>,
+    pub(crate) cloud_rx: Receiver<String>,
+}
+
+pub(crate) fn now_secs() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+fn ago(ts: u64) -> String {
+    if ts == 0 {
+        return "Nunca jogado".into();
+    }
+    let d = now_secs().saturating_sub(ts);
+    match d {
+        0..=119 => "Jogado agora há pouco".into(),
+        120..=7199 => format!("Jogado há {} min", d / 60),
+        7200..=172_799 => format!("Jogado há {} h", d / 3600),
+        _ => format!("Jogado há {} dias", d / 86400),
+    }
+}
+
+fn playtime(s: u64) -> String {
+    if s < 60 {
+        "0 h jogadas".into()
+    } else if s < 3600 {
+        format!("{} min jogados", s / 60)
+    } else {
+        format!("{:.1} h jogadas", s as f32 / 3600.0)
+    }
+}
+
+pub fn setup_fonts(ctx: &Context) {
+    let mut fonts = egui::FontDefinitions::default();
+    let load = |name: &str| std::fs::read(format!("C:\\Windows\\Fonts\\{name}")).ok();
+    let mut prop = vec![];
+    let mut bold_fam = vec![];
+    if let Some(d) = load("segoeui.ttf") {
+        fonts.font_data.insert("segoe".into(), egui::FontData::from_owned(d).into());
+        prop.push("segoe".to_string());
+    }
+    if let Some(d) = load("seguisb.ttf").or_else(|| load("segoeuib.ttf")) {
+        fonts.font_data.insert("segoe_b".into(), egui::FontData::from_owned(d).into());
+        bold_fam.push("segoe_b".to_string());
+    }
+    if let Some(d) = load("seguisym.ttf") {
+        fonts.font_data.insert("segoe_sym".into(), egui::FontData::from_owned(d).into());
+        prop.push("segoe_sym".to_string());
+        bold_fam.push("segoe_sym".to_string());
+    }
+    let base: Vec<String> = fonts.families.get(&egui::FontFamily::Proportional).cloned().unwrap_or_default();
+    let mut p = prop;
+    p.extend(base.clone());
+    fonts.families.insert(egui::FontFamily::Proportional, p);
+    let mut b = bold_fam;
+    b.extend(base);
+    fonts.families.insert(egui::FontFamily::Name("bold".into()), b);
+    ctx.set_fonts(fonts);
+}
+
+impl App {
+    pub fn new(cc: &eframe::CreationContext<'_>) -> App {
+        let ctx = cc.egui_ctx.clone();
+        setup_fonts(&ctx);
+        let mut vis = egui::Visuals::dark();
+        vis.panel_fill = BG;
+        ctx.set_visuals(vis);
+
+        let logo_img = image::load_from_memory(include_bytes!("../assets/icon256.png")).unwrap().to_rgba8();
+        let logo = ctx.load_texture(
+            "logo",
+            egui::ColorImage::from_rgba_unmultiplied([logo_img.width() as usize, logo_img.height() as usize], logo_img.as_raw()),
+            TextureOptions::LINEAR,
+        );
+
+        let mut cfg = Config::load();
+        let first_run = !cfg.first_run_done;
+        if first_run {
+            cfg.rom_dirs = library::guess_rom_dirs();
+            cfg.first_run_done = true;
+            cfg.save();
+        }
+        let (exit_tx, exit_rx) = unbounded();
+        let (sig_tx, sig_rx) = unbounded();
+        let (cloud_tx, cloud_rx) = unbounded();
+        let running_flag = Arc::new(AtomicBool::new(false));
+        crate::app_ext::spawn_watcher(ctx.clone(), sig_tx, running_flag.clone());
+        if cfg.cloud_dir.is_none() {
+            cfg.cloud_dir = crate::cloud::detect_drive();
+            cfg.save();
+        }
+        let games = library::load();
+        let (ev_tx, cover_rx) = unbounded();
+        let downloader = Downloader::start(ev_tx, ctx.clone());
+        let loader = Loader::start(ctx.clone());
+        let mut ready = HashSet::new();
+        if let Ok(rd) = std::fs::read_dir(paths::covers_dir()) {
+            for e in rd.flatten() {
+                if let Some(stem) = e.path().file_stem() {
+                    ready.insert(stem.to_string_lossy().to_string());
+                }
+            }
+        }
+        let mut app = App {
+            cfg, games, tabs: vec![], tab: 0, tab_scroll: 0.0, view: vec![], sel: 0, scroll: 0.0, focus_tabs: false,
+            search: String::new(), screen: Screen::Home, set_sel: 0, scan_rx: None, detect_rx: None, cover_rx, downloader,
+            loader, textures: HashMap::new(), tex_pending: HashSet::new(), ready, failed: HashSet::new(), queued: HashSet::new(),
+            logo, pad: Pad::new(), running: None, toast: None, bg_cur: None, bg_prev: None, bg_t: 1.0,
+            accent: [90.0, 80.0, 220.0], frame: 0, want_quit: false,
+            ctx: ctx.clone(), browser: Browser::new(), osk: (0, 0), menu_sel: 0, menu_game: 0, pause_sel: 0, pause_at: Instant::now(),
+            exit_tx, exit_rx, sig_rx, running_flag, cloud_tx, cloud_rx,
+        };
+        app.rebuild_tabs();
+        app.rebuild_view(None);
+        if app.cfg.window_fullscreen {
+            ctx.send_viewport_cmd(ViewportCommand::Fullscreen(true));
+        }
+        app.start_scan(&ctx);
+        if first_run || app.cfg.emu_found.is_empty() {
+            app.start_detect(&ctx);
+        }
+        app
+    }
+
+    // ---------- tarefas em segundo plano ----------
+    pub(crate) fn start_scan(&mut self, ctx: &Context) {
+        if self.scan_rx.is_some() {
+            return;
+        }
+        let (tx, rx) = unbounded();
+        self.scan_rx = Some(rx);
+        let dirs = self.cfg.rom_dirs.clone();
+        let prev = self.games.clone();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let g = library::scan(&dirs, &prev);
+            let _ = tx.send(g);
+            ctx.request_repaint();
+        });
+    }
+
+    pub(crate) fn start_detect(&mut self, ctx: &Context) {
+        if self.detect_rx.is_some() {
+            return;
+        }
+        let (tx, rx) = unbounded();
+        self.detect_rx = Some(rx);
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let f = emulators::detect(&[]);
+            let _ = tx.send(f);
+            ctx.request_repaint();
+        });
+    }
+
+    fn queue_covers(&mut self) {
+        for i in 0..self.games.len() {
+            let g = &self.games[i];
+            if !self.ready.contains(&g.id) && !self.queued.contains(&g.id) {
+                self.queued.insert(g.id.clone());
+                self.downloader.enqueue(Job::from_game(g));
+            }
+        }
+    }
+
+    fn poll_background(&mut self, ctx: &Context) {
+        let scanned = self.scan_rx.as_ref().and_then(|rx| rx.try_recv().ok());
+        if let Some(games) = scanned {
+            let keep = self.selected_id();
+            self.games = games;
+            library::save(&self.games);
+            self.scan_rx = None;
+            self.rebuild_tabs();
+            self.rebuild_view(keep);
+            self.queue_covers();
+        }
+        let detected = self.detect_rx.as_ref().and_then(|rx| rx.try_recv().ok());
+        if let Some(found) = detected {
+            let n = found.len();
+            self.cfg.emu_found = found;
+            self.cfg.save();
+            self.detect_rx = None;
+            self.toast(format!("{n} emulador(es) detectado(s)"));
+        }
+        while let Ok(ev) = self.cover_rx.try_recv() {
+            self.queued.remove(&ev.id);
+            if ev.ok {
+                // força recarregar a textura (caso exista uma antiga)
+                self.textures.remove(&ev.id);
+                self.ready.insert(ev.id);
+            } else {
+                self.failed.insert(ev.id);
+            }
+        }
+        let mut budget = 6;
+        while budget > 0 {
+            let Ok((id, img)) = self.loader.rx.try_recv() else { break };
+            let h = ctx.load_texture(format!("cover-{id}"), img, TextureOptions::LINEAR);
+            self.tex_pending.remove(&id);
+            self.textures.insert(id, (h, self.frame));
+            budget -= 1;
+        }
+        if self.frame % 120 == 0 && self.textures.len() > 160 {
+            let f = self.frame;
+            self.textures.retain(|_, (_, last)| f.saturating_sub(*last) < 240);
+        }
+    }
+
+    // ---------- estado ----------
+    pub(crate) fn toast(&mut self, s: impl Into<String>) {
+        self.toast = Some((s.into(), Instant::now()));
+    }
+
+    pub(crate) fn selected(&self) -> Option<usize> {
+        self.view.get(self.sel).copied()
+    }
+    pub(crate) fn selected_id(&self) -> Option<String> {
+        self.selected().map(|i| self.games[i].id.clone())
+    }
+
+    pub(crate) fn rebuild_tabs(&mut self) {
+        let cur = self.tabs.get(self.tab).copied();
+        let mut tabs = vec![Tab::Home, Tab::Favs];
+        for s in systems::SYSTEMS {
+            if self.games.iter().any(|g| g.system == s.id && !g.hidden) {
+                tabs.push(Tab::Sys(s));
+            }
+        }
+        self.tab = cur.and_then(|c| tabs.iter().position(|t| *t == c)).unwrap_or(0);
+        self.tabs = tabs;
+    }
+
+    pub(crate) fn rebuild_view(&mut self, keep: Option<String>) {
+        let tab = self.tabs.get(self.tab).copied().unwrap_or(Tab::Home);
+        let q = self.search.to_lowercase();
+        let mut v: Vec<usize> = (0..self.games.len())
+            .filter(|&i| {
+                let g = &self.games[i];
+                !g.hidden && (match tab {
+                    Tab::Home => true,
+                    Tab::Favs => g.favorite,
+                    Tab::Sys(s) => g.system == s.id,
+                }) && (q.is_empty() || g.title.to_lowercase().contains(&q))
+            })
+            .collect();
+        if tab == Tab::Home {
+            v.sort_by(|&a, &b| {
+                let (ga, gb) = (&self.games[a], &self.games[b]);
+                gb.last_played.cmp(&ga.last_played).then(ga.title.to_lowercase().cmp(&gb.title.to_lowercase()))
+            });
+        }
+        self.view = v;
+        self.sel = keep
+            .and_then(|id| self.view.iter().position(|&i| self.games[i].id == id))
+            .unwrap_or(0)
+            .min(self.view.len().saturating_sub(1));
+    }
+
+    fn tab_label(&self, t: Tab) -> String {
+        match t {
+            Tab::Home => "Início".into(),
+            Tab::Favs => "Favoritos".into(),
+            Tab::Sys(s) => s.name.to_string(),
+        }
+    }
+
+    fn change_tab(&mut self, delta: i32) {
+        let n = self.tabs.len() as i32;
+        self.tab = (self.tab as i32 + delta).rem_euclid(n) as usize;
+        self.sel = 0;
+        self.scroll = 0.0;
+        self.rebuild_view(None);
+    }
+
+    fn toggle_fav(&mut self) {
+        if let Some(i) = self.selected() {
+            let id = self.games[i].id.clone();
+            self.games[i].favorite = !self.games[i].favorite;
+            let fav = self.games[i].favorite;
+            library::save(&self.games);
+            self.toast(if fav { "Adicionado aos favoritos" } else { "Removido dos favoritos" });
+            self.rebuild_view(Some(id));
+        }
+    }
+
+    fn jump_letter(&mut self) {
+        let Some(i) = self.selected() else { return };
+        let key = |t: &str| {
+            t.chars().next().map(|c| if c.is_alphabetic() { c.to_uppercase().next().unwrap() } else { '#' }).unwrap_or('#')
+        };
+        let cur = key(&self.games[i].title);
+        self.sel = self.view.iter().position(|&j| key(&self.games[j].title) > cur).unwrap_or(0);
+    }
+
+    // ---------- lançamento ----------
+    pub(crate) fn launch(&mut self, ctx: &Context, idx: usize) {
+        let g = self.games[idx].clone();
+        let sys = g.sys();
+        paths::dbg(&format!("launch {} ({})", g.title, sys.id));
+        let mut chosen = None;
+        for id in sys.emus {
+            if let (Some(path), Some(emu)) = (self.cfg.emu_path(id), emulators::by_id(id)) {
+                chosen = Some((path, emu));
+                break;
+            }
+        }
+        let Some((exe, emu)) = chosen else {
+            paths::dbg("no emulator");
+            let names: Vec<&str> = sys.emus.iter().filter_map(|id| emulators::by_id(id)).map(|e| e.name).take(3).collect();
+            self.toast(format!("Emulador não encontrado para {} ({}). Abra Configurações (Start).", sys.name, names.join(" / ")));
+            return;
+        };
+        // gráficos: perfil do jogo ou global
+        let eff = g.gfx.unwrap_or(self.cfg.gfx_global);
+        match crate::gfx::apply(emu.id, &exe, &eff, &mut self.cfg.gfx_saved) {
+            Ok(n) => {
+                if n > 0 {
+                    self.cfg.save();
+                }
+            }
+            Err(e) => {
+                if !eff.is_default() {
+                    self.toast(format!("Gráficos não aplicados: {e}"));
+                }
+            }
+        }
+        // saves: traz da nuvem o que estiver mais novo
+        if self.cfg.cloud_auto {
+            if let Some(dir) = self.cfg.cloud_dir.clone() {
+                crate::cloud::restore(&dir, emu.id, &exe);
+            }
+        }
+        match emulators::build_command(&exe, emu, sys, &g.launch_path(), self.cfg.fullscreen_games) {
+            Err(e) => self.toast(e),
+            Ok(mut cmd) => match cmd.spawn() {
+                Err(e) => self.toast(format!("Falha ao abrir {}: {e}", emu.name)),
+                Ok(mut child) => {
+                    let pid = child.id();
+                    self.running = Some(Running { pid, game: idx, since: Instant::now(), emu: emu.id, exe: exe.clone() });
+                    self.running_flag.store(true, Ordering::Relaxed);
+                    self.pad.drain();
+                    let (tx, c2) = (self.exit_tx.clone(), ctx.clone());
+                    std::thread::spawn(move || {
+                        let _ = child.wait();
+                        crate::winutil::bring_to_front();
+                        let _ = tx.send(());
+                        c2.request_repaint();
+                    });
+                }
+            },
+        }
+    }
+
+
+
+    fn gather_acts(&mut self, ctx: &Context) -> Vec<Act> {
+        let mut acts = vec![];
+        if self.running.is_some() && self.screen != Screen::Pause {
+            self.pad.drain();
+            return acts;
+        }
+        self.pad.poll(&mut acts);
+        let mut typed = String::new();
+        let mut f11 = false;
+        ctx.input(|i| {
+            let m = i.modifiers;
+            for (k, a) in [
+                (Key::ArrowUp, Act::Up), (Key::ArrowDown, Act::Down), (Key::ArrowLeft, Act::Left), (Key::ArrowRight, Act::Right),
+                (Key::Enter, Act::Accept), (Key::Escape, Act::Back), (Key::F2, Act::Fav), (Key::F1, Act::Settings),
+                (Key::PageUp, Act::PageUp), (Key::PageDown, Act::PageDown), (Key::F3, Act::Letter), (Key::F4, Act::Menu), (Key::F5, Act::Search),
+            ] {
+                if i.key_pressed(k) {
+                    acts.push(a);
+                }
+            }
+            if i.key_pressed(Key::Tab) {
+                acts.push(if m.shift { Act::TabPrev } else { Act::TabNext });
+            }
+            for e in &i.events {
+                if let Event::Text(t) = e {
+                    typed.push_str(t);
+                }
+            }
+            if i.key_pressed(Key::Backspace) {
+                typed.push('\u{8}');
+            }
+            f11 = i.key_pressed(Key::F11);
+        });
+        if f11 {
+            self.cfg.window_fullscreen = !self.cfg.window_fullscreen;
+            ctx.send_viewport_cmd(ViewportCommand::Fullscreen(self.cfg.window_fullscreen));
+            self.cfg.save();
+        }
+        if self.screen == Screen::Home && self.running.is_none() && !typed.is_empty() {
+            let mut changed = false;
+            for c in typed.chars() {
+                if c == '\u{8}' {
+                    changed |= self.search.pop().is_some();
+                } else if !c.is_control() && !(c == ' ' && self.search.is_empty()) {
+                    self.search.push(c);
+                    changed = true;
+                }
+            }
+            if changed {
+                self.rebuild_view(None);
+            }
+        }
+        acts
+    }
+
+    fn apply(&mut self, ctx: &Context, a: Act) {
+        match self.screen {
+            Screen::Home => self.apply_home(ctx, a),
+            Screen::Settings => self.apply_settings(ctx, a),
+            Screen::Browser => self.apply_browser(ctx, a),
+            Screen::Osk => self.apply_osk(a),
+            Screen::GameMenu => self.apply_menu(ctx, a),
+            Screen::Pause => self.apply_pause(a),
+        }
+    }
+
+    fn apply_home(&mut self, ctx: &Context, a: Act) {
+        let n = self.view.len();
+        match a {
+            Act::Left => {
+                if self.focus_tabs { self.change_tab(-1) } else { self.sel = self.sel.saturating_sub(1) }
+            }
+            Act::Right => {
+                if self.focus_tabs { self.change_tab(1) } else if self.sel + 1 < n { self.sel += 1 }
+            }
+            Act::Up => self.focus_tabs = true,
+            Act::Down => self.focus_tabs = false,
+            Act::PageUp => self.sel = self.sel.saturating_sub(8),
+            Act::PageDown => self.sel = (self.sel + 8).min(n.saturating_sub(1)),
+            Act::TabPrev => self.change_tab(-1),
+            Act::TabNext => self.change_tab(1),
+            Act::Letter => self.jump_letter(),
+            Act::Menu => self.open_game_menu(),
+            Act::Search => self.open_osk(),
+            Act::Fav => self.toggle_fav(),
+            Act::Settings => {
+                self.screen = Screen::Settings;
+                self.set_sel = 0;
+            }
+            Act::Accept => {
+                if self.focus_tabs {
+                    self.focus_tabs = false;
+                } else if let Some(i) = self.selected() {
+                    self.launch(ctx, i);
+                } else if self.games.is_empty() {
+                    self.add_folder(ctx);
+                }
+            }
+            Act::Back => {
+                if !self.search.is_empty() {
+                    self.search.clear();
+                    self.rebuild_view(None);
+                } else if self.focus_tabs {
+                    self.focus_tabs = false;
+                } else {
+                    self.sel = 0;
+                }
+            }
+        }
+    }
+
+    fn items(&self) -> Vec<(Item, String, String)> {
+        let on = |b: bool| if b { "Ligado".to_string() } else { "Desligado".to_string() };
+        let gl = &self.cfg.gfx_global;
+        let mut v = vec![(Item::AddFolder, "Adicionar pasta de jogos".to_string(), "ROMs, ISOs e pastas de PS3/PS4".to_string())];
+        for (i, d) in self.cfg.rom_dirs.iter().enumerate() {
+            v.push((Item::RemoveFolder(i), format!("Pasta: {}", d.display()), "A = remover".to_string()));
+        }
+        v.push((Item::Rescan, "Atualizar biblioteca".into(), if self.scan_rx.is_some() { "Procurando…".into() } else { format!("{} jogos", self.games.len()) }));
+        let hidden = self.games.iter().filter(|g| g.hidden).count();
+        if hidden > 0 {
+            v.push((Item::Unhide, "Mostrar jogos ocultos".into(), format!("{hidden} oculto(s)")));
+        }
+        v.push((Item::Detect, "Detectar emuladores".into(), if self.detect_rx.is_some() { "Procurando…".into() } else { "Procura nos discos".into() }));
+        v.push((Item::GameFs, "Jogos em tela cheia".into(), on(self.cfg.fullscreen_games)));
+        v.push((Item::WinFs, "Aurora em tela cheia (F11)".into(), on(self.cfg.window_fullscreen)));
+        v.push((Item::GfxScale, "Gráficos (todos os jogos): resolução".into(), gl.scale_label()));
+        v.push((Item::GfxBackend, "Gráficos (todos os jogos): renderizador".into(), gl.backend_label().into()));
+        v.push((Item::GfxVsync, "Gráficos (todos os jogos): VSync".into(), gl.vsync_label().into()));
+        v.push((Item::CloudDir, "Pasta do Google Drive para saves".into(), match &self.cfg.cloud_dir { Some(p) => p.display().to_string(), None => "Não encontrada — A para escolher".into() }));
+        v.push((Item::CloudAuto, "Backup automático dos saves".into(), on(self.cfg.cloud_auto)));
+        v.push((Item::CloudBackup, "Fazer backup dos saves agora".into(), String::new()));
+        v.push((Item::CloudRestore, "Restaurar saves da nuvem".into(), String::new()));
+        for e in emulators::EMUS {
+            let val = match self.cfg.emu_path(e.id) {
+                Some(p) => p.to_string_lossy().to_string(),
+                None => "Não encontrado — pressione A para escolher".into(),
+            };
+            v.push((Item::Emu(e.id), format!("Emulador: {}", e.name), val));
+        }
+        v.push((Item::Close, "Voltar".into(), String::new()));
+        v.push((Item::Quit, "Sair do Aurora".into(), String::new()));
+        v
+    }
+
+    fn add_folder(&mut self, _ctx: &Context) {
+        self.open_browser(BrowseMode::Folder(FolderFor::Roms));
+    }
+
+    fn apply_settings(&mut self, ctx: &Context, a: Act) {
+        let items = self.items();
+        let n = items.len();
+        let d: i32 = match a { Act::Left => -1, Act::Right | Act::Accept => 1, _ => 0 };
+        match a {
+            Act::Up => self.set_sel = (self.set_sel + n - 1) % n,
+            Act::Down => self.set_sel = (self.set_sel + 1) % n,
+            Act::PageUp => self.set_sel = self.set_sel.saturating_sub(6),
+            Act::PageDown => self.set_sel = (self.set_sel + 6).min(n - 1),
+            Act::Back | Act::Settings => self.screen = Screen::Home,
+            Act::Fav => {
+                if let Some((Item::Emu(id), _, _)) = items.get(self.set_sel) {
+                    self.cfg.emu_manual.remove(*id);
+                    self.cfg.save();
+                }
+            }
+            Act::Accept | Act::Left | Act::Right => {
+                let Some((item, _, _)) = items.get(self.set_sel) else { return };
+                let by_arrow = a != Act::Accept;
+                match item.clone() {
+                    Item::GfxScale => { self.cfg.gfx_global.cycle_scale(d); self.cfg.save(); }
+                    Item::GfxBackend => { self.cfg.gfx_global.cycle_backend(d); self.cfg.save(); }
+                    Item::GfxVsync => { self.cfg.gfx_global.cycle_vsync(d); self.cfg.save(); }
+                    Item::CloudAuto => { self.cfg.cloud_auto = !self.cfg.cloud_auto; self.cfg.save(); }
+                    Item::GameFs => { self.cfg.fullscreen_games = !self.cfg.fullscreen_games; self.cfg.save(); }
+                    Item::WinFs => {
+                        self.cfg.window_fullscreen = !self.cfg.window_fullscreen;
+                        ctx.send_viewport_cmd(ViewportCommand::Fullscreen(self.cfg.window_fullscreen));
+                        self.cfg.save();
+                    }
+                    _ if by_arrow => {}
+                    Item::AddFolder => self.add_folder(ctx),
+                    Item::RemoveFolder(i) => {
+                        if i < self.cfg.rom_dirs.len() {
+                            self.cfg.rom_dirs.remove(i);
+                            self.cfg.save();
+                            self.start_scan(ctx);
+                        }
+                    }
+                    Item::Rescan => self.start_scan(ctx),
+                    Item::Unhide => {
+                        for g in self.games.iter_mut() { g.hidden = false; }
+                        library::save(&self.games);
+                        self.rebuild_tabs();
+                        self.rebuild_view(None);
+                    }
+                    Item::Detect => self.start_detect(ctx),
+                    Item::CloudDir => self.open_browser(BrowseMode::Folder(FolderFor::Cloud)),
+                    Item::CloudBackup => { let e = self.all_emus(); self.cloud_job(false, e, true); }
+                    Item::CloudRestore => { let e = self.all_emus(); self.cloud_job(true, e, true); }
+                    Item::Emu(id) => self.open_browser(BrowseMode::Exe(id)),
+                    Item::Close => self.screen = Screen::Home,
+                    Item::Quit => self.want_quit = true,
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn tex(&mut self, id: &str) -> Option<(egui::TextureId, Vec2)> {
+        if let Some((h, last)) = self.textures.get_mut(id) {
+            *last = self.frame;
+            return Some((h.id(), h.size_vec2()));
+        }
+        if self.ready.contains(id) && !self.tex_pending.contains(id) {
+            self.tex_pending.insert(id.to_string());
+            self.loader.request(id);
+        }
+        None
+    }
+}
+
+impl eframe::App for App {
+    fn update(&mut self, ctx: &Context, _f: &mut eframe::Frame) {
+        self.frame += 1;
+        let dt = ctx.input(|i| i.stable_dt).min(0.05);
+        self.poll_background(ctx);
+        self.poll_events(ctx);
+        let acts = self.gather_acts(ctx);
+        for a in acts {
+            if std::env::var_os("AURORA_LOG").is_some() {
+                use std::io::Write;
+                if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(paths::data_dir().join("input.log")) {
+                    let _ = writeln!(f, "{} {:?}", self.frame, a);
+                }
+            }
+            self.apply(ctx, a);
+        }
+        if self.want_quit {
+            ctx.send_viewport_cmd(ViewportCommand::Close);
+        }
+
+        let k = 1.0 - (-dt * 12.0).exp();
+        let target = self.sel as f32;
+        let mut animating = false;
+        if (target - self.scroll).abs() > 0.002 {
+            self.scroll += (target - self.scroll) * k;
+            animating = true;
+        } else {
+            self.scroll = target;
+        }
+        if self.bg_t < 1.0 {
+            self.bg_t = (self.bg_t + dt * 3.0).min(1.0);
+            animating = true;
+        }
+        let sel_game = self.selected();
+        let sel_id = sel_game.map(|i| self.games[i].id.clone());
+        if sel_id != self.bg_cur {
+            self.bg_prev = self.bg_cur.take();
+            self.bg_cur = sel_id;
+            self.bg_t = 0.0;
+        }
+        if let Some(i) = sel_game {
+            let c = self.games[i].sys().color;
+            let t = 1.0 - (-dt * 6.0).exp();
+            let a = lerp_rgb(self.accent, c, t);
+            if (a[0] - self.accent[0]).abs() + (a[1] - self.accent[1]).abs() + (a[2] - self.accent[2]).abs() > 0.5 {
+                animating = true;
+            }
+            self.accent = a;
+        }
+
+        egui::CentralPanel::default().frame(egui::Frame::NONE.fill(BG)).show(ctx, |ui| {
+            let rect = ui.max_rect();
+            self.draw(ui, rect);
+        });
+
+        if self.running.is_some() {
+            ctx.request_repaint_after(Duration::from_millis(500));
+        } else if animating || self.pad.active() || self.scan_rx.is_some() || self.detect_rx.is_some() || !self.queued.is_empty() {
+            ctx.request_repaint_after(Duration::from_millis(16));
+        } else {
+            ctx.request_repaint_after(Duration::from_millis(33));
+        }
+    }
+}
+
+impl App {
+    fn draw(&mut self, ui: &mut egui::Ui, rect: Rect) {
+        let u = rect.height() / 1080.0;
+        let painter = ui.painter().clone();
+        let accent = to_u8(self.accent);
+
+        for (id, a) in [(self.bg_prev.clone(), 1.0 - self.bg_t), (self.bg_cur.clone(), self.bg_t)] {
+            if let Some(id) = id {
+                if a > 0.01 {
+                    if let Some((t, sz)) = self.tex(&id) {
+                        image_cover(&painter, t, sz, rect, Color32::from_white_alpha((70.0 * a) as u8));
+                    }
+                }
+            }
+        }
+        grad_rect(&painter, rect, [rgba(accent, 70), Color32::from_rgba_unmultiplied(9, 9, 16, 150), Color32::from_rgba_unmultiplied(9, 9, 16, 235), Color32::from_rgba_unmultiplied(9, 9, 16, 215)]);
+        let dark = Color32::from_rgba_unmultiplied(9, 9, 16, 240);
+        grad_rect(&painter, Rect::from_min_size(rect.min, Vec2::new(rect.width(), 170.0 * u)), [dark, dark, Color32::TRANSPARENT, Color32::TRANSPARENT]);
+
+        self.draw_home(ui, &painter, rect, u, accent);
+        match self.screen {
+            Screen::Settings => self.draw_settings(ui, &painter, rect, u, accent),
+            Screen::Browser => self.draw_browser(ui, &painter, rect, u, accent),
+            Screen::Osk => self.draw_osk(ui, &painter, rect, u, accent),
+            Screen::GameMenu => self.draw_menu(ui, &painter, rect, u, accent),
+            _ => {}
+        }
+        self.draw_hints(&painter, rect, u);
+
+        if let Some((msg, at)) = self.toast.clone() {
+            if at.elapsed() < Duration::from_millis(3800) {
+                let font = bold(24.0 * u);
+                let w = text_width(&painter, &msg, &font) + 70.0 * u;
+                let r = Rect::from_center_size(Pos2::new(rect.center().x, rect.bottom() - 150.0 * u), Vec2::new(w.min(rect.width() - 80.0 * u), 62.0 * u));
+                shadow(&painter, r, 31.0 * u, 120);
+                painter.rect_filled(r, cr(31.0 * u), Color32::from_rgb(30, 30, 46));
+                painter.rect_stroke(r, cr(31.0 * u), Stroke::new(1.5, rgba(accent, 160)), StrokeKind::Inside);
+                text(&painter, r.center(), Align2::CENTER_CENTER, &msg, font, Color32::WHITE);
+            } else {
+                self.toast = None;
+            }
+        }
+
+        if let Some(r) = &self.running {
+            let title = self.games[r.game].title.clone();
+            painter.rect_filled(rect, 0.0, Color32::from_rgba_unmultiplied(6, 6, 12, 245));
+            spinner(&painter, Pos2::new(rect.center().x, rect.center().y - 90.0 * u), 36.0 * u, ui.input(|i| i.time), rgba(accent, 255));
+            text(&painter, rect.center(), Align2::CENTER_CENTER, &title, bold(54.0 * u), Color32::WHITE);
+            text(&painter, Pos2::new(rect.center().x, rect.center().y + 56.0 * u), Align2::CENTER_CENTER, "Jogando…  Segure SELECT + START (ou Ctrl+Alt+Q) para abrir o menu", reg(24.0 * u), Color32::from_gray(170));
+        }
+        if self.screen == Screen::Pause {
+            self.draw_pause(ui, &painter, rect, u, accent);
+        }
+    }
+
+    fn draw_header(&mut self, ui: &mut egui::Ui, p: &egui::Painter, rect: Rect, u: f32, accent: [u8; 3]) {
+        let lr = Rect::from_min_size(Pos2::new(rect.left() + 56.0 * u, rect.top() + 34.0 * u), Vec2::splat(58.0 * u));
+        p.image(self.logo.id(), lr, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+        text(p, Pos2::new(lr.right() + 16.0 * u, lr.center().y), Align2::LEFT_CENTER, "AURORA", bold(30.0 * u), Color32::WHITE);
+
+        let clock = chrono::Local::now().format("%H:%M").to_string();
+        let cr_ = text(p, Pos2::new(rect.right() - 56.0 * u, lr.center().y), Align2::RIGHT_CENTER, &clock, bold(30.0 * u), Color32::WHITE);
+        let (dot, label) = match &self.pad.name {
+            Some(n) => (Color32::from_rgb(80, 220, 120), n.chars().take(22).collect::<String>()),
+            None => (Color32::from_gray(110), "Sem controle".to_string()),
+        };
+        let lr2 = text(p, Pos2::new(cr_.left() - 36.0 * u, lr.center().y), Align2::RIGHT_CENTER, &label, reg(19.0 * u), Color32::from_gray(180));
+        p.circle_filled(Pos2::new(lr2.left() - 14.0 * u, lr.center().y), 6.0 * u, dot);
+
+        let view_l = rect.left() + 380.0 * u;
+        let view_r = (rect.right() - 520.0 * u).max(view_l + 200.0);
+        let clip = Rect::from_min_max(Pos2::new(view_l, rect.top()), Pos2::new(view_r, rect.top() + 140.0 * u));
+        let tp = p.with_clip_rect(clip);
+        let font = bold(23.0 * u);
+        let pad_x = 26.0 * u;
+        let mut x = 0.0;
+        let mut spans = vec![];
+        for t in &self.tabs {
+            let w = text_width(p, &self.tab_label(*t), &font) + pad_x * 2.0;
+            spans.push((x, w));
+            x += w + 10.0 * u;
+        }
+        let (sx, sw) = spans[self.tab.min(spans.len() - 1)];
+        let target = sx + sw / 2.0 - clip.width() / 2.0;
+        let dt = ui.input(|i| i.stable_dt).min(0.05);
+        if (target - self.tab_scroll).abs() > 0.5 {
+            self.tab_scroll += (target - self.tab_scroll) * (1.0 - (-dt * 12.0).exp());
+        } else {
+            self.tab_scroll = target;
+        }
+        let y = lr.center().y;
+        let mut clicked = None;
+        for (i, t) in self.tabs.clone().iter().enumerate() {
+            let (tx, tw) = spans[i];
+            let r = Rect::from_min_size(Pos2::new(clip.left() + tx - self.tab_scroll, y - 25.0 * u), Vec2::new(tw, 50.0 * u));
+            if !r.intersects(clip) {
+                continue;
+            }
+            let selected = i == self.tab;
+            if selected {
+                let col = if self.focus_tabs { Color32::WHITE } else { rgba(accent, 235) };
+                tp.rect_filled(r, cr(25.0 * u), col);
+            }
+            let tc = if selected {
+                if self.focus_tabs { Color32::from_rgb(15, 15, 25) } else { Color32::WHITE }
+            } else {
+                Color32::from_gray(160)
+            };
+            text(&tp, r.center(), Align2::CENTER_CENTER, &self.tab_label(*t), font.clone(), tc);
+            if ui.interact(r.intersect(clip), egui::Id::new(("tab", i)), Sense::click()).clicked() {
+                clicked = Some(i);
+            }
+        }
+        if let Some(i) = clicked {
+            let d = i as i32 - self.tab as i32;
+            self.change_tab(d);
+        }
+    }
+
+    fn draw_home(&mut self, ui: &mut egui::Ui, p: &egui::Painter, rect: Rect, u: f32, accent: [u8; 3]) {
+        self.draw_header(ui, p, rect, u, accent);
+
+        if self.view.is_empty() {
+            let c = Pos2::new(rect.center().x, rect.center().y - 20.0 * u);
+            if self.scan_rx.is_some() && self.games.is_empty() {
+                spinner(p, Pos2::new(c.x, c.y - 70.0 * u), 34.0 * u, ui.input(|i| i.time), rgba(accent, 255));
+                text(p, c, Align2::CENTER_CENTER, "Procurando seus jogos…", bold(40.0 * u), Color32::WHITE);
+            } else if self.games.is_empty() {
+                text(p, Pos2::new(c.x, c.y - 40.0 * u), Align2::CENTER_CENTER, "Nenhum jogo por aqui ainda", bold(48.0 * u), Color32::WHITE);
+                text(p, Pos2::new(c.x, c.y + 20.0 * u), Align2::CENTER_CENTER, "Pressione A para escolher a pasta dos seus jogos", reg(26.0 * u), Color32::from_gray(180));
+                let r = Rect::from_center_size(Pos2::new(c.x, c.y + 110.0 * u), Vec2::new(380.0 * u, 76.0 * u));
+                p.rect_filled(r, cr(38.0 * u), rgba(accent, 255));
+                text(p, r.center(), Align2::CENTER_CENTER, "Adicionar pasta", bold(28.0 * u), Color32::WHITE);
+                if ui.interact(r, egui::Id::new("addfolder"), Sense::click()).clicked() {
+                    self.add_folder(ui.ctx());
+                }
+            } else {
+                let msg = if self.search.is_empty() { "Nada nesta lista ainda" } else { "Nenhum resultado" };
+                text(p, c, Align2::CENTER_CENTER, msg, bold(40.0 * u), Color32::from_gray(200));
+            }
+            self.draw_search(p, rect, u, accent);
+            return;
+        }
+
+        let card_h = 430.0 * u;
+        let card_w = card_h * 0.75;
+        let gap = 30.0 * u;
+        let cy = rect.top() + 410.0 * u;
+        let cx = rect.center().x;
+        let ids: Vec<(usize, f32)> = (0..self.view.len())
+            .filter_map(|i| {
+                let d = i as f32 - self.scroll;
+                if d.abs() * (card_w + gap) < rect.width() / 2.0 + card_w { Some((i, d)) } else { None }
+            })
+            .collect();
+        if self.screen == Screen::Home {
+            let wheel = ui.input(|i| i.smooth_scroll_delta);
+            if wheel.y.abs() > 8.0 || wheel.x.abs() > 8.0 {
+                let d: i32 = if wheel.y + wheel.x > 0.0 { -1 } else { 1 };
+                let n = self.view.len() as i32;
+                self.sel = (self.sel as i32 + d).clamp(0, n - 1) as usize;
+            }
+        }
+        let mut sel_draw = None;
+        for (i, d) in ids {
+            let near = (1.0 - d.abs()).max(0.0);
+            let scale = 1.0 + 0.16 * near;
+            let x = cx + d * (card_w + gap) + d.clamp(-1.0, 1.0) * card_w * 0.08;
+            let r = Rect::from_center_size(Pos2::new(x, cy), Vec2::new(card_w * scale, card_h * scale));
+            if near > 0.5 {
+                sel_draw = Some((i, r, near));
+                continue;
+            }
+            self.draw_card(p, ui, i, r, 0.0, accent);
+        }
+        if let Some((i, r, near)) = sel_draw {
+            self.draw_card(p, ui, i, r, near, accent);
+        }
+
+        if let Some(gi) = self.selected() {
+            let g = self.games[gi].clone();
+            let sys = g.sys();
+            let x0 = rect.left() + 120.0 * u;
+            let y0 = rect.top() + 735.0 * u;
+            let tfont = bold(58.0 * u);
+            let title = ellipsize(p, &g.title, &tfont, rect.width() - 520.0 * u);
+            text(p, Pos2::new(x0, y0), Align2::LEFT_CENTER, &title, tfont, Color32::WHITE);
+            let chip_font = bold(18.0 * u);
+            let cw = text_width(p, sys.short, &chip_font) + 28.0 * u;
+            let chip = Rect::from_min_size(Pos2::new(x0, y0 + 50.0 * u), Vec2::new(cw, 34.0 * u));
+            p.rect_filled(chip, cr(17.0 * u), rgba(sys.color, 255));
+            text(p, chip.center(), Align2::CENTER_CENTER, sys.short, chip_font, Color32::WHITE);
+            let meta = format!("{}  ·  {}  ·  {}", sys.name, ago(g.last_played), playtime(g.play_secs));
+            text(p, Pos2::new(chip.right() + 18.0 * u, chip.center().y), Align2::LEFT_CENTER, &meta, reg(22.0 * u), Color32::from_gray(185));
+
+            let btn = Rect::from_min_size(Pos2::new(x0, y0 + 112.0 * u), Vec2::new(330.0 * u, 88.0 * u));
+            let resp = ui.interact(btn, egui::Id::new("play"), Sense::click());
+            glow(p, btn, 44.0 * u, accent);
+            p.rect_filled(btn, cr(44.0 * u), if resp.hovered() { Color32::WHITE } else { Color32::from_rgb(244, 244, 250) });
+            triangle(p, Pos2::new(btn.left() + 78.0 * u, btn.center().y), 15.0 * u, rgba(accent, 255));
+            text(p, Pos2::new(btn.left() + 118.0 * u, btn.center().y), Align2::LEFT_CENTER, "JOGAR", bold(36.0 * u), Color32::from_rgb(14, 14, 24));
+            if resp.clicked() && self.screen == Screen::Home {
+                self.launch(ui.ctx(), gi);
+            }
+            let fav = Rect::from_min_size(Pos2::new(btn.right() + 22.0 * u, btn.top()), Vec2::splat(88.0 * u));
+            let fr = ui.interact(fav, egui::Id::new("fav"), Sense::click());
+            p.rect_filled(fav, cr(44.0 * u), Color32::from_white_alpha(if fr.hovered() { 60 } else { 28 }));
+            star(p, fav.center(), 24.0 * u, if g.favorite { Color32::from_rgb(255, 205, 60) } else { Color32::from_gray(150) });
+            if fr.clicked() && self.screen == Screen::Home {
+                self.toggle_fav();
+            }
+            text(p, Pos2::new(rect.right() - 80.0 * u, y0 + 150.0 * u), Align2::RIGHT_CENTER, &format!("{} / {}", self.sel + 1, self.view.len()), bold(26.0 * u), Color32::from_gray(150));
+        }
+        self.draw_search(p, rect, u, accent);
+    }
+
+    fn draw_search(&self, p: &egui::Painter, rect: Rect, u: f32, accent: [u8; 3]) {
+        if self.search.is_empty() {
+            return;
+        }
+        let s = format!("Busca: {}", self.search);
+        let font = bold(26.0 * u);
+        let w = text_width(p, &s, &font) + 56.0 * u;
+        let r = Rect::from_min_size(Pos2::new(rect.left() + 56.0 * u, rect.top() + 130.0 * u), Vec2::new(w, 52.0 * u));
+        p.rect_filled(r, cr(26.0 * u), Color32::from_rgba_unmultiplied(20, 20, 34, 235));
+        p.rect_stroke(r, cr(26.0 * u), Stroke::new(1.5, rgba(accent, 200)), StrokeKind::Inside);
+        text(p, r.center(), Align2::CENTER_CENTER, &s, font, Color32::WHITE);
+    }
+
+    fn draw_card(&mut self, p: &egui::Painter, ui: &mut egui::Ui, vi: usize, r: Rect, near: f32, accent: [u8; 3]) {
+        let gi = self.view[vi];
+        let (id, title, sys, fav) = {
+            let g = &self.games[gi];
+            (g.id.clone(), g.title.clone(), g.sys(), g.favorite)
+        };
+        let rad = 18.0 * r.height() / 480.0;
+        shadow(p, r, rad, if near > 0.5 { 150 } else { 90 });
+        let dim = 1.0 - 0.38 * (1.0 - near);
+        let tint = Color32::from_gray((255.0 * dim) as u8);
+        p.rect_filled(r, cr(rad), Color32::from_rgb(22, 22, 34));
+        match self.tex(&id) {
+            Some((t, sz)) => {
+                let ar = sz.x / sz.y;
+                let rar = r.width() / r.height();
+                if (ar / rar - 1.0).abs() < 0.3 {
+                    rounded_image(p, t, sz, r, rad, tint);
+                } else {
+                    rounded_image(p, t, sz, r, rad, Color32::from_gray((55.0 * dim) as u8));
+                    let fit = if ar > rar { Vec2::new(r.width(), r.width() / ar) } else { Vec2::new(r.height() * ar, r.height()) };
+                    p.image(t, Rect::from_center_size(r.center(), fit), Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), tint);
+                }
+            }
+            None => {
+                let c = sys.color;
+                grad_rect(p, r.shrink(2.0), [rgba(c, 200), rgba(c, 90), rgba([10, 10, 20], 255), rgba(c, 60)]);
+                let initials: String = title.split_whitespace().filter_map(|w| w.chars().next()).filter(|c| c.is_alphanumeric()).take(3).collect::<String>().to_uppercase();
+                text(p, r.center(), Align2::CENTER_CENTER, &initials, bold(r.height() * 0.22), Color32::from_white_alpha((230.0 * dim) as u8));
+                let f = bold(r.height() * 0.055);
+                let t = ellipsize(p, &title, &f, r.width() - 24.0);
+                text(p, Pos2::new(r.center().x, r.bottom() - r.height() * 0.1), Align2::CENTER_CENTER, &t, f, Color32::from_white_alpha((220.0 * dim) as u8));
+            }
+        }
+        if matches!(self.tabs.get(self.tab), Some(Tab::Home) | Some(Tab::Favs)) {
+            let f = bold(r.height() * 0.04);
+            let w = text_width(p, sys.short, &f) + r.height() * 0.045;
+            let chip = Rect::from_min_size(r.left_top() + Vec2::splat(r.height() * 0.025), Vec2::new(w, r.height() * 0.07));
+            p.rect_filled(chip, cr(chip.height() / 2.0), rgba(sys.color, 235));
+            text(p, chip.center(), Align2::CENTER_CENTER, sys.short, f, Color32::WHITE);
+        }
+        if fav {
+            star(p, Pos2::new(r.right() - r.height() * 0.06, r.top() + r.height() * 0.06), r.height() * 0.035, Color32::from_rgb(255, 205, 60));
+        }
+        if near > 0.5 {
+            glow(p, r, rad, accent);
+            p.rect_stroke(r, cr(rad), Stroke::new(3.5, Color32::WHITE), StrokeKind::Outside);
+        } else {
+            p.rect_stroke(r, cr(rad), Stroke::new(1.0, Color32::from_white_alpha(25)), StrokeKind::Inside);
+        }
+        let resp = ui.interact(r, egui::Id::new(("card", vi)), Sense::click());
+        if resp.clicked() && self.screen == Screen::Home {
+            if self.sel == vi {
+                self.launch(ui.ctx(), gi);
+            } else {
+                self.sel = vi;
+            }
+        }
+    }
+
+    fn draw_hints(&self, p: &egui::Painter, rect: Rect, u: f32) {
+        let y = rect.bottom() - 52.0 * u;
+        let mut x = rect.left() + 120.0 * u;
+        let hints: &[(&str, &str)] = match self.screen {
+            Screen::Home => &[("A", "Jogar"), ("B", "Voltar"), ("Y", "Favorito"), ("X", "Opções"), ("SELECT", "Buscar"), ("LB", "Sistema"), ("RB", "Sistema"), ("START", "Config.")],
+            Screen::Settings => &[("A", "Selecionar"), ("◄►", "Alterar"), ("B", "Voltar"), ("Y", "Limpar emulador")],
+            Screen::Browser => &[("A", "Abrir"), ("B", "Subir"), ("Y", "Usar pasta atual"), ("X", "Usar destacada")],
+            Screen::Osk => &[("A", "Digitar"), ("B", "Apagar"), ("X", "Espaço"), ("START", "Concluir")],
+            Screen::GameMenu => &[("A", "Selecionar"), ("◄►", "Alterar"), ("B", "Voltar")],
+            Screen::Pause => &[("A", "Selecionar"), ("B", "Voltar ao jogo")],
+        };
+        for (b, l) in hints {
+            let w = pad_button(p, Pos2::new(x, y), b, u);
+            let r = text(p, Pos2::new(x + w + 10.0 * u, y), Align2::LEFT_CENTER, l, reg(20.0 * u), Color32::from_gray(190));
+            x = r.right() + 34.0 * u;
+        }
+    }
+
+    fn draw_settings(&mut self, ui: &mut egui::Ui, p: &egui::Painter, rect: Rect, u: f32, accent: [u8; 3]) {
+        p.rect_filled(rect, 0.0, Color32::from_rgba_unmultiplied(6, 6, 12, 240));
+        let panel = Rect::from_center_size(Pos2::new(rect.center().x, rect.center().y - 10.0 * u), Vec2::new(1280.0 * u, 820.0 * u));
+        text(p, Pos2::new(panel.left(), panel.top() - 14.0 * u), Align2::LEFT_BOTTOM, "Configurações", bold(48.0 * u), Color32::WHITE);
+        let items = self.items();
+        let row_h = 74.0 * u;
+        let vis = ((panel.height() / row_h) as usize).max(3);
+        let first = self.set_sel.saturating_sub(vis / 2).min(items.len().saturating_sub(vis));
+        let clip = p.with_clip_rect(panel.expand(40.0 * u));
+        for (n, (item, label, val)) in items.iter().enumerate().skip(first).take(vis) {
+            let r = Rect::from_min_size(Pos2::new(panel.left(), panel.top() + 10.0 * u + (n - first) as f32 * row_h), Vec2::new(panel.width(), row_h - 8.0 * u));
+            let sel = n == self.set_sel;
+            clip.rect_filled(r, cr(16.0 * u), if sel { rgba(accent, 70) } else { Color32::from_white_alpha(12) });
+            if sel {
+                clip.rect_stroke(r, cr(16.0 * u), Stroke::new(2.5, rgba(accent, 255)), StrokeKind::Inside);
+            }
+            let missing = matches!(item, Item::Emu(id) if self.cfg.emu_path(id).is_none());
+            let lf = bold(25.0 * u);
+            let lab = ellipsize(p, label, &lf, panel.width() * 0.5);
+            text(&clip, Pos2::new(r.left() + 26.0 * u, r.center().y), Align2::LEFT_CENTER, &lab, lf, Color32::WHITE);
+            let vf = reg(20.0 * u);
+            let v = ellipsize(p, val, &vf, panel.width() * 0.45);
+            let col = if missing { Color32::from_rgb(255, 150, 90) } else { Color32::from_gray(175) };
+            text(&clip, Pos2::new(r.right() - 26.0 * u, r.center().y), Align2::RIGHT_CENTER, &v, vf, col);
+            if ui.interact(r, egui::Id::new(("set", n)), Sense::click()).clicked() {
+                self.set_sel = n;
+                self.apply_settings(ui.ctx(), Act::Accept);
+            }
+        }
+    }
+}

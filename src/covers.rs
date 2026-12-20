@@ -1,0 +1,315 @@
+//! Download automático de capas (libretro-thumbnails) + decodificação de texturas.
+use crate::library::Game;
+use crate::paths;
+use crossbeam_channel::{unbounded, Receiver, Sender};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+#[derive(Clone)]
+pub struct Job {
+    pub id: String,
+    pub title: String,
+    pub stem: String,
+    pub thumbs: &'static [&'static str],
+    pub local: Option<PathBuf>,
+}
+
+impl Job {
+    pub fn from_game(g: &Game) -> Job {
+        Job { id: g.id.clone(), title: g.title.clone(), stem: g.stem(), thumbs: g.sys().thumbs, local: g.local_cover.clone() }
+    }
+}
+
+pub struct CoverEvent {
+    pub id: String,
+    pub ok: bool,
+}
+
+struct Entry {
+    name: String,
+    norm: String,
+    tokens: Vec<String>,
+    region: i32,
+}
+type Index = Vec<Entry>;
+
+fn normalize(s: &str) -> String {
+    let mut out = String::new();
+    let mut depth = 0;
+    for c in s.chars() {
+        match c {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth = (depth - 1).max(0),
+            _ if depth == 0 => {
+                if c.is_alphanumeric() {
+                    out.extend(c.to_lowercase());
+                } else {
+                    out.push(' ');
+                }
+            }
+            _ => {}
+        }
+    }
+    let words: Vec<&str> = out.split_whitespace().filter(|w| *w != "the").collect();
+    words.join(" ")
+}
+
+fn region_score(name: &str) -> i32 {
+    let l = name.to_lowercase();
+    if l.contains("(usa") || l.contains("(world") { 3 }
+    else if l.contains("(europe") { 2 }
+    else if l.contains("(japan") { 1 }
+    else { 0 }
+}
+
+fn build_index(names: Vec<String>) -> Index {
+    names
+        .into_iter()
+        .map(|n| {
+            let norm = normalize(&n);
+            let mut tokens: Vec<String> = norm.split(' ').map(|s| s.to_string()).collect();
+            tokens.sort();
+            tokens.dedup();
+            let region = region_score(&n);
+            Entry { name: n, norm, tokens, region }
+        })
+        .collect()
+}
+
+fn best_match<'a>(queries: &[&str], idx: &'a Index) -> Option<&'a Entry> {
+    for q in queries {
+        let nq = normalize(q);
+        if nq.is_empty() {
+            continue;
+        }
+        if let Some(e) = idx.iter().filter(|e| e.norm == nq).max_by_key(|e| e.region) {
+            return Some(e);
+        }
+    }
+    let mut best: Option<(&Entry, f32)> = None;
+    for q in queries {
+        let nq = normalize(q);
+        if nq.is_empty() {
+            continue;
+        }
+        let mut qt: Vec<&str> = nq.split(' ').collect();
+        qt.sort();
+        qt.dedup();
+        for e in idx {
+            let inter = qt.iter().filter(|t| e.tokens.iter().any(|x| x == **t)).count() as f32;
+            let uni = (qt.len() + e.tokens.len()) as f32 - inter;
+            let mut score = if uni > 0.0 { inter / uni } else { 0.0 };
+            if e.norm.starts_with(&nq) || nq.starts_with(&e.norm) {
+                score = score.max(0.7);
+            }
+            score += e.region as f32 * 0.01;
+            // números (e algarismos romanos) precisam coincidir: "III" não é "II"
+            let nums = |ts: &[&str]| -> Vec<String> { let mut v: Vec<String> = ts.iter().filter(|t| t.chars().all(|c| c.is_ascii_digit()) || is_roman(t)).map(|t| t.to_string()).collect(); v.sort(); v };
+            let et: Vec<&str> = e.tokens.iter().map(|x| x.as_str()).collect();
+            if nums(&qt) != nums(&et) {
+                continue;
+            }
+            if score >= 0.72 && best.map_or(true, |(_, s)| score > s) {
+                best = Some((e, score));
+            }
+        }
+    }
+    best.map(|(e, _)| e)
+}
+
+fn is_roman(t: &str) -> bool {
+    !t.is_empty() && t.len() <= 5 && t.chars().all(|c| "ivxlc".contains(c)) && t != "i" && t != "mix"
+}
+
+fn pct(s: &str) -> String {
+    let mut o = String::new();
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+            o.push(b as char);
+        } else {
+            o.push_str(&format!("%{b:02X}"));
+        }
+    }
+    o
+}
+
+fn agent() -> ureq::Agent {
+    ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(8))
+        .timeout(Duration::from_secs(25))
+        .user_agent("Aurora-Launcher/1.0")
+        .build()
+}
+
+fn repo_name(thumb: &str) -> String {
+    thumb.replace(" - ", "_-_").replace([' ', '&'], "_")
+}
+
+fn fetch_index(ag: &ureq::Agent, thumb: &str) -> Option<Index> {
+    let repo = repo_name(thumb);
+    let cache = paths::index_dir().join(format!("{repo}.txt"));
+    if let Ok(meta) = std::fs::metadata(&cache) {
+        let fresh = meta.modified().ok().and_then(|m| m.elapsed().ok()).map_or(false, |a| a < Duration::from_secs(30 * 86400));
+        if fresh {
+            if let Ok(s) = std::fs::read_to_string(&cache) {
+                let names: Vec<String> = s.lines().map(|l| l.to_string()).collect();
+                if !names.is_empty() {
+                    return Some(build_index(names));
+                }
+            }
+        }
+    }
+    for branch in ["master", "main"] {
+        let url = format!("https://api.github.com/repos/libretro-thumbnails/{repo}/git/trees/{branch}?recursive=1");
+        if let Ok(resp) = ag.get(&url).set("Accept", "application/vnd.github+json").call() {
+            if let Ok(v) = resp.into_json::<serde_json::Value>() {
+                let names: Vec<String> = v["tree"]
+                    .as_array()
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|t| t["path"].as_str())
+                            .filter_map(|p| p.strip_prefix("Named_Boxarts/"))
+                            .filter_map(|p| p.strip_suffix(".png"))
+                            .map(|s| s.to_string())
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if !names.is_empty() {
+                    let _ = std::fs::write(&cache, names.join("\n"));
+                    return Some(build_index(names));
+                }
+            }
+        }
+    }
+    None
+}
+
+fn download(ag: &ureq::Agent, thumb: &str, name: &str) -> Option<Vec<u8>> {
+    let repo = repo_name(thumb);
+    let urls = [
+        format!("https://raw.githubusercontent.com/libretro-thumbnails/{repo}/master/Named_Boxarts/{}.png", pct(name)),
+        format!("https://thumbnails.libretro.com/{}/Named_Boxarts/{}.png", pct(thumb), pct(name)),
+    ];
+    for u in urls {
+        if let Ok(r) = ag.get(&u).call() {
+            let mut buf = vec![];
+            use std::io::Read;
+            if r.into_reader().take(20_000_000).read_to_end(&mut buf).is_ok() && buf.len() > 500 {
+                return Some(buf);
+            }
+        }
+    }
+    None
+}
+
+fn save_resized(bytes: &[u8], id: &str) -> bool {
+    let Ok(img) = image::load_from_memory(bytes) else { return false };
+    let img = img.thumbnail(400, 440);
+    let mut rgba = img.to_rgba8();
+    for p in rgba.pixels_mut() {
+        let a = p[3] as u32;
+        for c in 0..3 {
+            p[c] = ((p[c] as u32 * a + 20 * (255 - a)) / 255) as u8;
+        }
+    }
+    let rgb = image::DynamicImage::ImageRgba8(rgba).to_rgb8();
+    let Ok(file) = std::fs::File::create(paths::cover_file(id)) else { return false };
+    let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(std::io::BufWriter::new(file), 90);
+    enc.encode_image(&rgb).is_ok()
+}
+
+type Indexes = Arc<Mutex<HashMap<String, Option<Arc<Index>>>>>;
+
+fn process(ag: &ureq::Agent, indexes: &Indexes, job: &Job) -> bool {
+    if let Some(local) = &job.local {
+        if let Ok(b) = std::fs::read(local) {
+            if save_resized(&b, &job.id) {
+                return true;
+            }
+        }
+    }
+    for thumb in job.thumbs {
+        let idx = {
+            let mut g = indexes.lock().unwrap();
+            g.entry(thumb.to_string()).or_insert_with(|| fetch_index(ag, thumb).map(Arc::new)).clone()
+        };
+        let mut names: Vec<String> = vec![];
+        if let Some(idx) = &idx {
+            if let Some(e) = best_match(&[&job.stem, &job.title], idx) {
+                names.push(e.name.clone());
+            }
+        } else {
+            names.push(job.stem.clone());
+            for r in ["USA", "World", "Europe", "Japan"] {
+                names.push(format!("{} ({r})", job.title));
+            }
+        }
+        for n in names {
+            if let Some(bytes) = download(ag, thumb, &n) {
+                if save_resized(&bytes, &job.id) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+pub struct Downloader {
+    tx: Sender<Job>,
+}
+
+impl Downloader {
+    pub fn start(events: Sender<CoverEvent>, ctx: egui::Context) -> Downloader {
+        let (tx, rx): (Sender<Job>, Receiver<Job>) = unbounded();
+        let indexes: Indexes = Arc::new(Mutex::new(HashMap::new()));
+        for _ in 0..4 {
+            let (rx, ev, ctx, indexes) = (rx.clone(), events.clone(), ctx.clone(), indexes.clone());
+            std::thread::spawn(move || {
+                let ag = agent();
+                while let Ok(job) = rx.recv() {
+                    let ok = process(&ag, &indexes, &job);
+                    let _ = ev.send(CoverEvent { id: job.id, ok });
+                    ctx.request_repaint();
+                }
+            });
+        }
+        Downloader { tx }
+    }
+    pub fn enqueue(&self, job: Job) {
+        let _ = self.tx.send(job);
+    }
+}
+
+/// Decodifica JPEGs do cache em threads e entrega ColorImage prontos.
+pub struct Loader {
+    tx: Sender<String>,
+    pub rx: Receiver<(String, egui::ColorImage)>,
+}
+
+impl Loader {
+    pub fn start(ctx: egui::Context) -> Loader {
+        let (tx, rx) = unbounded::<String>();
+        let (otx, orx) = unbounded();
+        for _ in 0..2 {
+            let (rx, otx, ctx) = (rx.clone(), otx.clone(), ctx.clone());
+            std::thread::spawn(move || {
+                while let Ok(id) = rx.recv() {
+                    if let Ok(img) = image::open(paths::cover_file(&id)) {
+                        let rgba = img.to_rgba8();
+                        let size = [rgba.width() as usize, rgba.height() as usize];
+                        let ci = egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
+                        let _ = otx.send((id, ci));
+                        ctx.request_repaint();
+                    }
+                }
+            });
+        }
+        Loader { tx, rx: orx }
+    }
+    pub fn request(&self, id: &str) {
+        let _ = self.tx.send(id.to_string());
+    }
+}
