@@ -157,6 +157,12 @@ pub fn emus_dir() -> PathBuf {
     crate::paths::data_dir().join("emulators")
 }
 
+/// Pasta do emulador dentro da Loja (a única que o Aurora pode apagar).
+pub fn managed_root(exe: &Path) -> Option<PathBuf> {
+    let first = exe.strip_prefix(emus_dir()).ok()?.components().next()?;
+    Some(emus_dir().join(first.as_os_str()))
+}
+
 pub fn is_managed(exe: &Path) -> bool {
     exe.starts_with(emus_dir())
 }
@@ -273,5 +279,19 @@ mod tests {
             println!("{:12} {:?}", p.id, r.as_ref().map(|r| (r.tag.clone(), r.size / 1048576, r.sha256.is_some())));
             assert!(r.is_ok(), "{}", p.id);
         }
+    }
+}
+
+#[cfg(test)]
+mod uninstall_tests {
+    use super::*;
+
+    #[test]
+    fn only_the_emulator_folder_inside_the_store_is_deletable() {
+        let e = emus_dir();
+        assert_eq!(managed_root(&e.join("mgba").join("mGBA-0.10.5").join("mGBA.exe")), Some(e.join("mgba")));
+        assert_eq!(managed_root(&e), None);
+        assert_eq!(managed_root(Path::new("C:\\Program Files\\PCSX2\\pcsx2-qt.exe")), None);
+        assert_eq!(managed_root(Path::new("D:\\PS3\\RPCS3\\rpcs3.exe")), None);
     }
 }

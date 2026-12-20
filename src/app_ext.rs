@@ -258,6 +258,21 @@ impl App {
                 }
             }
         }
+        if let Some((id, r)) = self.uninstall_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            self.uninstall_rx = None;
+            let name = crate::emulators::by_id(&id).map_or("Emulador", |e| e.name);
+            match r {
+                Ok(()) => {
+                    self.cfg.emu_manual.remove(&id);
+                    self.cfg.emu_found.remove(&id);
+                    self.cfg.known_versions.remove(&id);
+                    self.updates.retain(|u| u.id != id);
+                    self.cfg.save();
+                    self.toast(format!("{name} desinstalado ✓ — saves guardados na nuvem"));
+                }
+                Err(e) => self.toast(format!("{name}: {e}")),
+            }
+        }
         let mut done = None;
         if let Some(rx) = &self.store_rx {
             if let Ok(m) = rx.try_recv() {
@@ -289,6 +304,60 @@ impl App {
         }
     }
 
+    /// Desinstalar um emulador da Loja: pede confirmação, envia os saves para a nuvem e só então apaga a pasta.
+    pub(crate) fn ask_uninstall(&mut self, id: &'static str) {
+        let name = crate::emulators::by_id(id).map_or(id, |e| e.name);
+        let Some(exe) = self.cfg.emu_path(id) else {
+            self.toast(format!("{name} não está instalado"));
+            return;
+        };
+        if !crate::store::is_managed(&exe) {
+            self.toast(format!("{name} foi instalado fora da Loja ({}): desinstale pelo Windows", exe.display()));
+            return;
+        }
+        if self.running.is_some() || self.store_prog.is_some() || self.uninstall_rx.is_some() {
+            self.toast("Aguarde o jogo ou a instalação terminar");
+            return;
+        }
+        let confirmed = self.uninstall_ask.as_ref().map_or(false, |(a, t)| a == id && t.elapsed() < Duration::from_secs(8));
+        if !confirmed {
+            self.uninstall_ask = Some((id.to_string(), Instant::now()));
+            self.toast(format!("Desinstalar {name}? Aperte Y de novo para confirmar — os saves vão para a nuvem antes"));
+            return;
+        }
+        self.uninstall_ask = None;
+        let Some(root) = crate::store::managed_root(&exe) else { return };
+        // todos os jogos desse emulador: os saves que moram dentro da pasta precisam estar na nuvem
+        let jobs: Vec<(String, PathBuf, cloud::GameRef)> =
+            (0..self.games.len()).filter(|&i| self.emu_for(i).map_or(false, |(e, _)| e == id)).map(|i| (id.to_string(), exe.clone(), self.game_ref(i))).collect();
+        let target = self.cloud_target();
+        let has_saves = cloud::save_dirs(id, &exe).iter().any(|(_, p)| p.starts_with(&root) && walkdir::WalkDir::new(p).into_iter().flatten().any(|e| e.file_type().is_file()));
+        if has_saves && target.is_none() {
+            self.toast(format!("Conecte o OneDrive antes: há saves do {name} que só existem aqui"));
+            return;
+        }
+        let (tx, rx) = crossbeam_channel::unbounded();
+        self.uninstall_rx = Some(rx);
+        self.toast(format!("Desinstalando {name}…"));
+        let (id, ctx) = (id.to_string(), self.ctx.clone());
+        std::thread::spawn(move || {
+            let mut result = Ok(());
+            if let Some(t) = &target {
+                for (e, x, g) in &jobs {
+                    if let Err(err) = cloud::backup_game(t, e, x, g) {
+                        result = Err(format!("os saves não foram para a nuvem ({err}); nada foi apagado"));
+                        break;
+                    }
+                }
+            }
+            if result.is_ok() {
+                result = std::fs::remove_dir_all(&root).map_err(|e| format!("não consegui apagar a pasta: {e}"));
+            }
+            let _ = tx.send((id, result));
+            ctx.request_repaint();
+        });
+    }
+
     pub(crate) fn apply_store(&mut self, ctx: &Context, a: Act) {
         let n = crate::store::PKGS.len();
         match a {
@@ -297,6 +366,7 @@ impl App {
             Act::PageUp => self.store_sel = self.store_sel.saturating_sub(5),
             Act::PageDown => self.store_sel = (self.store_sel + 5).min(n - 1),
             Act::Back | Act::Settings => self.screen = Screen::Settings,
+            Act::Fav => self.ask_uninstall(crate::store::PKGS[self.store_sel].id),
             Act::Accept => {
                 let p = &crate::store::PKGS[self.store_sel];
                 if self.store_prog.is_some() {

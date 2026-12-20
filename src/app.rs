@@ -121,6 +121,9 @@ pub struct App {
     pub(crate) profile_tried: bool,
     pub(crate) onboarding: bool,
     /// Baixando BIOS/firmware: (resultado, jogo a abrir depois).
+    /// Desinstalação pedida (precisa de uma segunda confirmação) e a em andamento.
+    pub(crate) uninstall_ask: Option<(String, Instant)>,
+    pub(crate) uninstall_rx: Option<Receiver<(String, Result<(), String>)>>,
     pub(crate) fw: Option<(Receiver<Result<(), String>>, usize)>,
     /// Maiúsculas no teclado da tela: 0 não, 1 só a próxima letra, 2 travado.
     pub(crate) osk_caps: u8,
@@ -254,7 +257,7 @@ impl App {
             accent: [90.0, 80.0, 220.0], frame: 0, want_quit: false,
             ctx: ctx.clone(), browser: Browser::new(), osk: (0, 0), menu_sel: 0, menu_game: 0, pause_sel: 0, pause_at: Instant::now(),
             exit_tx, exit_rx, sig_rx, running_flag, cloud_tx, cloud_rx,
-            relaunch_tx, relaunch_rx, profile_tx, profile_rx, closing: false, skip_kill: false, quiet_until: None, cloud_check: Instant::now(), cloud_boot: false, osk_name: None, profile_tried: false, onboarding: false, fw: None, osk_caps: 0, setup_rx: None, pending_launch: None, updates: vec![], updates_rx: None, store_icons: HashMap::new(), last_act: None, store_sel: 0, store_info: HashMap::new(), store_info_rx: None, store_prog: None, store_rx: None, store_err: HashMap::new(), splash_t0: None, splash_skip: None,
+            relaunch_tx, relaunch_rx, profile_tx, profile_rx, closing: false, skip_kill: false, quiet_until: None, cloud_check: Instant::now(), cloud_boot: false, osk_name: None, profile_tried: false, onboarding: false, uninstall_ask: None, uninstall_rx: None, fw: None, osk_caps: 0, setup_rx: None, pending_launch: None, updates: vec![], updates_rx: None, store_icons: HashMap::new(), last_act: None, store_sel: 0, store_info: HashMap::new(), store_info_rx: None, store_prog: None, store_rx: None, store_err: HashMap::new(), splash_t0: None, splash_skip: None,
         };
         app.rebuild_tabs();
         app.rebuild_view(None);
@@ -868,8 +871,13 @@ impl App {
             Act::Back | Act::Settings => self.screen = Screen::Home,
             Act::Fav => {
                 if let Some((Item::Emu(id), _, _)) = items.get(self.set_sel) {
-                    self.cfg.emu_manual.remove(*id);
-                    self.cfg.save();
+                    let managed = self.cfg.emu_path(id).map_or(false, |p| crate::store::is_managed(&p));
+                    if managed {
+                        self.ask_uninstall(*id);
+                    } else {
+                        self.cfg.emu_manual.remove(*id);
+                        self.cfg.save();
+                    }
                 }
             }
             Act::Accept | Act::Left | Act::Right => {
@@ -1401,8 +1409,8 @@ impl App {
         let mut x = rect.left() + 120.0 * u;
         let hints: &[(&str, &str)] = match self.screen {
             Screen::Home => &[("A", "Jogar"), ("B", "Voltar"), ("Y", "Favorito"), ("X", "Opções"), ("SELECT", "Buscar"), ("LB", "Sistema anterior"), ("RB", "Próximo sistema"), ("START", "Config.")],
-            Screen::Store => &[("A", "Baixar e instalar"), ("B", "Voltar")],
-            Screen::Settings => &[("A", "Selecionar"), ("◄►", "Alterar"), ("B", "Voltar"), ("Y", "Limpar emulador")],
+            Screen::Store => &[("A", "Baixar e instalar"), ("Y", "Desinstalar"), ("B", "Voltar")],
+            Screen::Settings => &[("A", "Selecionar"), ("◄►", "Alterar"), ("B", "Voltar"), ("Y", "Limpar / desinstalar emulador")],
             Screen::Browser => &[("A", "Abrir"), ("B", "Subir"), ("Y", "Usar pasta atual"), ("X", "Usar destacada")],
             Screen::Osk => &[("A", "Digitar"), ("B", "Apagar"), ("X", "Espaço"), ("Y", "Maiúsculas"), ("START", "Concluir")],
             Screen::GameMenu => &[("A", "Selecionar"), ("◄►", "Alterar"), ("B", "Voltar")],
