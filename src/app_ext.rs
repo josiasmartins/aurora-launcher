@@ -62,39 +62,25 @@ pub enum PI {
 const OSK_ROWS: [&str; 4] = ["ABCDEFGHIJ", "KLMNOPQRST", "UVWXYZ0123", "456789 .-'"];
 
 /// Observa o controle (Select+Start / Guide) e o teclado (Ctrl+Alt+Q) enquanto um jogo roda.
+/// Usa XInput direto: a leitura do gilrs só funciona com o Aurora em primeiro plano.
 pub fn spawn_watcher(ctx: Context, tx: Sender<()>, running: Arc<AtomicBool>) {
     std::thread::spawn(move || {
-        use gilrs::{Button, EventType, Gilrs};
-        let mut g = Gilrs::new().ok();
-        let (mut sel, mut start) = (false, false);
         let mut latched = false;
         loop {
             std::thread::sleep(Duration::from_millis(30));
-            let mut guide = false;
-            if let Some(g) = g.as_mut() {
-                while let Some(ev) = g.next_event() {
-                    match ev.event {
-                        EventType::ButtonPressed(Button::Select, _) => sel = true,
-                        EventType::ButtonReleased(Button::Select, _) => sel = false,
-                        EventType::ButtonPressed(Button::Start, _) => start = true,
-                        EventType::ButtonReleased(Button::Start, _) => start = false,
-                        EventType::ButtonPressed(Button::Mode, _) => guide = true,
-                        _ => {}
-                    }
-                }
-            }
             if !running.load(Ordering::Relaxed) {
                 latched = false;
                 continue;
             }
-            let combo = (sel && start) || winutil::menu_hotkey_down();
-            if (combo || guide) && !latched {
+            let b = winutil::xinput_buttons();
+            let combo = (b & 0x0030) == 0x0030 || (b & 0x0400) != 0 || winutil::menu_hotkey_down();
+            if combo && !latched {
                 latched = true;
                 winutil::bring_to_front();
                 let _ = tx.send(());
                 ctx.request_repaint();
             }
-            if !combo && !guide {
+            if !combo {
                 latched = false;
             }
         }

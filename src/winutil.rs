@@ -52,3 +52,43 @@ pub fn kill_tree(pid: u32) {
         .creation_flags(0x0800_0000)
         .spawn();
 }
+
+/// Botões de todos os controles XInput (funciona mesmo com outra janela em primeiro plano).
+/// Bits: START = 0x0010, BACK/SELECT = 0x0020, GUIDE = 0x0400 (só via API não documentada).
+pub fn xinput_buttons() -> u16 {
+    use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryA};
+    use windows_sys::Win32::UI::Input::XboxController::{XInputGetState, XINPUT_STATE};
+    use std::sync::OnceLock;
+    type GetStateEx = unsafe extern "system" fn(u32, *mut XINPUT_STATE) -> u32;
+    // XInputGetStateEx (ordinal 100) expõe o botão Guide.
+    static EX: OnceLock<Option<GetStateEx>> = OnceLock::new();
+    let ex = *EX.get_or_init(|| unsafe {
+        let lib = LoadLibraryA(b"xinput1_4.dll\0".as_ptr());
+        if lib.is_null() {
+            return None;
+        }
+        GetProcAddress(lib, 100usize as *const u8).map(|f| std::mem::transmute::<_, GetStateEx>(f))
+    });
+    let mut acc = 0u16;
+    for i in 0..4u32 {
+        let mut st: XINPUT_STATE = unsafe { std::mem::zeroed() };
+        let r = unsafe { match ex { Some(f) => f(i, &mut st), None => XInputGetState(i, &mut st) } };
+        if r == 0 {
+            acc |= st.Gamepad.wButtons;
+        }
+    }
+    acc
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn xinput_reads() {
+        let mut seen = 0u16;
+        for _ in 0..20 {
+            seen |= super::xinput_buttons();
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        println!("xinput ok, botões vistos: {seen:#06x}");
+    }
+}
