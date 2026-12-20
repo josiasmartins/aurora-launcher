@@ -32,6 +32,7 @@ pub(crate) enum Screen {
 
 #[derive(Clone, PartialEq)]
 pub(crate) enum Item {
+    Stats,
     GfxScale,
     GfxBackend,
     GfxVsync,
@@ -590,6 +591,9 @@ impl App {
             }
             crate::xenia::set_logged(&exe, &logged);
         }
+        if emu.id == "ppsspp" {
+            crate::gfx::ppsspp_quiet(&exe);
+        }
         // gráficos: perfil do jogo ou global
         let eff = g.gfx.unwrap_or(self.cfg.gfx_global);
         match crate::gfx::apply(emu.id, &exe, &eff, &mut self.cfg.gfx_saved) {
@@ -616,6 +620,7 @@ impl App {
         match emulators::build_command(&exe, emu, sys, &g.launch_path(), self.cfg.fullscreen_games) {
             Err(e) => self.toast(e),
             Ok(mut cmd) => match {
+                cmd.args(crate::gfx::args(emu.id, &eff));
                 for (i, x) in logged.iter().enumerate() {
                     if let Some(x) = x {
                         cmd.arg(format!("--logged_profile_slot_{i}_xuid={x}"));
@@ -625,6 +630,9 @@ impl App {
             } {
                 Err(e) => self.toast(format!("Falha ao abrir {}: {e}", emu.name)),
                 Ok(mut child) => {
+                    if self.cfg.show_stats {
+                        crate::stats::start(child.id());
+                    }
                     let pid = child.id();
                     self.profile_tried = false;
                     if emu.id == "xenia" && self.cfg.fullscreen_games {
@@ -814,6 +822,7 @@ impl App {
         v.push((Item::Detect, "Detectar emuladores".into(), if self.detect_rx.is_some() { "Procurando…".into() } else { "Procura nos discos".into() }));
         v.push((Item::GameFs, "Jogos em tela cheia".into(), on(self.cfg.fullscreen_games)));
         v.push((Item::WinFs, "Aurora em tela cheia (F11)".into(), on(self.cfg.window_fullscreen)));
+        v.push((Item::Stats, "Mostrar FPS, CPU, GPU e memória no jogo".into(), on(self.cfg.show_stats)));
         v.push((Item::GfxScale, "Gráficos (todos os jogos): resolução".into(), gl.scale_label()));
         v.push((Item::GfxBackend, "Gráficos (todos os jogos): renderizador".into(), gl.backend_label().into()));
         v.push((Item::GfxVsync, "Gráficos (todos os jogos): VSync".into(), gl.vsync_label().into()));
@@ -858,6 +867,7 @@ impl App {
                 let Some((item, _, _)) = items.get(self.set_sel) else { return };
                 let by_arrow = a != Act::Accept;
                 match item.clone() {
+                    Item::Stats => { self.cfg.show_stats = !self.cfg.show_stats; self.cfg.save(); }
                     Item::GfxScale => { self.cfg.gfx_global.cycle_scale(d); self.cfg.save(); }
                     Item::GfxBackend => { self.cfg.gfx_global.cycle_backend(d); self.cfg.save(); }
                     Item::GfxVsync => { self.cfg.gfx_global.cycle_vsync(d); self.cfg.save(); }

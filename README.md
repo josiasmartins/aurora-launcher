@@ -85,6 +85,12 @@ O Aurora abre o DuckStation já configurado, sem assistente e com o controle map
 
 Se o RPCS3 ainda não tiver firmware, o Aurora baixa o pacote oficial do servidor da Sony e o instala sem mostrar janelas.
 
+## Gráficos e desempenho
+
+Em **Configurações** (ou nas opções de cada jogo) escolha o padrão do emulador, a resolução nativa do console, 720p, 1080p, 2K ou 4K. Cada emulador tem degraus próprios, então o valor aplicado é o mais próximo; no Xbox 360, 2K usa o mesmo de 1080p. shadPS4, mGBA e RetroArch não têm esse ajuste pelo Aurora.
+
+**Mostrar FPS, CPU, GPU e memória no jogo** coloca um painel no canto da tela. O FPS é o de quadros entregues à tela (limitado à taxa do monitor).
+
 ## PS Vita
 
 Com o Vita3K (na Loja de emuladores), o Aurora lista os jogos que você extraiu do seu console: `.vpk`, `.zip` (dentro de uma pasta `PSVITA`) ou a pasta do jogo. O firmware oficial é baixado da Sony na primeira vez. Pacotes `.pkg` da loja são criptografados e não são compatíveis.

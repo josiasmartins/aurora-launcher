@@ -11,6 +11,8 @@ pub struct Config {
     /// Emuladores escolhidos manualmente (id -> exe).
     pub emu_manual: HashMap<String, String>,
     pub fullscreen_games: bool,
+    /// Painel de FPS, CPU, GPU e memória por cima do jogo.
+    pub show_stats: bool,
     pub window_fullscreen: bool,
     pub first_run_done: bool,
     pub gfx_global: crate::gfx::Gfx,
@@ -36,6 +38,7 @@ impl Default for Config {
             emu_found: HashMap::new(),
             emu_manual: HashMap::new(),
             fullscreen_games: true,
+            show_stats: false,
             window_fullscreen: false,
             first_run_done: false,
             gfx_global: Default::default(),

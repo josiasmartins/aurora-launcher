@@ -4,6 +4,7 @@ mod archives;
 mod app_ext;
 mod cloud;
 mod sound;
+mod stats;
 mod store;
 mod updates;
 mod vita;

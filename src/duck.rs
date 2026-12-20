@@ -11,7 +11,7 @@ const PAD: &[(&str, &str)] = &[
     ("RLeft", "-RightX"), ("RRight", "+RightX"), ("RUp", "-RightY"), ("RDown", "+RightY"),
 ];
 
-fn data_dir(exe: &Path) -> Option<PathBuf> {
+pub(crate) fn data_dir(exe: &Path) -> Option<PathBuf> {
     let beside = exe.parent()?;
     if beside.join("portable.txt").is_file() || beside.join("settings.ini").is_file() {
         return Some(beside.to_path_buf());

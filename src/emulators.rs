@@ -30,7 +30,7 @@ pub static EMUS: &[Emu] = &[
     Emu { id: "dolphin", name: "Dolphin", prefixes: &["dolphin"], // -C responde de antemão o que o Dolphin perguntaria numa janela
         args: &["-C", "Dolphin.Analytics.PermissionAsked=True", "-C", "Dolphin.Analytics.Enabled=False",
                 "-C", "Dolphin.Interface.ConfirmStop=False", "-C", "Dolphin.Interface.UsePanicHandlers=False", "-b", "-e", "{rom}"],
-        fs_args: &["-C", "Dolphin.Display.Fullscreen=True"] },
+        fs_args: &["-C", "Dolphin.Display.Fullscreen=True", "-C", "Graphics.Settings.BorderlessFullscreen=True"] },
     Emu { id: "duckstation", name: "DuckStation", prefixes: &["duckstation"], args: &["-batch", "{fs}", "--", "{rom}"], fs_args: &["-fullscreen"] },
     Emu { id: "azahar", name: "Azahar (3DS)", prefixes: &["azahar", "lime3ds", "citra"], args: &["{rom}"], fs_args: &["-f"] },
     Emu { id: "melonds", name: "melonDS", prefixes: &["melonds"], args: &["{rom}"], fs_args: &["-f"] },

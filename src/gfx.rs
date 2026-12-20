@@ -3,10 +3,17 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+/// 1 = a resolução original do console.
+const NATIVE: u16 = 1;
+const HEIGHTS: [u16; 6] = [0, NATIVE, 720, 1080, 1440, 2160];
+
 #[derive(Clone, Copy, Serialize, Deserialize, Default, PartialEq, Debug)]
+#[serde(default)]
 pub struct Gfx {
-    /// 0 = padrão do emulador, 1..=6 = multiplicador de resolução.
+    /// Multiplicador das versões antigas (só lido para converter em `res`).
     pub scale: u8,
+    /// Altura desejada: 0 = padrão do emulador, 1 = nativa, 720, 1080, 1440 ou 2160.
+    pub res: u16,
     /// 0 = padrão, 1 = Vulkan, 2 = DirectX, 3 = OpenGL.
     pub backend: u8,
     /// 0 = padrão, 1 = ligado, 2 = desligado.
@@ -19,10 +26,28 @@ fn cyc(v: u8, max: u8, d: i32) -> u8 {
 
 impl Gfx {
     pub fn is_default(&self) -> bool {
-        self.scale == 0 && self.backend == 0 && self.vsync == 0
+        self.height() == 0 && self.backend == 0 && self.vsync == 0
+    }
+    pub fn height(&self) -> u16 {
+        match (self.res, self.scale) {
+            (0, 1) => NATIVE,
+            (0, 2) => 720,
+            (0, 3) => 1080,
+            (0, 4) => 1440,
+            (0, 5..) => 2160,
+            (r, _) => r,
+        }
     }
     pub fn scale_label(&self) -> String {
-        if self.scale == 0 { "Padrão do emulador".into() } else { format!("{}x nativa", self.scale) }
+        match self.height() {
+            NATIVE => "Nativa do console",
+            720 => "720p (HD)",
+            1080 => "1080p (Full HD)",
+            1440 => "2K (1440p)",
+            2160 => "4K (2160p)",
+            _ => "Padrão do emulador",
+        }
+        .into()
     }
     pub fn backend_label(&self) -> &'static str {
         ["Padrão do emulador", "Vulkan", "DirectX", "OpenGL"][self.backend as usize % 4]
@@ -30,7 +55,10 @@ impl Gfx {
     pub fn vsync_label(&self) -> &'static str {
         ["Padrão do emulador", "Ligado", "Desligado"][self.vsync as usize % 3]
     }
-    pub fn cycle_scale(&mut self, d: i32) { self.scale = cyc(self.scale, 6, d); }
+    pub fn cycle_scale(&mut self, d: i32) {
+        let i = HEIGHTS.iter().position(|&h| h == self.height()).unwrap_or(0) as u8;
+        (self.res, self.scale) = (HEIGHTS[cyc(i, 5, d) as usize], 0);
+    }
     pub fn cycle_backend(&mut self, d: i32) { self.backend = cyc(self.backend, 3, d); }
     pub fn cycle_vsync(&mut self, d: i32) { self.vsync = cyc(self.vsync, 2, d); }
     pub fn summary(&self) -> String {
@@ -69,6 +97,17 @@ pub fn config_path(emu: &str, exe: &Path) -> Option<PathBuf> {
         }
         "rpcs3" => vec![dir.join("config/config.yml")],
         "ppsspp" => vec![dir.join("memstick/PSP/SYSTEM/ppsspp.ini"), docs().join("PPSSPP/PSP/SYSTEM/ppsspp.ini")],
+        "duckstation" => crate::duck::data_dir(exe).map(|d| d.join("settings.ini")).into_iter().collect(),
+        "vita3k" => vec![dir.join("config.yml")],
+        "flycast" => vec![dir.join("emu.cfg")],
+        "melonds" => {
+            let (a, b) = (dir.join("melonDS.toml"), appdata().join("melonDS/melonDS.toml"));
+            if b.exists() && !a.exists() { vec![b] } else { vec![a, b] }
+        }
+        "azahar" => {
+            let (a, b) = (dir.join("user/config/qt-config.ini"), appdata().join("Azahar/config/qt-config.ini"));
+            if dir.join("user").is_dir() { vec![a, b] } else { vec![b, a] }
+        }
         "xenia" => vec![dir.join("xenia-canary.config.toml"), dir.join("xenia.config.toml")],
         "ryujinx" => vec![dir.join("portable/Config.json"), appdata().join("Ryujinx/Config.json")],
         "eden" | "yuzu" | "suyu" | "citron" | "sudachi" => {
@@ -76,47 +115,169 @@ pub fn config_path(emu: &str, exe: &Path) -> Option<PathBuf> {
         }
         _ => vec![],
     };
-    c.into_iter().find(|p| p.exists())
+    // estes aceitam um arquivo novo só com as nossas chaves
+    let fresh = CREATABLE.contains(&emu).then(|| c.first().cloned()).flatten();
+    c.into_iter().find(|p| p.exists()).or(fresh)
+}
+
+const CREATABLE: [&str; 6] = ["duckstation", "ppsspp", "vita3k", "flycast", "melonds", "azahar"];
+
+/// Multiplicador de cada emulador para nativa, 720p, 1080p, 1440p e 2160p (a resolução nativa muda por console).
+fn scale_for(emu: &str, height: u16) -> Option<&'static str> {
+    let i = HEIGHTS.iter().position(|&h| h == height).filter(|&i| i > 0)? - 1;
+    let t: [&str; 5] = match emu {
+        "dolphin" | "pcsx2" => ["1", "2", "3", "4", "6"],
+        "duckstation" => ["1", "3", "5", "6", "9"],
+        "ppsspp" => ["1", "3", "4", "6", "8"],
+        "rpcs3" => ["100", "100", "150", "200", "300"],
+        "xenia" => ["1", "1", "2", "2", "3"],
+        "vita3k" => ["1", "1.5", "2", "2.75", "4"],
+        "azahar" => ["1", "3", "5", "6", "9"],
+        "melonds" => ["1", "4", "6", "8", "11"],
+        "flycast" => ["480", "720", "1080", "1440", "2160"],
+        "ryujinx" => ["1", "1", "1", "2", "2"],
+        // Eden/Yuzu: índices de 1x (nativa), 0,75x, 1x, 1,5x e 2x (o Eden tem um nível a mais no começo)
+        "eden" => ["3", "2", "3", "5", "6"],
+        "yuzu" | "suyu" | "citron" | "sudachi" => ["2", "1", "2", "3", "4"],
+        _ => return None,
+    };
+    Some(t[i])
+}
+
+/// Opções passadas na linha de comando (o Dolphin assim não precisa ter o arquivo dele alterado).
+pub fn args(emu: &str, g: &Gfx) -> Vec<String> {
+    if emu != "dolphin" {
+        return vec![];
+    }
+    let mut v = vec![];
+    let mut set = |kv: String| v.extend(["-C".to_string(), kv]);
+    if let Some(s) = scale_for(emu, g.height()) {
+        set(format!("Graphics.Settings.InternalResolution={s}"));
+    }
+    if let 1..=3 = g.backend {
+        set(format!("Dolphin.Core.GFXBackend={}", ["Vulkan", "D3D", "OGL"][g.backend as usize - 1]));
+    }
+    if let 1 | 2 = g.vsync {
+        set(format!("Graphics.Hardware.VSync={}", if g.vsync == 1 { "True" } else { "False" }));
+    }
+    v
 }
 
 fn settings_for(emu: &str, g: &Gfx) -> Vec<Setting> {
     let on = |b: u8, t: &str, f: &str| -> Option<String> { match b { 1 => Some(t.into()), 2 => Some(f.into()), _ => None } };
-    let scale = if g.scale == 0 { None } else { Some(g.scale) };
+    let scale: Option<String> = scale_for(emu, g.height()).map(str::to_string);
+    let pick = |a: [Option<&str>; 3]| -> Option<String> { a.get((g.backend as usize).wrapping_sub(1)).copied().flatten().map(str::to_string) };
     let mut v = vec![];
     match emu {
         "pcsx2" => {
             let s = Some("EmuCore/GS");
-            v.push(Setting { kind: Kind::Ini, section: s, key: "upscale_multiplier", val: scale.map(|x| x.to_string()), quote: false });
+            v.push(Setting { kind: Kind::Ini, section: s, key: "upscale_multiplier", val: scale.clone(), quote: false });
             v.push(Setting { kind: Kind::Ini, section: s, key: "Renderer", val: match g.backend { 1 => Some("14".into()), 2 => Some("15".into()), 3 => Some("12".into()), _ => None }, quote: false });
             v.push(Setting { kind: Kind::Ini, section: s, key: "VsyncEnable", val: on(g.vsync, "true", "false"), quote: false });
         }
         "rpcs3" => {
             let s = Some("Video");
-            v.push(Setting { kind: Kind::Yaml, section: s, key: "Resolution Scale", val: scale.map(|x| (x as u32 * 100).to_string()), quote: false });
+            v.push(Setting { kind: Kind::Yaml, section: s, key: "Resolution Scale", val: scale.clone(), quote: false });
             v.push(Setting { kind: Kind::Yaml, section: s, key: "Renderer", val: match g.backend { 1 => Some("Vulkan".into()), 2 => Some("D3D12".into()), 3 => Some("OpenGL".into()), _ => None }, quote: false });
             v.push(Setting { kind: Kind::Yaml, section: s, key: "VSync Mode", val: on(g.vsync, "Enabled", "Disabled"), quote: false });
         }
         "ppsspp" => {
             let s = Some("Graphics");
-            v.push(Setting { kind: Kind::Ini, section: s, key: "InternalResolution", val: scale.map(|x| x.to_string()), quote: false });
+            v.push(Setting { kind: Kind::Ini, section: s, key: "InternalResolution", val: scale.clone(), quote: false });
             v.push(Setting { kind: Kind::Ini, section: s, key: "GraphicsBackend", val: match g.backend { 1 => Some("3 (VULKAN)".into()), 2 => Some("2 (DIRECT3D11)".into()), 3 => Some("0 (OPENGL)".into()), _ => None }, quote: false });
-            v.push(Setting { kind: Kind::Ini, section: s, key: "VSync", val: on(g.vsync, "True", "False"), quote: false });
+            v.push(Setting { kind: Kind::Ini, section: s, key: "VerticalSync", val: on(g.vsync, "True", "False"), quote: false });
         }
         "xenia" => {
             for k in ["draw_resolution_scale_x", "draw_resolution_scale_y"] {
-                v.push(Setting { kind: Kind::Ini, section: None, key: k, val: scale.map(|x| x.to_string()), quote: false });
+                v.push(Setting { kind: Kind::Ini, section: None, key: k, val: scale.clone(), quote: false });
             }
             v.push(Setting { kind: Kind::Ini, section: None, key: "gpu", val: match g.backend { 1 => Some("vulkan".into()), 2 => Some("d3d12".into()), _ => None }, quote: true });
             v.push(Setting { kind: Kind::Ini, section: None, key: "vsync", val: on(g.vsync, "true", "false"), quote: false });
         }
         "eden" | "yuzu" | "suyu" | "citron" | "sudachi" => {
             let s = Some("Renderer");
+            v.push(Setting { kind: Kind::Qt, section: s, key: "resolution_setup", val: scale.clone(), quote: false });
             v.push(Setting { kind: Kind::Qt, section: s, key: "backend", val: match g.backend { 1 => Some("1".into()), 3 => Some("0".into()), _ => None }, quote: false });
+            v.push(Setting { kind: Kind::Qt, section: s, key: "use_vsync", val: on(g.vsync, "true", "false"), quote: false });
+        }
+        "duckstation" => {
+            v.push(Setting { kind: Kind::Ini, section: Some("GPU"), key: "ResolutionScale", val: scale, quote: false });
+            v.push(Setting { kind: Kind::Ini, section: Some("GPU"), key: "Renderer", val: pick([Some("Vulkan"), Some("D3D11"), Some("OpenGL")]), quote: false });
+            v.push(Setting { kind: Kind::Ini, section: Some("Display"), key: "VSync", val: on(g.vsync, "true", "false"), quote: false });
+        }
+        "vita3k" => {
+            v.push(Setting { kind: Kind::Yaml, section: None, key: "resolution-multiplier", val: scale, quote: false });
+            v.push(Setting { kind: Kind::Yaml, section: None, key: "backend-renderer", val: pick([Some("Vulkan"), None, Some("OpenGL")]), quote: false });
+            v.push(Setting { kind: Kind::Yaml, section: None, key: "v-sync", val: on(g.vsync, "true", "false"), quote: false });
+        }
+        "flycast" => {
+            let s = Some("config");
+            v.push(Setting { kind: Kind::Ini, section: s, key: "rend.Resolution", val: scale, quote: false });
+            v.push(Setting { kind: Kind::Ini, section: s, key: "pvr.rend", val: pick([Some("4"), Some("2"), Some("0")]), quote: false });
+            v.push(Setting { kind: Kind::Ini, section: s, key: "rend.vsync", val: on(g.vsync, "yes", "no"), quote: false });
+        }
+        "melonds" => {
+            // a resolução maior só existe no renderizador OpenGL
+            v.push(Setting { kind: Kind::Ini, section: Some("3D"), key: "Renderer", val: scale.as_ref().map(|_| "1".into()), quote: false });
+            v.push(Setting { kind: Kind::Ini, section: Some("3D.GL"), key: "ScaleFactor", val: scale, quote: false });
+            v.push(Setting { kind: Kind::Ini, section: Some("Screen"), key: "VSync", val: on(g.vsync, "true", "false"), quote: false });
+        }
+        "azahar" => {
+            let s = Some("Renderer");
+            v.push(Setting { kind: Kind::Qt, section: s, key: "resolution_factor", val: scale, quote: false });
+            v.push(Setting { kind: Kind::Qt, section: s, key: "graphics_api", val: pick([Some("2"), None, Some("1")]), quote: false });
             v.push(Setting { kind: Kind::Qt, section: s, key: "use_vsync", val: on(g.vsync, "true", "false"), quote: false });
         }
         _ => {}
     }
     v
+}
+
+const ABSENT: &str = "\u{1}";
+
+/// Acrescenta a chave que o arquivo ainda não tem.
+fn add_key(text: &str, s: &Setting, val: &str) -> String {
+    let val = if s.quote { format!("\"{val}\"") } else { val.to_string() };
+    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+    let mut new = match s.kind {
+        Kind::Yaml => vec![],
+        Kind::Qt => vec![format!("{}\\default=false", s.key), format!("{}={val}", s.key)],
+        Kind::Ini => vec![format!("{} = {val}", s.key)],
+    };
+    match s.section {
+        None if s.kind == Kind::Yaml => lines.push(format!("{}: {val}", s.key)),
+        // chave sem seção vai antes da primeira
+        None => lines.splice(0..0, new.drain(..)).for_each(drop),
+        Some(sec) => {
+            let head = format!("[{sec}]");
+            let at = match lines.iter().position(|l| l.trim() == head) {
+                Some(i) => i + 1,
+                None => {
+                    lines.push(head);
+                    lines.len()
+                }
+            };
+            lines.splice(at..at, new.drain(..)).for_each(drop);
+        }
+    }
+    lines.join("\n") + "\n"
+}
+
+/// Tira uma chave que o Aurora tinha acrescentado.
+fn drop_key(text: &str, s: &Setting) -> String {
+    let mut inside = s.section.is_none();
+    let keep: Vec<&str> = text
+        .lines()
+        .filter(|l| {
+            let t = l.trim();
+            if let (Some(sec), true) = (s.section, t.starts_with('[')) {
+                inside = t == format!("[{sec}]");
+            }
+            let rest = t.strip_prefix(s.key).map(|r| r.trim_start_matches("\\default").trim_start());
+            !(inside && rest.map_or(false, |r| r.starts_with('=') || r.starts_with(':')))
+        })
+        .collect();
+    keep.join("\n") + "\n"
 }
 
 /// Troca o valor de `key` (dentro de `section`) e devolve (novo texto, valor antigo).
@@ -205,6 +366,23 @@ fn apply_json(path: &Path, g: &Gfx, saved: &mut HashMap<String, String>) -> Resu
     Ok(n)
 }
 
+/// PPSSPP: uma abertura interrompida deixa uma marca, e na vez seguinte ele mostra a janela
+/// "Graphics Error". Tira a marca e, por segurança, passa para o Direct3D 11.
+pub fn ppsspp_quiet(exe: &Path) {
+    let Some(dir) = exe.parent() else { return };
+    for system in [dir.join("memstick/PSP/SYSTEM"), docs().join("PPSSPP/PSP/SYSTEM")] {
+        if std::fs::remove_file(system.join("FailedGraphicsBackends.txt")).is_err() {
+            continue;
+        }
+        let ini = system.join("ppsspp.ini");
+        let text = std::fs::read_to_string(&ini).unwrap_or_default();
+        let s = Setting { kind: Kind::Ini, section: Some("Graphics"), key: "GraphicsBackend", val: None, quote: false };
+        let d3d = "2 (DIRECT3D11)";
+        let new = patch_text(&text, &s, d3d).map_or_else(|| add_key(&text, &s, d3d), |(t, _)| t);
+        let _ = std::fs::write(&ini, new);
+    }
+}
+
 /// Aplica o perfil no emulador. Devolve quantas opções foram alteradas.
 pub fn apply(emu: &str, exe: &Path, g: &Gfx, saved: &mut Saved) -> Result<usize, String> {
     let Some(path) = config_path(emu, exe) else { return Err(format!("config. gráfica do {emu} não encontrada")) };
@@ -216,24 +394,48 @@ pub fn apply(emu: &str, exe: &Path, g: &Gfx, saved: &mut Saved) -> Result<usize,
     if emu == "ryujinx" {
         return apply_json(&path, g, store);
     }
-    let mut text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+    let mut text = match std::fs::read_to_string(&path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && CREATABLE.contains(&emu) => String::new(),
+        Err(e) => return Err(e.to_string()),
+    };
     let mut n = 0;
     for s in settings_for(emu, g) {
         let id = format!("{}.{}", s.section.unwrap_or(""), s.key);
         let newval = match &s.val {
             Some(v) => v.clone(),
-            None => match store.get(&id) { Some(o) => o.clone(), None => continue },
+            None => match store.get(&id) {
+                Some(o) if o == ABSENT => {
+                    store.remove(&id);
+                    text = drop_key(&text, &s);
+                    n += 1;
+                    continue;
+                }
+                Some(o) => o.clone(),
+                None => continue,
+            },
         };
         // Para restaurar, o valor original já vem sem aspas.
-        if let Some((nt, old)) = patch_text(&text, &s, &newval) {
-            store.entry(id).or_insert(old.clone());
-            if old != newval {
+        match patch_text(&text, &s, &newval) {
+            Some((nt, old)) => {
+                store.entry(id).or_insert(old.clone());
+                if old != newval {
+                    n += 1;
+                }
+                text = nt;
+            }
+            None if s.val.is_some() => {
+                store.entry(id).or_insert_with(|| ABSENT.to_string());
+                text = add_key(&text, &s, &newval);
                 n += 1;
             }
-            text = nt;
+            None => {}
         }
     }
     if n > 0 {
+        if let Some(d) = path.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
         std::fs::write(&path, text).map_err(|e| e.to_string())?;
     }
     Ok(n)
@@ -245,7 +447,7 @@ mod tests {
 
     fn dry(emu: &str, path: &str) {
         let Ok(mut text) = std::fs::read_to_string(path) else { println!("{emu}: arquivo ausente"); return };
-        let g = Gfx { scale: 3, backend: 1, vsync: 2 };
+        let g = Gfx { res: 1080, backend: 1, vsync: 2, ..Default::default() };
         for s in settings_for(emu, &g) {
             let v = s.val.clone().unwrap_or_default();
             match patch_text(&text, &s, &v) {
@@ -260,6 +462,29 @@ mod tests {
         let docs = std::env::var("USERPROFILE").unwrap();
         dry("pcsx2", &format!("{docs}\\Documents\\PCSX2\\inis\\PCSX2.ini"));
         dry("rpcs3", "D:\\PS3\\RPCS3\\config\\config.yml");
+    }
+
+    #[test]
+    fn fixed_resolutions() {
+        let mut g: Gfx = serde_json::from_str(r#"{"scale":3,"backend":0,"vsync":0}"#).unwrap();
+        assert_eq!(g.height(), 1080);
+        assert_eq!(scale_for("dolphin", NATIVE), Some("1"));
+        g.cycle_scale(1);
+        assert_eq!((g.height(), g.scale_label()), (1440, "2K (1440p)".to_string()));
+        assert!(args("dolphin", &g).contains(&"Graphics.Settings.InternalResolution=4".to_string()));
+    }
+
+    #[test]
+    fn creates_keys_and_restores() {
+        let dir = std::env::temp_dir().join(format!("aurora-gfx-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("flycast.exe");
+        let mut saved = Saved::default();
+        apply("flycast", &exe, &Gfx { res: 1080, ..Default::default() }, &mut saved).unwrap();
+        assert!(std::fs::read_to_string(dir.join("emu.cfg")).unwrap().contains("[config]\nrend.Resolution = 1080"));
+        apply("flycast", &exe, &Gfx::default(), &mut saved).unwrap();
+        assert!(!std::fs::read_to_string(dir.join("emu.cfg")).unwrap().contains("Resolution"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
