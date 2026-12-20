@@ -648,12 +648,15 @@ impl App {
         v.push((Item::GfxBackend, "Gráficos (todos os jogos): renderizador".into(), gl.backend_label().into()));
         v.push((Item::GfxVsync, "Gráficos (todos os jogos): VSync".into(), gl.vsync_label().into()));
         let n_cloud = self.games.iter().filter(|g| g.cloud).count();
-        v.push((Item::CloudDir, "Conta Google (Drive)".into(), match (&self.gaccount, self.gbusy) {
+        v.push((Item::CloudDir, "Nuvem dos saves".into(), match (&self.gaccount, self.gbusy) {
             (_, true) => "Aguardando o login no navegador…".to_string(),
             (Some(e), _) => format!("Conectada ✓  {e}  —  A para sair"),
-            (None, _) => "Não conectada — A para entrar".to_string(),
+            (None, _) => match &self.cfg.cloud_dir {
+                Some(p) => format!("{} ✓ automático  —  A para usar conta Google", crate::cloud::provider_name(p)),
+                None => "Nenhuma — A para entrar com conta Google".to_string(),
+            },
         }));
-        v.push((Item::CloudPick, "   Ou usar a pasta do Drive para computador".into(), match &self.cfg.cloud_dir { Some(p) => p.display().to_string(), None => "A para escolher".into() }));
+        v.push((Item::CloudPick, "   Pasta sincronizada (OneDrive / Drive)".into(), match &self.cfg.cloud_dir { Some(p) => p.display().to_string(), None => "A para escolher".into() }));
         v.push((Item::CloudAuto, "Sincronização automática".into(), format!("{}  ({} jogo(s) marcados)", on(self.cfg.cloud_auto), n_cloud)));
         v.push((Item::CloudBackup, "Enviar saves dos jogos marcados agora".into(), String::new()));
         v.push((Item::CloudRestore, "Baixar da nuvem os saves de todos os jogos".into(), String::new()));

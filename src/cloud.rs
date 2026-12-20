@@ -22,7 +22,22 @@ pub fn detect_drive() -> Option<PathBuf> {
             c.push(u.home_dir().join(n));
         }
     }
-    c.into_iter().find(|p| p.is_dir())
+    if let Some(p) = c.into_iter().find(|p| p.is_dir()) {
+        return Some(p);
+    }
+    // OneDrive já vem configurado no Windows 10/11: nenhuma conta nem instalação extra
+    for var in ["OneDriveConsumer", "OneDrive"] {
+        if let Some(p) = std::env::var_os(var).map(PathBuf::from).filter(|p| p.is_dir()) {
+            return Some(p);
+        }
+    }
+    None
+}
+
+/// Nome amigável do serviço da pasta de nuvem.
+pub fn provider_name(p: &Path) -> &'static str {
+    let s = p.to_string_lossy().to_lowercase();
+    if s.contains("onedrive") { "OneDrive" } else { "Google Drive" }
 }
 
 /// Pastas de saves de cada emulador: (rótulo, caminho).
