@@ -75,7 +75,7 @@ Na primeira abertura o Aurora pede o nome do seu usuário e configura sozinho, e
 
 ## Capas
 
-Baixadas sozinhas. No PS3 é usada a capa da caixa (base pública [GameTDB](https://www.gametdb.com)), achada pelo código gravado no jogo; o ícone interno só aparece enquanto ela não for baixada.
+Baixadas sozinhas e mostradas inteiras, no formato da caixa de cada console (o Switch ainda não tem fonte automática). No PS3 é usada a capa da caixa (base pública [GameTDB](https://www.gametdb.com)), achada pelo código gravado no jogo; o ícone interno só aparece enquanto ela não for baixada.
 
 ## Como um console
 

@@ -165,6 +165,11 @@ fn playtime(s: u64) -> String {
     }
 }
 
+/// Proporção de uma caixa de jogo (de PSP, em pé, a SNES/N64, deitada). Fora disso é ícone ou logo.
+fn is_box_art(size: Vec2) -> bool {
+    (0.5..1.6).contains(&(size.x / size.y))
+}
+
 pub fn setup_fonts(ctx: &Context) {
     let mut fonts = egui::FontDefinitions::default();
     let load = |name: &str| std::fs::read(format!("C:\\Windows\\Fonts\\{name}")).ok();
@@ -1212,12 +1217,14 @@ impl App {
             let scale = 1.0 + 0.16 * near;
             let x = cx + d * (card_w + gap) + d.clamp(-1.0, 1.0) * card_w * 0.08;
             let r = Rect::from_center_size(Pos2::new(x, cy), Vec2::new(card_w * scale, card_h * scale));
-            // o quadro segue a proporção da capa para não cortar o símbolo do console:
-            // mais larga que ele (PS3) fica mais baixo; mais alta (PSP) fica mais estreito
+            // o quadro toma o formato da capa de cada console (em pé, quadrada ou deitada): nada é cortado
             let gid = self.games[self.view[i]].id.clone();
             let r = match self.tex(&gid) {
-                Some((_, sz)) if (1.05..1.45).contains(&((sz.x / sz.y) / (r.width() / r.height()))) => Rect::from_center_size(r.center(), Vec2::new(r.width(), r.width() * sz.y / sz.x)),
-                Some((_, sz)) if (0.7..0.95).contains(&((sz.x / sz.y) / (r.width() / r.height()))) => Rect::from_center_size(r.center(), Vec2::new(r.height() * sz.x / sz.y, r.height())),
+                Some((_, sz)) if is_box_art(sz) => {
+                    let ar = sz.x / sz.y;
+                    let size = if ar > r.width() / r.height() { Vec2::new(r.width(), r.width() / ar) } else { Vec2::new(r.height() * ar, r.height()) };
+                    Rect::from_center_size(r.center(), size)
+                }
                 _ => r,
             };
             if near > 0.5 {
@@ -1313,11 +1320,8 @@ impl App {
                 text(p, Pos2::new(r.center().x, r.bottom() - r.height() * 0.1), Align2::CENTER_CENTER, &t, f, Color32::from_white_alpha((220.0 * dim) as u8));
             }
         }
-        // capa da caixa (PS3, PSP, PS2 ou Xbox 360) já traz o símbolo do console: a etiqueta ficaria em cima dele
-        let boxed = self.tex(&id).map_or(false, |(_, sz)| {
-            let ar = sz.x / sz.y;
-            (sys.id == "ps3" && (0.8..0.92).contains(&ar)) || (sys.id == "x360" && ar < 0.8) || (sys.id == "psp" && ar < 0.65) || (sys.id == "ps2" && ar < 0.75)
-        });
+        // a capa da caixa já traz o símbolo do console: a etiqueta ficaria em cima dele
+        let boxed = self.tex(&id).map_or(false, |(_, sz)| is_box_art(sz));
         if !boxed && matches!(self.tabs.get(self.tab), Some(Tab::Home) | Some(Tab::Favs)) {
             let f = bold(r.height() * 0.04);
             let w = text_width(p, sys.short, &f) + r.height() * 0.045;

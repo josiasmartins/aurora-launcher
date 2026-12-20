@@ -296,9 +296,6 @@ fn complete_jpeg(b: &[u8]) -> bool {
 
 /// PS3: capa da caixa (com a faixa do PS3) na base pública GameTDB, pelo código do jogo (ex.: BLUS30769).
 fn ps3_cover(code: &str) -> Option<Vec<u8>> {
-    // um pedido por vez: o servidor limita conexões em paralelo
-    static ONE: Mutex<()> = Mutex::new(());
-    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let code: String = code.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
     let own = match code.chars().nth(2) {
         Some('E') => "EN",
@@ -310,7 +307,11 @@ fn ps3_cover(code: &str) -> Option<Vec<u8>> {
     let ag = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(10)).timeout(Duration::from_secs(120)).user_agent("Aurora-Launcher/1.0").build();
     for region in regions {
         for kind in ["coverM", "cover"] {
-            let Ok(r) = ag.get(&format!("https://art.gametdb.com/ps3/{kind}/{region}/{code}.jpg")).call() else { continue };
+            let r = match ag.get(&format!("https://art.gametdb.com/ps3/{kind}/{region}/{code}.jpg")).call() {
+                Ok(r) => r,
+                Err(ureq::Error::Status(..)) => continue, // não tem nessa região
+                Err(_) => return None,                    // servidor fora do ar: não insiste
+            };
             let mut buf = vec![];
             use std::io::Read;
             if r.into_reader().take(5_000_000).read_to_end(&mut buf).is_ok() && complete_jpeg(&buf) {
@@ -323,7 +324,8 @@ fn ps3_cover(code: &str) -> Option<Vec<u8>> {
 
 type Indexes = Arc<Mutex<HashMap<String, Option<Arc<Index>>>>>;
 
-fn process(ag: &ureq::Agent, indexes: &Indexes, job: &Job) -> bool {
+/// PS3 tem fila própria (um pedido por vez, num servidor que às vezes é lento) para não atrasar os outros consoles.
+fn process_ps3(ag: &ureq::Agent, indexes: &Indexes, job: &Job) -> bool {
     if let Some(code) = job.ps3.as_ref().and_then(crate::library::game_code) {
         if let Some(bytes) = ps3_cover(&code) {
             if save_resized(&bytes, &job.id) {
@@ -331,11 +333,12 @@ fn process(ag: &ureq::Agent, indexes: &Indexes, job: &Job) -> bool {
                 return true;
             }
         }
-        // sem resposta agora: mantém a capa atual e tenta de novo na próxima abertura
-        if paths::cover_file(&job.id).is_file() {
-            return true;
-        }
     }
+    // sem resposta agora: mantém a capa atual e tenta de novo na próxima abertura
+    paths::cover_file(&job.id).is_file() || process(ag, indexes, job)
+}
+
+fn process(ag: &ureq::Agent, indexes: &Indexes, job: &Job) -> bool {
     for thumb in job.thumbs {
         let idx = {
             let mut g = indexes.lock().unwrap();
@@ -377,6 +380,8 @@ fn process(ag: &ureq::Agent, indexes: &Indexes, job: &Job) -> bool {
 
 pub struct Downloader {
     tx: Sender<Job>,
+    ps3: Sender<Job>,
+    events: Sender<CoverEvent>,
 }
 
 impl Downloader {
@@ -394,10 +399,27 @@ impl Downloader {
                 }
             });
         }
-        Downloader { tx }
+        let (ps3, ps3_rx) = unbounded::<Job>();
+        let now = events.clone();
+        std::thread::spawn(move || {
+            let ag = agent();
+            while let Ok(job) = ps3_rx.recv() {
+                let ok = process_ps3(&ag, &indexes, &job);
+                let _ = events.send(CoverEvent { id: job.id, ok });
+                ctx.request_repaint();
+            }
+        });
+        Downloader { tx, ps3, events: now }
     }
     pub fn enqueue(&self, job: Job) {
-        let _ = self.tx.send(job);
+        // PS3 sem capa nenhuma: o ícone de dentro do jogo aparece na hora, sem esperar o servidor
+        if job.ps3.is_some() && !paths::cover_file(&job.id).is_file() {
+            if job.local.as_ref().and_then(|l| std::fs::read(l).ok()).map_or(false, |b| save_resized(&b, &job.id)) {
+                let _ = self.events.send(CoverEvent { id: job.id.clone(), ok: true });
+            }
+        }
+        let queue = if job.ps3.is_some() { &self.ps3 } else { &self.tx };
+        let _ = queue.send(job);
     }
 }
 
