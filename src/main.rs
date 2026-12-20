@@ -23,6 +23,8 @@ mod library;
 mod paths;
 mod systems;
 mod ui;
+#[cfg(test)]
+mod suite;
 
 fn main() -> eframe::Result<()> {
     std::panic::set_hook(Box::new(|info| {

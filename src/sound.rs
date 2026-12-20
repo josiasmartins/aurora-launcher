@@ -249,6 +249,74 @@ mod tests {
         }
     }
 
+    fn u32at(w: &[u8], o: usize) -> u32 { u32::from_le_bytes([w[o], w[o + 1], w[o + 2], w[o + 3]]) }
+    fn u16at(w: &[u8], o: usize) -> u16 { u16::from_le_bytes([w[o], w[o + 1]]) }
+    fn samples(w: &[u8]) -> Vec<i16> { w[44..].chunks(2).map(|c| i16::from_le_bytes([c[0], c[1]])).collect() }
+
+    /// O que o PlaySoundW exige: cabeçalho coerente com o tamanho real do arquivo.
+    fn assert_playable(w: &[u8], channels: u16) {
+        assert_eq!(&w[0..4], b"RIFF");
+        assert_eq!(&w[8..16], b"WAVEfmt ");
+        assert_eq!(&w[36..40], b"data");
+        assert_eq!(u32at(w, 4) as usize, w.len() - 8, "tamanho RIFF");
+        assert_eq!(u32at(w, 40) as usize, w.len() - 44, "tamanho dos dados");
+        assert_eq!(u16at(w, 20), 1, "PCM");
+        assert_eq!(u16at(w, 22), channels);
+        assert_eq!(u32at(w, 24), super::RATE);
+        assert_eq!(u16at(w, 34), 16, "16 bits");
+        assert_eq!(u32at(w, 28), super::RATE * channels as u32 * 2, "bytes por segundo");
+        assert_eq!(u16at(w, 32), channels * 2, "bloco");
+        assert_eq!((w.len() - 44) % (channels as usize * 2), 0, "quadros inteiros");
+    }
+
+    #[test]
+    fn every_effect_is_a_playable_audible_wav() {
+        for s in [super::Sfx::Move, super::Sfx::Select, super::Sfx::Back, super::Sfx::Tab, super::Sfx::Open, super::Sfx::Fav] {
+            let w = super::sfx_wav(s);
+            assert_playable(&w, 1);
+            let peak = samples(&w).iter().map(|&x| (x as i32).abs()).max().unwrap();
+            assert!(peak > 8000, "{s:?} quase mudo (pico {peak})"); // som mudo = "não toca"
+            assert!(peak < 32767, "{s:?} estourou (clipping)");
+            let secs = (w.len() - 44) as f32 / (super::RATE * 2) as f32;
+            assert!(secs > 0.04 && secs < 0.5, "{s:?} dura {secs}s");
+        }
+    }
+
+    #[test]
+    fn effects_are_different_from_each_other() {
+        let all: Vec<Vec<u8>> = [super::Sfx::Move, super::Sfx::Select, super::Sfx::Back, super::Sfx::Tab, super::Sfx::Open, super::Sfx::Fav].into_iter().map(super::sfx_wav).collect();
+        for i in 0..all.len() {
+            for j in i + 1..all.len() {
+                assert_ne!(all[i], all[j], "efeitos {i} e {j} iguais");
+            }
+        }
+    }
+
+    #[test]
+    fn startup_jingle_is_a_playable_stereo_wav_of_about_three_seconds() {
+        let w = super::startup_wav();
+        assert_playable(&w, 2);
+        let secs = (w.len() - 44) as f32 / (super::RATE * 4) as f32;
+        assert!((3.3..3.5).contains(&secs), "dura {secs}s");
+        let s = samples(&w);
+        let peak = s.iter().map(|&x| (x as i32).abs()).max().unwrap();
+        assert!(peak > 20000 && peak < 32767, "volume {peak}");
+        // os dois canais têm som (estéreo de verdade) e o final desaparece sem estalo
+        let (l, r): (Vec<i16>, Vec<i16>) = (s.iter().step_by(2).copied().collect(), s.iter().skip(1).step_by(2).copied().collect());
+        assert!(l.iter().any(|&x| x.abs() > 3000) && r.iter().any(|&x| x.abs() > 3000));
+        assert!(s[s.len() - 20..].iter().all(|&x| x.abs() < 300), "corte seco no fim");
+    }
+
+    #[test]
+    fn effects_are_silent_until_the_jingle_has_started_and_never_panic() {
+        // sem init()/start_startup() (como num teste ou com AURORA_MUTE) tocar não pode quebrar nada
+        for s in [super::Sfx::Move, super::Sfx::Select, super::Sfx::Back, super::Sfx::Tab, super::Sfx::Open, super::Sfx::Fav] {
+            super::play(s);
+        }
+        super::start_startup();
+        super::play(super::Sfx::Move);
+    }
+
     #[test]
     fn wav_is_valid_and_fast() {
         let t = std::time::Instant::now();

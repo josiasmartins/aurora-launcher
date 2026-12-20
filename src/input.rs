@@ -21,6 +21,53 @@ pub struct Pad {
 
 const DIR_ACTS: [Act; 4] = [Act::Up, Act::Down, Act::Left, Act::Right];
 
+/// Botão do controle (gilrs) -> ação do menu. O direcional é tratado à parte (repetição automática).
+pub(crate) fn button_act(b: Button) -> Option<Act> {
+    Some(match b {
+        Button::South => Act::Accept,
+        Button::East => Act::Back,
+        Button::North => Act::Fav,
+        Button::West => Act::Menu,
+        Button::Select => Act::Search,
+        Button::LeftTrigger => Act::TabPrev,
+        Button::RightTrigger => Act::TabNext,
+        Button::LeftTrigger2 => Act::PageUp,
+        Button::RightTrigger2 => Act::PageDown,
+        Button::Start => Act::Settings,
+        _ => return None,
+    })
+}
+
+/// Botões do XInput (máscara de bits) -> ação.
+pub(crate) const XI_BUTTONS: [(u32, Act); 8] = [
+    (0x1000, Act::Accept), (0x2000, Act::Back), (0x8000, Act::Fav), (0x4000, Act::Menu),
+    (0x0100, Act::TabPrev), (0x0200, Act::TabNext), (0x0010, Act::Settings), (0x0020, Act::Search),
+];
+
+/// Direções do XInput: direcional digital (bits baixos) ou analógico esquerdo (bits altos).
+pub(crate) const XI_DIRS: [(u32, Act); 4] = [(0x1 | 0x10000, Act::Up), (0x2 | 0x20000, Act::Down), (0x4 | 0x40000, Act::Left), (0x8 | 0x80000, Act::Right)];
+
+/// Botões + analógico esquerdo numa só máscara.
+pub(crate) fn xinput_mask(b: u16, lx: i16, ly: i16) -> u32 {
+    let mut m = b as u32;
+    if ly > 18000 { m |= 0x10000; }
+    if ly < -18000 { m |= 0x20000; }
+    if lx < -18000 { m |= 0x40000; }
+    if lx > 18000 { m |= 0x80000; }
+    m
+}
+
+/// Intervalo da repetição de uma direção segurada (None = ainda não repete).
+pub(crate) fn repeat_interval_ms(held: Duration) -> Option<u64> {
+    if held <= Duration::from_millis(380) {
+        None
+    } else if held > Duration::from_millis(1400) {
+        Some(45)
+    } else {
+        Some(95)
+    }
+}
+
 impl Pad {
     pub fn new() -> Pad {
         let gilrs = Gilrs::new().ok();
@@ -44,11 +91,7 @@ impl Pad {
     /// Leitura por XInput: funciona mesmo sem foco (usada no menu em jogo).
     pub fn poll_xinput(&mut self, out: &mut Vec<Act>) {
         let (b, lx, ly) = crate::winutil::xinput_state();
-        let mut m = b as u32;
-        if ly > 18000 { m |= 0x10000; }
-        if ly < -18000 { m |= 0x20000; }
-        if lx < -18000 { m |= 0x40000; }
-        if lx > 18000 { m |= 0x80000; }
+        let m = xinput_mask(b, lx, ly);
         if self.xi_fresh {
             // botões ainda pressionados do atalho de abertura não contam como novos
             self.xi_prev = m;
@@ -57,12 +100,12 @@ impl Pad {
         }
         let new = m & !self.xi_prev;
         self.xi_prev = m;
-        for (bit, act) in [(0x1000u32, Act::Accept), (0x2000, Act::Back), (0x8000, Act::Fav), (0x4000, Act::Menu), (0x0100, Act::TabPrev), (0x0200, Act::TabNext), (0x0010, Act::Settings), (0x0020, Act::Search)] {
+        for (bit, act) in XI_BUTTONS {
             if new & bit != 0 {
                 out.push(act);
             }
         }
-        let dirs = [(0x1u32 | 0x10000, Act::Up), (0x2 | 0x20000, Act::Down), (0x4 | 0x40000, Act::Left), (0x8 | 0x80000, Act::Right)];
+        let dirs = XI_DIRS;
         let now = Instant::now();
         let mut active = None;
         for (mask, act) in dirs {
@@ -106,17 +149,7 @@ impl Pad {
                     Button::DPadDown => self.dpad[1] = true,
                     Button::DPadLeft => self.dpad[2] = true,
                     Button::DPadRight => self.dpad[3] = true,
-                    Button::South => out.push(Act::Accept),
-                    Button::East => out.push(Act::Back),
-                    Button::North => out.push(Act::Fav),
-                    Button::West => out.push(Act::Menu),
-                    Button::Select => out.push(Act::Search),
-                    Button::LeftTrigger => out.push(Act::TabPrev),
-                    Button::RightTrigger => out.push(Act::TabNext),
-                    Button::LeftTrigger2 => out.push(Act::PageUp),
-                    Button::RightTrigger2 => out.push(Act::PageDown),
-                    Button::Start => out.push(Act::Settings),
-                    _ => {}
+                    other => out.extend(button_act(other)),
                 },
                 EventType::ButtonReleased(b, _) => match b {
                     Button::DPadUp => self.dpad[0] = false,
@@ -150,8 +183,7 @@ impl Pad {
                 self.held = None;
             } else {
                 let held_for = now - start;
-                let interval = if held_for > Duration::from_millis(1400) { 45 } else { 95 };
-                if held_for > Duration::from_millis(380) && now - last > Duration::from_millis(interval) {
+                if repeat_interval_ms(held_for).is_some_and(|ms| now - last > Duration::from_millis(ms)) {
                     out.push(DIR_ACTS[i]);
                     self.held = Some((i, start, now));
                 }
@@ -161,5 +193,86 @@ impl Pad {
 
     pub fn active(&self) -> bool {
         self.held.is_some()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_menu_action_is_reachable_from_the_pad() {
+        // se alguém tirar um botão do mapa, a ação some do controle: este teste avisa
+        let all = [Button::South, Button::East, Button::North, Button::West, Button::Select, Button::LeftTrigger, Button::RightTrigger, Button::LeftTrigger2, Button::RightTrigger2, Button::Start];
+        let got: Vec<Act> = all.iter().filter_map(|&b| button_act(b)).collect();
+        assert_eq!(got.len(), all.len());
+        for a in [Act::Accept, Act::Back, Act::Fav, Act::Menu, Act::Search, Act::TabPrev, Act::TabNext, Act::PageUp, Act::PageDown, Act::Settings] {
+            assert!(got.contains(&a), "{a:?} sem botão");
+        }
+    }
+
+    #[test]
+    fn pad_buttons_follow_the_console_convention() {
+        assert_eq!(button_act(Button::South), Some(Act::Accept)); // A/X confirma
+        assert_eq!(button_act(Button::East), Some(Act::Back)); // B/O volta
+        assert_eq!(button_act(Button::Start), Some(Act::Settings));
+        assert_eq!(button_act(Button::Mode), None);
+        assert_eq!(button_act(Button::DPadUp), None); // o direcional repete: não é botão simples
+    }
+
+    #[test]
+    fn xinput_buttons_are_unique_and_match_the_xinput_layout() {
+        let mut bits: Vec<u32> = XI_BUTTONS.iter().map(|(b, _)| *b).collect();
+        bits.sort();
+        bits.dedup();
+        assert_eq!(bits.len(), XI_BUTTONS.len());
+        let find = |a| XI_BUTTONS.iter().find(|(_, x)| *x == a).unwrap().0;
+        assert_eq!(find(Act::Accept), 0x1000); // XINPUT_GAMEPAD_A
+        assert_eq!(find(Act::Back), 0x2000); // B
+        assert_eq!(find(Act::Fav), 0x8000); // Y
+        assert_eq!(find(Act::Menu), 0x4000); // X
+        assert_eq!(find(Act::TabPrev), 0x0100); // LB
+        assert_eq!(find(Act::TabNext), 0x0200); // RB
+        assert_eq!(find(Act::Settings), 0x0010); // Start
+        assert_eq!(find(Act::Search), 0x0020); // Back/Select
+    }
+
+    #[test]
+    fn xinput_stick_becomes_direction_only_past_the_dead_zone() {
+        assert_eq!(xinput_mask(0, 0, 0), 0);
+        assert_eq!(xinput_mask(0, 17000, -17000), 0); // dentro da zona morta
+        assert_ne!(xinput_mask(0, 0, 20000) & 0x10000, 0); // cima
+        assert_ne!(xinput_mask(0, 0, -20000) & 0x20000, 0); // baixo
+        assert_ne!(xinput_mask(0, -20000, 0) & 0x40000, 0); // esquerda
+        assert_ne!(xinput_mask(0, 20000, 0) & 0x80000, 0); // direita
+        // o direcional digital e o analógico geram a mesma ação
+        for (mask, act) in XI_DIRS {
+            assert_eq!(mask & 0xF, mask & 0xFFFF);
+            assert!(mask & 0xF0000 != 0, "{act:?}");
+        }
+        assert_eq!(xinput_mask(0x1000, 0, 0), 0x1000); // botões passam sem alteração
+    }
+
+    #[test]
+    fn held_direction_repeats_after_a_delay_and_speeds_up() {
+        assert_eq!(repeat_interval_ms(Duration::from_millis(100)), None);
+        assert_eq!(repeat_interval_ms(Duration::from_millis(380)), None);
+        assert_eq!(repeat_interval_ms(Duration::from_millis(500)), Some(95));
+        assert_eq!(repeat_interval_ms(Duration::from_millis(2000)), Some(45));
+    }
+
+    #[test]
+    fn xinput_ignores_buttons_held_when_opening_and_fires_once_per_press() {
+        // reproduz o laço de poll_xinput sobre máscaras (sem depender de um controle ligado)
+        let mut prev = 0x1000u32; // A ainda pressionado do atalho que abriu o menu
+        let step = |prev: &mut u32, m: u32| -> Vec<Act> {
+            let new = m & !*prev;
+            *prev = m;
+            XI_BUTTONS.iter().filter(|(b, _)| new & b != 0).map(|(_, a)| *a).collect()
+        };
+        assert!(step(&mut prev, 0x1000).is_empty()); // segurar não repete
+        assert!(step(&mut prev, 0).is_empty());
+        assert_eq!(step(&mut prev, 0x1000), vec![Act::Accept]); // novo toque
+        assert_eq!(step(&mut prev, 0x1000 | 0x2000), vec![Act::Back]); // só o novo botão
     }
 }

@@ -502,6 +502,92 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    const RPCS3_SDL_PAD: &str = "Player 1 Input:\n  Handler: SDLGamepad\n  Device: 'Xbox One Controller'\n  Config:\n    Left Stick Left: LS X-\n    Cross: South\n    Circle: East\n    Square: West\n    Triangle: North\nPlayer 2 Input:\n  Handler: \"Null\"\n  Device: \"Null\"\n";
+
+    #[test]
+    fn rpcs3_player1_is_moved_to_xinput_and_buttons_renamed() {
+        let t = rpcs3_pad_text(RPCS3_SDL_PAD).expect("deveria corrigir");
+        assert!(t.contains("Handler: XInput") && t.contains("Device: 'XInput Pad #1'"));
+        assert!(t.contains("Cross: A") && t.contains("Circle: B") && t.contains("Square: X") && t.contains("Triangle: Y"));
+        // o jogador 2 não é tocado
+        assert!(t.contains("Player 2 Input:\n  Handler: \"Null\""));
+        // já estando certo, não reescreve (e não cria .bak à toa)
+        assert!(rpcs3_pad_text(&t).is_none());
+    }
+
+    #[test]
+    fn rpcs3_pad_fix_leaves_unrelated_files_alone() {
+        assert!(rpcs3_pad_text("").is_none());
+        assert!(rpcs3_pad_text("Player 1 Input:\n  Handler: XInput\n  Device: 'XInput Pad #1'\n").is_none());
+    }
+
+    #[test]
+    fn every_emulator_scale_table_covers_every_resolution() {
+        for emu in ["dolphin", "pcsx2", "duckstation", "ppsspp", "rpcs3", "xenia", "vita3k", "azahar", "melonds", "flycast", "ryujinx", "eden", "yuzu", "suyu", "citron", "sudachi"] {
+            for h in [NATIVE, 720, 1080, 1440, 2160] {
+                assert!(scale_for(emu, h).is_some(), "{emu} sem escala para {h}");
+            }
+            assert!(scale_for(emu, 0).is_none(), "{emu}: 0 = padrão do emulador, não altera");
+        }
+        assert!(scale_for("retroarch", 1080).is_none());
+    }
+
+    #[test]
+    fn settings_never_panic_for_any_combination() {
+        for emu in ["pcsx2", "rpcs3", "ppsspp", "duckstation", "vita3k", "flycast", "melonds", "azahar", "xenia", "eden", "yuzu", "ryujinx", "dolphin", "retroarch", "desconhecido"] {
+            for res in [0u16, 1, 720, 1080, 1440, 2160] {
+                for backend in 0..4u8 {
+                    for vsync in 0..3u8 {
+                        let g = Gfx { res, backend, vsync, scale: 0 };
+                        let _ = settings_for(emu, &g);
+                        let _ = args(emu, &g);
+                        let _ = g.summary();
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn default_profile_changes_nothing() {
+        assert!(Gfx::default().is_default());
+        for emu in ["dolphin", "pcsx2", "rpcs3"] {
+            assert!(args(emu, &Gfx::default()).is_empty());
+            assert!(settings_for(emu, &Gfx::default()).iter().all(|s| s.val.is_none()), "{emu}");
+        }
+    }
+
+    #[test]
+    fn old_scale_setting_is_converted() {
+        for (scale, h) in [(1u8, NATIVE), (2, 720), (3, 1080), (4, 1440), (5, 2160), (9, 2160)] {
+            assert_eq!(Gfx { scale, ..Default::default() }.height(), h, "scale {scale}");
+        }
+        assert_eq!(Gfx { res: 720, scale: 3, ..Default::default() }.height(), 720); // res novo vence
+    }
+
+    #[test]
+    fn cycling_wraps_around_both_ways() {
+        let mut g = Gfx::default();
+        g.cycle_scale(-1);
+        assert_eq!(g.height(), 2160);
+        g.cycle_scale(1);
+        assert_eq!(g.height(), 0);
+        g.cycle_backend(-1);
+        assert_eq!(g.backend_label(), "OpenGL");
+        g.cycle_vsync(1);
+        g.cycle_vsync(1);
+        g.cycle_vsync(1);
+        assert_eq!(g.vsync, 0);
+    }
+
+    #[test]
+    fn dolphin_gets_options_on_the_command_line_not_in_its_files() {
+        let a = args("dolphin", &Gfx { res: 1080, backend: 1, vsync: 1, scale: 0 });
+        assert_eq!(a.iter().filter(|x| *x == "-C").count(), 3);
+        assert!(a.contains(&"Dolphin.Core.GFXBackend=Vulkan".to_string()));
+        assert!(a.contains(&"Graphics.Hardware.VSync=True".to_string()));
+    }
+
     #[test]
     fn qt_and_restore() {
         let t = "[Renderer]\nbackend\\default=true\nbackend=0\nuse_vsync\\default=true\nuse_vsync=true\n";
@@ -530,6 +616,16 @@ pub fn fix_rpcs3_pad(exe: &Path) -> bool {
     let Some(dir) = exe.parent() else { return false };
     let path = dir.join("config").join("input_configs").join("global").join("Default.yml");
     let Ok(text) = std::fs::read_to_string(&path) else { return false };
+    let Some(fixed) = rpcs3_pad_text(&text) else { return false };
+    let bak = path.with_extension("yml.aurora.bak");
+    if !bak.exists() {
+        let _ = std::fs::copy(&path, &bak);
+    }
+    std::fs::write(&path, fixed).is_ok()
+}
+
+/// Novo texto do Default.yml com o Jogador 1 no XInput; None se já estava certo.
+pub(crate) fn rpcs3_pad_text(text: &str) -> Option<String> {
     let mut in_p1 = false;
     let mut changed = false;
     let mut out = Vec::new();
@@ -563,12 +659,5 @@ pub fn fix_rpcs3_pad(exe: &Path) -> bool {
         }
         out.push(l);
     }
-    if !changed {
-        return false;
-    }
-    let bak = path.with_extension("yml.aurora.bak");
-    if !bak.exists() {
-        let _ = std::fs::copy(&path, &bak);
-    }
-    std::fs::write(&path, out.join("\n") + "\n").is_ok()
+    changed.then(|| out.join("\n") + "\n")
 }

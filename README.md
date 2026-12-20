@@ -34,6 +34,26 @@ Se o caminho do projeto for longo, defina `CARGO_TARGET_DIR` para uma pasta curt
 
 Dados (config, biblioteca, capas) ficam em `%LOCALAPPDATA%\aurora\Aurora\data`.
 
+## Testes
+
+O Aurora tem uma suíte de testes automáticos para que nada que já funciona quebre sem aviso:
+
+```powershell
+cargo test --release
+```
+
+O que ela cobre:
+
+- **Controle**: cada botão do controle (gilrs e XInput) faz a ação certa no menu, zona morta do analógico, repetição ao segurar e o ajuste do controle no RPCS3.
+- **Som**: abertura e efeitos são WAVs válidos para o Windows, audíveis, sem estourar e com a duração certa.
+- **Emuladores**: a tabela de consoles e emuladores é coerente; a linha de comando de cada emulador passa o jogo e não abre janelas (Dolphin, RPCS3, PCSX2, DuckStation).
+- **Biblioteca**: a varredura acha jogos de todos os consoles (arquivo e pasta), ignora atualizações, DLC e pastas de sistema, e mantém favoritos e escolhas ao revarrer.
+- **Configuração, resoluções, atualizações, saves na nuvem, extração de arquivos, firmware e Vita**.
+- **Instalador**: versão igual à do programa, acentos (UTF-8 com BOM) e a mensagem de antivírus.
+- **Execução real**: abre o `Aurora.exe` com dados isolados e confere que ele não cai, monta a biblioteca e aguenta arquivos corrompidos.
+
+A cada `git push` o GitHub roda tudo de novo (aba *Actions*) e avisa por e-mail se algo falhar. Na CI, os testes que abrem a janela são pulados (`AURORA_SKIP_GUI_TESTS=1`); no seu computador eles rodam.
+
 ## O Windows disse que é vírus?
 
 O Windows Defender pode marcar o `Aurora.exe` com um nome como `Trojan:Win32/Bearfoos.A!ml` e removê-lo. O sufixo `!ml` indica uma suspeita **automática** (aprendizado de máquina) sobre programas novos e sem assinatura digital, e esse tipo de alerta erra com frequência. O Aurora é um projeto de código aberto, e o que ele faz está todo neste repositório: abrir emuladores, baixar emuladores e firmware dos sites oficiais, copiar saves para a pasta do OneDrive e mostrar o painel de desempenho. Nenhuma parte envia dados seus para servidores do projeto.
