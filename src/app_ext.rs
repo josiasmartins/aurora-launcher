@@ -207,21 +207,7 @@ impl App {
         }
         ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         if secs < 4 {
-            let mut why = if r.emu == "vita3k" { crate::vita::failure_reason(&r.exe) } else { None };
-            if r.emu == "vita3k" && why.as_deref().map_or(false, |w| w.contains("Vitamin")) {
-                // o Vita3K recusa instalar, mas roda o jogo extraído: o Aurora extrai e tenta de novo, uma vez
-                if let Some(g) = self.games.get(r.game) {
-                    let (exe, path, tx, game, ctx2) = (r.exe.clone(), g.path.clone(), self.relaunch_tx.clone(), r.game, ctx.clone());
-                    self.toast("Preparando o jogo para o Vita3K… ele abre em seguida");
-                    std::thread::spawn(move || {
-                        if crate::vita::install_by_extract(&exe, std::path::Path::new(&path)) {
-                            let _ = tx.send(game);
-                            ctx2.request_repaint();
-                        }
-                    });
-                    why = Some("Preparando o jogo para o Vita3K… ele abre em seguida".to_string());
-                }
-            }
+            let why = if r.emu == "vita3k" { crate::vita::failure_reason(&r.exe) } else { None };
             self.toast(why.unwrap_or_else(|| "O emulador fechou logo ao abrir. Verifique o caminho em Configurações.".to_string()));
         } else if self.cfg.cloud_auto && self.cloud_target().is_some() {
             if self.games.get(r.game).map_or(false, |g| g.cloud_on()) {
