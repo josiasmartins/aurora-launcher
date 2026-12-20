@@ -431,7 +431,7 @@ impl App {
                     return;
                 }
                 self.closing = true;
-                self.toast(format!("Fechando o {} anterior para abrir este jogo…", emu.name));
+                self.toast("Trocando de jogo…".to_string());
                 let (tx, c2) = (self.relaunch_tx.clone(), ctx.clone());
                 let lock = exe.parent().map(|d| d.join("RPCS3.buf"));
                 std::thread::spawn(move || {
@@ -445,6 +445,12 @@ impl App {
                 return;
             }
             self.skip_kill = false;
+        }
+        // trava deixada pelo RPCS3 após fechamento forçado
+        if emu.id == "rpcs3" {
+            if let Some(d) = exe.parent() {
+                let _ = std::fs::remove_file(d.join("RPCS3.buf"));
+            }
         }
         if emu.id == "rpcs3" && crate::gfx::fix_rpcs3_pad(&exe) {
             self.toast("Controle Xbox configurado no RPCS3".to_string());

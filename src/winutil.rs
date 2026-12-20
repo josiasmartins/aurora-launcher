@@ -55,11 +55,8 @@ pub fn kill_tree(pid: u32) {
         }
         let _ = c.creation_flags(0x0800_0000).output();
     };
-    std::thread::spawn(move || {
-        run(false);
-        std::thread::sleep(std::time::Duration::from_secs(6));
-        run(true);
-    });
+    // direto à força: fechar "com educação" faz emuladores abrirem diálogos de confirmação
+    std::thread::spawn(move || run(true));
 }
 
 /// Há algum processo com este nome de executável (ex.: "rpcs3.exe") em execução?
@@ -93,11 +90,8 @@ pub fn close_by_name(name: &str) {
         }
         !process_running(name)
     };
-    tk(false);
-    if !wait(8) {
-        tk(true);
-        wait(4);
-    }
+    tk(true);
+    wait(6);
 }
 
 /// Botões de todos os controles XInput (funciona mesmo com outra janela em primeiro plano).
