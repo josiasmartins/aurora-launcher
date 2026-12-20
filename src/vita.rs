@@ -146,6 +146,28 @@ pub(crate) fn reason_from_log(log: &str) -> Option<String> {
     None
 }
 
+/// O Vita3K recusou instalar o arquivo (dump Vitamin): extrai o jogo direto na pasta de apps do
+/// emulador, como faria a instalação, e deixa abrir pelo código. Devolve false se não houver o que fazer.
+pub fn install_by_extract(exe: &Path, game: &Path) -> bool {
+    let Some(m) = read(game) else { return false };
+    if !game.is_file() {
+        return false; // pasta já extraída não passa por instalação
+    }
+    let app = pref_dir(exe).join("ux0").join("app").join(&m.title_id);
+    if app.join("eboot.bin").is_file() {
+        return false; // já tentado: não repete
+    }
+    if std::fs::create_dir_all(&app).is_err() {
+        return false;
+    }
+    let ok = crate::archives::tar().arg("-xf").arg(game).arg("-C").arg(&app).output().map_or(false, |o| o.status.success());
+    if !ok || !app.join("eboot.bin").is_file() {
+        let _ = std::fs::remove_dir_all(&app);
+        return false;
+    }
+    true
+}
+
 /// Argumentos para abrir o jogo: já instalado abre pelo código; senão o Vita3K instala e abre.
 pub fn launch_args(exe: &Path, game: &Path, fullscreen: bool) -> Vec<std::ffi::OsString> {
     let mut a: Vec<std::ffi::OsString> = vec!["--frontend".into(), "sdl".into()];
@@ -207,6 +229,15 @@ pub(crate) mod tests {
         let vpk = base.join("t.vpk");
         assert!(crate::archives::tar().args(["--format", "zip", "-cf"]).arg(&vpk).arg("-C").arg(&app).args(["eboot.bin", "sce_sys"]).status().unwrap().success());
         assert_eq!(read(&vpk).unwrap().title_id, "PCSA99999");
+        // instalação por extração (quando o Vita3K recusa o arquivo)
+        let emu = base.join("emu");
+        std::fs::create_dir_all(&emu).unwrap();
+        std::fs::write(emu.join("config.yml"), format!("pref-path: {}/\n", base.join("dados").display().to_string().replace('\\', "/"))).unwrap();
+        let exe = emu.join("Vita3K.exe");
+        assert!(install_by_extract(&exe, &vpk));
+        assert!(base.join("dados/ux0/app/PCSA99999/eboot.bin").is_file());
+        assert!(!install_by_extract(&exe, &vpk), "não repete");
+        assert!(launch_args(&exe, &vpk, true).iter().any(|a| a == "-r"));
         let _ = std::fs::remove_dir_all(&base);
     }
 
