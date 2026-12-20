@@ -72,7 +72,15 @@ pub fn spawn_watcher(ctx: Context, tx: Sender<()>, running: Arc<AtomicBool>) {
         let mut conn = [true; 4];
         let mut next_scan = Instant::now();
         let mut last = 0u32;
+        let mut pad_at: Option<Instant> = None;
         loop {
+            // controle em uso: o ponteiro some (alguns programas movem o mouse junto com o analógico)
+            if winutil::xinput_active(&conn) {
+                pad_at = Some(Instant::now());
+            }
+            if pad_at.map_or(false, |t| t.elapsed() < Duration::from_millis(600)) {
+                winutil::park_pointer();
+            }
             if running.load(Ordering::Relaxed) {
                 // jogo aberto: procura o atalho do menu (Select+Start / Guide / Ctrl+Alt+Q)
                 std::thread::sleep(Duration::from_millis(30));

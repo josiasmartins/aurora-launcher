@@ -120,7 +120,7 @@ unsafe extern "system" fn enum_cb(h: HWND, l: LPARAM) -> BOOL {
     1
 }
 
-fn window_of(pid: u32) -> Option<HWND> {
+pub(crate) fn window_of(pid: u32) -> Option<HWND> {
     let mut f = Find { pid, hwnd: std::ptr::null_mut() };
     unsafe { EnumWindows(Some(enum_cb), &mut f as *mut Find as LPARAM) };
     (!f.hwnd.is_null()).then_some(f.hwnd)

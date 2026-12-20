@@ -1,7 +1,11 @@
 //! Utilidades Win32: trazer o Aurora à frente, minimizar, teclas globais, encerrar jogo.
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, keybd_event, KEYEVENTF_KEYUP, VK_CONTROL, VK_MENU};
+use windows_sys::Win32::Foundation::{HWND, RECT};
+use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_F11;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, FindWindowW, IsIconic, SetForegroundWindow, ShowWindow, SW_MINIMIZE, SW_RESTORE,
+    BringWindowToTop, FindWindowW, GetForegroundWindow, GetSystemMetrics, GetWindowRect, IsIconic, PostMessageW, SetCursorPos,
+    SetForegroundWindow, ShowWindow, SM_CXSCREEN, SM_CYSCREEN, SW_MINIMIZE, SW_RESTORE, WM_KEYDOWN, WM_KEYUP,
 };
 
 fn hwnd() -> windows_sys::Win32::Foundation::HWND {
@@ -164,8 +168,86 @@ pub fn xinput_poll(conn: &mut [bool; 4], rescan: bool) -> u32 {
     m
 }
 
+/// Algum controle está sendo mexido agora (botão, gatilho ou qualquer analógico fora do centro)?
+pub fn xinput_active(conn: &[bool; 4]) -> bool {
+    use windows_sys::Win32::UI::Input::XboxController::{XInputGetState, XINPUT_STATE};
+    (0..4u32).filter(|i| conn[*i as usize]).any(|i| {
+        let mut st: XINPUT_STATE = unsafe { std::mem::zeroed() };
+        if unsafe { XInputGetState(i, &mut st) } != 0 {
+            return false;
+        }
+        let g = st.Gamepad;
+        let out = |v: i16| v.unsigned_abs() > 9000;
+        g.wButtons != 0 || g.bLeftTrigger > 40 || g.bRightTrigger > 40 || out(g.sThumbLX) || out(g.sThumbLY) || out(g.sThumbRX) || out(g.sThumbRY)
+    })
+}
+
+fn covers_monitor(h: HWND) -> bool {
+    unsafe {
+        let mut r: RECT = std::mem::zeroed();
+        let mut mi: MONITORINFO = std::mem::zeroed();
+        mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        if GetWindowRect(h, &mut r) == 0 || GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut mi) == 0 {
+            return false;
+        }
+        let m = mi.rcMonitor;
+        r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom
+    }
+}
+
+/// Com controle não há ponteiro, como num console: manda o mouse para o canto da tela.
+/// Só quando a janela da frente está em tela cheia (em janela, o mouse continua com o usuário).
+pub fn park_pointer() {
+    unsafe {
+        let h = GetForegroundWindow();
+        if h.is_null() || !covers_monitor(h) {
+            return;
+        }
+        SetCursorPos(GetSystemMetrics(SM_CXSCREEN) - 1, GetSystemMetrics(SM_CYSCREEN) - 1);
+    }
+}
+
+/// O Xenia às vezes abre em janela mesmo pedindo tela cheia: confere depois de abrir e aperta F11 nele.
+pub fn ensure_fullscreen(pid: u32) {
+    std::thread::spawn(move || {
+        for _ in 0..80 {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            if crate::xenia::window_of(pid).is_some() {
+                std::thread::sleep(std::time::Duration::from_secs(3));
+                if let Some(h) = crate::xenia::window_of(pid) {
+                    if !covers_monitor(h) {
+                        unsafe {
+                            PostMessageW(h, WM_KEYDOWN, VK_F11 as usize, 1);
+                            PostMessageW(h, WM_KEYUP, VK_F11 as usize, 0xC000_0001u32 as isize);
+                        }
+                    }
+                }
+                return;
+            }
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
+    /// Abre um Xenia em janela e confirma que vai para tela cheia (AURORA_XENIA_TEST = caminho do exe numa cópia).
+    #[test]
+    #[ignore]
+    fn forces_fullscreen() {
+        use super::*;
+        let exe = std::env::var("AURORA_XENIA_TEST").unwrap();
+        unsafe { windows_sys::Win32::UI::WindowsAndMessaging::SetProcessDPIAware() };
+        let mut c = std::process::Command::new(&exe).current_dir(std::path::Path::new(&exe).parent().unwrap()).arg("--fullscreen=false").spawn().unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        let before = crate::xenia::window_of(c.id()).map(covers_monitor);
+        ensure_fullscreen(c.id());
+        std::thread::sleep(std::time::Duration::from_secs(6));
+        let after = crate::xenia::window_of(c.id()).map(covers_monitor);
+        let _ = c.kill();
+        println!("tela cheia antes={before:?} depois={after:?}");
+        assert_eq!((before, after), (Some(false), Some(true)));
+    }
+
     #[test]
     fn xinput_reads() {
         let mut seen = 0u16;

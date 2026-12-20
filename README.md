@@ -73,6 +73,10 @@ Parado, o Aurora redesenha só 4 vezes por segundo e acorda sozinho quando o con
 
 Na primeira abertura o Aurora pede o nome do seu usuário e configura sozinho, em segundo plano e sem janelas, os emuladores que precisam de conta (perfil no Xenia; nome no RPCS3 e no PPSSPP). Em **Configurações**, cada controle ligado (jogador 1 a 4) escolhe seu perfil: ◄► troca e **A** cria outro. No Xenia o aviso inicial é marcado como visto. Use apenas jogos que você possui.
 
+## Como um console
+
+Enquanto você usa o controle em tela cheia, o ponteiro do mouse fica escondido no canto da tela. Se o Xenia abrir em janela com "Jogos em tela cheia" ligado, o Aurora muda para tela cheia. Para sair do jogo: **Select + Start**.
+
 ## Avisos de atualização
 
 Ao abrir, o Aurora verifica se saiu versão estável nova do próprio Aurora ou de um emulador instalado. O aviso aparece no topo da tela e em Configurações. Emuladores instalados pela Loja são atualizados com **A**. RPCS3, Xenia e DuckStation publicam compilações contínuas e não geram aviso.

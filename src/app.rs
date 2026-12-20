@@ -591,6 +591,9 @@ impl App {
                 Ok(mut child) => {
                     let pid = child.id();
                     self.profile_tried = false;
+                    if emu.id == "xenia" && self.cfg.fullscreen_games {
+                        crate::winutil::ensure_fullscreen(pid);
+                    }
                     self.running = Some(Running { pid, game: idx, since: Instant::now(), emu: emu.id, exe: exe.clone() });
                     self.running_flag.store(true, Ordering::Relaxed);
                     self.pad.drain();
