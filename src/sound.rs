@@ -153,32 +153,34 @@ pub fn sfx_wav(s: Sfx) -> Vec<u8> {
             tone(&mut b, 0.0, 1500.0, 1250.0, 0.05, 90.0, 0.5);
             tone(&mut b, 0.0, 750.0, 700.0, 0.05, 90.0, 0.25);
         }
-        // confirmação: dois toques ascendentes
+        // Todos os efeitos são da família do tique de navegação (o que ficou bom): sine curto e seco, ataque rápido,
+        // queda rápida, no máximo ~0,2 s. Nada de notas longas nem varreduras de frequência.
+        // confirmação: dois tiques ascendentes
         Sfx::Select => {
-            tone(&mut b, 0.0, 880.0, 880.0, 0.09, 28.0, 0.5);
-            tone(&mut b, 0.055, 1320.0, 1320.0, 0.14, 24.0, 0.55);
+            tone(&mut b, 0.0, 988.0, 988.0, 0.07, 70.0, 0.5);
+            tone(&mut b, 0.045, 1319.0, 1319.0, 0.09, 60.0, 0.55);
         }
-        // voltar: descendente
+        // voltar: dois tiques descendentes
         Sfx::Back => {
-            tone(&mut b, 0.0, 740.0, 740.0, 0.08, 30.0, 0.5);
-            tone(&mut b, 0.05, 494.0, 440.0, 0.13, 26.0, 0.5);
+            tone(&mut b, 0.0, 740.0, 740.0, 0.06, 75.0, 0.5);
+            tone(&mut b, 0.04, 494.0, 494.0, 0.09, 60.0, 0.5);
         }
-        // trocar de aba: varredura rápida
+        // trocar de aba (LB/RB): tique duplo agudo, bem curto
         Sfx::Tab => {
-            tone(&mut b, 0.0, 520.0, 980.0, 0.09, 38.0, 0.45);
-            tone(&mut b, 0.03, 1040.0, 1040.0, 0.06, 60.0, 0.2);
+            tone(&mut b, 0.0, 1100.0, 1100.0, 0.05, 90.0, 0.5);
+            tone(&mut b, 0.035, 1650.0, 1650.0, 0.05, 90.0, 0.4);
         }
-        // abrir menu: três notas (Dó-Mi-Sol) que florescem em sequência, com subida lenta (sem "estalo") e sem harmônicos ásperos
+        // abrir menu / configurações: três tiques ascendentes
         Sfx::Open => {
-            tone_a(&mut b, 0.00, 523.25, 523.25, 0.30, 11.0, 0.55, 100.0, false);
-            tone_a(&mut b, 0.055, 659.25, 659.25, 0.28, 12.0, 0.47, 100.0, false);
-            tone_a(&mut b, 0.11, 783.99, 783.99, 0.26, 13.0, 0.40, 100.0, false);
+            tone(&mut b, 0.0, 784.0, 784.0, 0.06, 65.0, 0.45);
+            tone(&mut b, 0.045, 1047.0, 1047.0, 0.07, 60.0, 0.45);
+            tone(&mut b, 0.09, 1568.0, 1568.0, 0.1, 50.0, 0.4);
         }
-        // favoritar: brilho em arpejo
+        // favoritar: três tiques agudos em escada
         Sfx::Fav => {
-            tone(&mut b, 0.0, 1568.0, 1568.0, 0.08, 30.0, 0.4);
-            tone(&mut b, 0.045, 2093.0, 2093.0, 0.08, 30.0, 0.4);
-            tone(&mut b, 0.09, 2637.0, 2637.0, 0.16, 22.0, 0.4);
+            tone(&mut b, 0.0, 1568.0, 1568.0, 0.06, 70.0, 0.4);
+            tone(&mut b, 0.04, 2093.0, 2093.0, 0.06, 70.0, 0.4);
+            tone(&mut b, 0.08, 2637.0, 2637.0, 0.1, 50.0, 0.4);
         }
     }
     mono_wav(&b)
@@ -235,6 +237,11 @@ struct WaveOut {
     _bufs: Vec<Box<[i16]>>,
     queued: Vec<bool>,
     next: usize,
+    /// Sinalizado pelo driver a cada bloco concluído (acorda a thread na hora certa, sem dormir "no escuro").
+    event: windows_sys::Win32::Foundation::HANDLE,
+    last_feed: std::time::Instant,
+    /// Vezes em que a fila do driver esvaziou com som ainda para tocar (= picotes).
+    pub underruns: u32,
 }
 
 impl WaveOut {
@@ -242,7 +249,8 @@ impl WaveOut {
         use windows_sys::Win32::Media::Audio::*;
         let fmt = WAVEFORMATEX { wFormatTag: 1, nChannels: 1, nSamplesPerSec: RATE, nAvgBytesPerSec: RATE * 2, nBlockAlign: 2, wBitsPerSample: 16, cbSize: 0 };
         let mut hwo: HWAVEOUT = std::ptr::null_mut();
-        let r = unsafe { waveOutOpen(&mut hwo, WAVE_MAPPER, &fmt, 0, 0, CALLBACK_NULL) };
+        let event = unsafe { windows_sys::Win32::System::Threading::CreateEventW(std::ptr::null(), 0, 0, std::ptr::null()) };
+        let r = unsafe { waveOutOpen(&mut hwo, WAVE_MAPPER, &fmt, event as usize, 0, CALLBACK_EVENT) };
         crate::paths::dbg(&format!("waveOutOpen={r}"));
         if r != 0 {
             return None;
@@ -260,7 +268,20 @@ impl WaveOut {
                 return None;
             }
         }
-        Some(WaveOut { hwo, hdr, _bufs: bufs, queued: vec![false; 4], next: 0 })
+        Some(WaveOut { hwo, hdr, _bufs: bufs, queued: vec![false; 4], next: 0, event, last_feed: std::time::Instant::now(), underruns: 0 })
+    }
+
+    /// Quantos blocos ainda estão tocando no driver.
+    fn in_flight(&self) -> usize {
+        (0..self.hdr.len()).filter(|&i| self.queued[i] && self.hdr[i].dwFlags & windows_sys::Win32::Media::Audio::WHDR_DONE == 0).count()
+    }
+
+    /// Enche todos os blocos livres e, se ainda há som, espera o driver terminar um bloco (máx. 20 ms).
+    fn pump(&mut self, voices: &mut Vec<Voice>) {
+        while !voices.is_empty() && self.feed(voices) {}
+        if !voices.is_empty() {
+            unsafe { windows_sys::Win32::System::Threading::WaitForSingleObject(self.event, 20) };
+        }
     }
 
     /// Mistura e envia o próximo bloco. false = os 4 blocos ainda estão tocando (tentar daqui a pouco).
@@ -271,6 +292,11 @@ impl WaveOut {
         if self.queued[i] && flags & WHDR_DONE == 0 {
             return false;
         }
+        // fila vazia logo depois de ter alimentado: o som picotou
+        if self.in_flight() == 0 && self.last_feed.elapsed() < Duration::from_millis(15) {
+            self.underruns += 1;
+        }
+        self.last_feed = std::time::Instant::now();
         let data = self.hdr[i].lpData as *mut i16;
         let out = unsafe { std::slice::from_raw_parts_mut(data, BLOCK) };
         mix_block(voices, out);
@@ -327,11 +353,7 @@ pub fn init() {
                 add(m, &mut voices);
             }
             match out.as_mut() {
-                Some(w) => {
-                    if !voices.is_empty() && !w.feed(&mut voices) {
-                        std::thread::sleep(Duration::from_millis(2));
-                    }
-                }
+                Some(w) => w.pump(&mut voices),
                 None => voices.clear(),
             }
         }
@@ -414,15 +436,36 @@ mod tests {
         }
     }
 
+    fn rms(x: &[i16]) -> f64 {
+        (x.iter().map(|&v| (v as f64) * (v as f64)).sum::<f64>() / x.len() as f64).sqrt()
+    }
+
     #[test]
-    fn the_menu_open_sound_rises_gently_and_is_soft() {
-        let x = samples(&super::sfx_wav(super::Sfx::Open));
+    fn every_effect_is_in_the_family_of_the_navigation_tick() {
+        // O tique de navegação é o som aprovado: os outros precisam ser curtos, secos e do mesmo volume,
+        // sem notas longas nem varreduras de frequência (soavam "travados").
+        let tick = samples(&super::sfx_wav(super::Sfx::Move));
+        let tick_peak = tick.iter().map(|&v| (v as i32).abs()).max().unwrap() as f64;
+        for s in [super::Sfx::Select, super::Sfx::Back, super::Sfx::Tab, super::Sfx::Open, super::Sfx::Fav] {
+            let x = samples(&super::sfx_wav(s));
+            let secs = x.len() as f32 / super::RATE as f32;
+            assert!(secs < 0.26, "{s:?} dura {secs}s: longo demais");
+            let peak = x.iter().map(|&v| (v as i32).abs()).max().unwrap() as f64;
+            assert!(peak <= tick_peak * 1.1 && peak >= tick_peak * 0.45, "{s:?}: volume {peak} fora da faixa do tique ({tick_peak})");
+            // a energia cai depressa: nos últimos 40% do som quase não resta nada (nada de nota "sustentada")
+            let tail = &x[x.len() * 6 / 10..];
+            assert!(rms(tail) < rms(&x) * 0.35, "{s:?}: o som se sustenta (rms final {} de {})", rms(tail), rms(&x));
+        }
+    }
+
+    #[test]
+    fn the_navigation_tick_is_unchanged() {
+        // o usuário aprovou este som: qualquer mudança nele deve ser proposital (atualize os números aqui)
+        let w = super::sfx_wav(super::Sfx::Move);
+        assert_eq!(w.len(), 4454, "tamanho do tique mudou");
+        let x = samples(&w);
         let peak = x.iter().map(|&v| (v as i32).abs()).max().unwrap();
-        let first_5ms = &x[..(super::RATE as usize * 5 / 1000)];
-        let early = first_5ms.iter().map(|&v| (v as i32).abs()).max().unwrap();
-        assert!(early * 3 < peak, "o som de abrir menu começa forte demais: {early} de {peak}");
-        // sem 2º harmônico: o espectro é só as três notas (nada "metálico")
-        assert!(peak < 24000, "alto demais ({peak})");
+        assert!((17500..=18300).contains(&peak), "volume do tique mudou: {peak}");
     }
 
     #[test]
@@ -494,29 +537,44 @@ mod tests {
         }
     }
 
-    /// Medição no aparelho de som real: 40 tiques a cada 45 ms (segurar a direção). Mostra quantos blocos o driver consumiu.
+    /// Medição no aparelho de som real: 40 tiques a cada 45 ms (segurar a direção) e 10 trocas de aba.
+    /// Conta quantas vezes a fila do driver esvaziou com som para tocar (picote).
     #[test]
     #[ignore]
     fn rapid_ticks_probe() {
-        let Some(mut w) = super::WaveOut::open() else { println!("sem dispositivo de áudio"); return };
         let tick: &'static [i16] = Box::leak(super::pcm_of(&super::sfx_wav(super::Sfx::Move)).into_boxed_slice());
-        let mut voices: Vec<super::Voice> = vec![];
-        let (mut sent, mut next_tick, t0) = (0, 0u64, std::time::Instant::now());
-        let mut ticks = 0;
-        while t0.elapsed() < std::time::Duration::from_millis(2600) {
-            if ticks < 40 && t0.elapsed().as_millis() as u64 >= next_tick {
-                voices.push((tick, 0));
-                ticks += 1;
-                next_tick += 45;
+        let tab: &'static [i16] = Box::leak(super::pcm_of(&super::sfx_wav(super::Sfx::Tab)).into_boxed_slice());
+        let mut result = vec![];
+        for old_style in [true, false] {
+            let Some(mut w) = super::WaveOut::open() else { println!("sem dispositivo de áudio"); return };
+            let mut voices: Vec<super::Voice> = vec![];
+            let t0 = std::time::Instant::now();
+            let (mut ticks, mut tabs) = (0, 0);
+            while t0.elapsed() < std::time::Duration::from_millis(3200) {
+                let ms = t0.elapsed().as_millis() as u64;
+                if ticks < 40 && ms >= ticks * 45 {
+                    voices.push((tick, 0));
+                    ticks += 1;
+                }
+                if tabs < 10 && ms >= 1900 + tabs * 120 {
+                    voices.push((tab, 0));
+                    tabs += 1;
+                }
+                if voices.is_empty() {
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                } else if old_style {
+                    w.feed(&mut voices); // laço antigo: dorme 2 ms (na prática ~15 ms) entre tentativas
+                    std::thread::sleep(std::time::Duration::from_millis(2));
+                } else {
+                    w.pump(&mut voices);
+                }
             }
-            if !voices.is_empty() {
-                if w.feed(&mut voices) { sent += 1 } else { std::thread::sleep(std::time::Duration::from_millis(1)) }
-            } else {
-                std::thread::sleep(std::time::Duration::from_millis(1));
-            }
+            println!("{}: picotes {}, vozes restantes {}", if old_style { "laço antigo (sleep)" } else { "laço novo (evento do driver)" }, w.underruns, voices.len());
+            result.push((w.underruns, voices.len()));
+            std::thread::sleep(std::time::Duration::from_millis(300));
         }
-        println!("ticks {ticks}, blocos enviados {sent}, vozes restantes {}", voices.len());
-        assert!(sent > 100 && voices.is_empty(), "o driver parou de consumir blocos ou deixou tiques presos");
+        assert!(result[1].1 == 0, "sons presos");
+        assert!(result[1].0 <= 2, "o som picotou {} vezes", result[1].0);
     }
 
     #[test]
