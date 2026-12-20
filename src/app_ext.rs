@@ -120,6 +120,10 @@ impl App {
         if self.exit_rx.try_recv().is_ok() {
             self.handle_exit(ctx);
         }
+        while let Ok((name, xuid)) = self.profile_rx.try_recv() {
+            self.cfg.xenia_profiles.insert(name, xuid);
+            self.cfg.save();
+        }
         while let Ok(i) = self.relaunch_rx.try_recv() {
             self.closing = false;
             self.skip_kill = true;
@@ -730,6 +734,23 @@ impl App {
         self.screen = Screen::Osk;
     }
 
+    /// Fecha o teclado: na busca volta à Home; no nome da conta, salva e volta às Configurações.
+    fn osk_close(&mut self) {
+        let Some(slot) = self.osk_name.take() else {
+            self.screen = Screen::Home;
+            return;
+        };
+        let name = crate::xenia::clean_name(&self.search);
+        self.search.clear();
+        self.rebuild_view(None);
+        self.screen = Screen::Settings;
+        if !name.is_empty() {
+            self.cfg.set_player(slot, &name);
+            self.cfg.save();
+            self.toast(format!("Perfil {name} no jogador {}", slot + 1));
+        }
+    }
+
     fn osk_press(&mut self) {
         let (r, c) = self.osk;
         if r < 4 {
@@ -750,7 +771,7 @@ impl App {
                 }
                 2 => self.search.clear(),
                 _ => {
-                    self.screen = Screen::Home;
+                    self.osk_close();
                     return;
                 }
             }
@@ -772,7 +793,7 @@ impl App {
             }
             Act::Back | Act::Fav => {
                 if self.search.pop().is_none() && a == Act::Back {
-                    self.screen = Screen::Home;
+                    self.osk_close();
                 }
                 self.rebuild_view(None);
                 return;
@@ -785,7 +806,7 @@ impl App {
                 return;
             }
             Act::Settings | Act::Search => {
-                self.screen = Screen::Home;
+                self.osk_close();
                 return;
             }
             _ => {}
@@ -797,7 +818,7 @@ impl App {
     pub(crate) fn draw_osk(&mut self, ui: &mut egui::Ui, p: &egui::Painter, rect: Rect, u: f32, accent: [u8; 3]) {
         p.rect_filled(rect, 0.0, Color32::from_rgba_unmultiplied(6, 6, 12, 238));
         let c = rect.center();
-        text(p, Pos2::new(c.x, c.y - 360.0 * u), Align2::CENTER_CENTER, "Buscar jogo", bold(46.0 * u), Color32::WHITE);
+        text(p, Pos2::new(c.x, c.y - 360.0 * u), Align2::CENTER_CENTER, if self.osk_name.is_some() { "Nome do novo perfil" } else { "Buscar jogo" }, bold(46.0 * u), Color32::WHITE);
         let field = Rect::from_center_size(Pos2::new(c.x, c.y - 270.0 * u), Vec2::new(1000.0 * u, 78.0 * u));
         p.rect_filled(field, cr(20.0 * u), Color32::from_white_alpha(18));
         p.rect_stroke(field, cr(20.0 * u), Stroke::new(2.0, rgba(accent, 220)), StrokeKind::Inside);
@@ -826,7 +847,7 @@ impl App {
                 }
             }
         }
-        text(p, Pos2::new(c.x, y0 + 5.0 * (cell + 8.0 * u) + 20.0 * u), Align2::CENTER_CENTER, &format!("{} resultado(s)", self.view.len()), reg(22.0 * u), Color32::from_gray(160));
+        text(p, Pos2::new(c.x, y0 + 5.0 * (cell + 8.0 * u) + 20.0 * u), Align2::CENTER_CENTER, &if self.osk_name.is_some() { "Até 15 letras e números, começando por letra".to_string() } else { format!("{} resultado(s)", self.view.len()) }, reg(22.0 * u), Color32::from_gray(160));
     }
 
     // ---------------- menu do jogo ----------------

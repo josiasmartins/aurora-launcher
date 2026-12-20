@@ -36,6 +36,7 @@ pub(crate) enum Item {
     GfxBackend,
     GfxVsync,
     Store,
+    Player(usize),
     CloudPick,
     CloudAuto,
     CloudBackup,
@@ -108,10 +109,14 @@ pub struct App {
     pub(crate) cloud_rx: Receiver<String>,
     pub(crate) relaunch_tx: crossbeam_channel::Sender<usize>,
     pub(crate) relaunch_rx: Receiver<usize>,
+    pub(crate) profile_tx: crossbeam_channel::Sender<(String, String)>,
+    pub(crate) profile_rx: Receiver<(String, String)>,
     pub(crate) closing: bool,
     pub(crate) quiet_until: Option<Instant>,
     pub(crate) cloud_check: Instant,
     pub(crate) cloud_boot: bool,
+    pub(crate) osk_name: Option<usize>,
+    pub(crate) profile_tried: bool,
     pub(crate) store_icons: HashMap<&'static str, TextureHandle>,
     pub(crate) last_dir: Option<(Act, Instant)>,
     pub(crate) store_sel: usize,
@@ -206,6 +211,7 @@ impl App {
         let (sig_tx, sig_rx) = unbounded();
         let (cloud_tx, cloud_rx) = unbounded();
         let (relaunch_tx, relaunch_rx) = unbounded();
+        let (profile_tx, profile_rx) = unbounded();
         let running_flag = Arc::new(AtomicBool::new(false));
         crate::app_ext::spawn_watcher(ctx.clone(), sig_tx, running_flag.clone());
         if cfg.cloud_dir.is_none() {
@@ -232,7 +238,7 @@ impl App {
             accent: [90.0, 80.0, 220.0], frame: 0, want_quit: false,
             ctx: ctx.clone(), browser: Browser::new(), osk: (0, 0), menu_sel: 0, menu_game: 0, pause_sel: 0, pause_at: Instant::now(),
             exit_tx, exit_rx, sig_rx, running_flag, cloud_tx, cloud_rx,
-            relaunch_tx, relaunch_rx, closing: false, skip_kill: false, quiet_until: None, cloud_check: Instant::now(), cloud_boot: false, store_icons: HashMap::new(), last_dir: None, store_sel: 0, store_info: HashMap::new(), store_info_rx: None, store_prog: None, store_rx: None, store_err: HashMap::new(), splash_t0: None, splash_skip: None,
+            relaunch_tx, relaunch_rx, profile_tx, profile_rx, closing: false, skip_kill: false, quiet_until: None, cloud_check: Instant::now(), cloud_boot: false, osk_name: None, profile_tried: false, store_icons: HashMap::new(), last_dir: None, store_sel: 0, store_info: HashMap::new(), store_info_rx: None, store_prog: None, store_rx: None, store_err: HashMap::new(), splash_t0: None, splash_skip: None,
         };
         app.rebuild_tabs();
         app.rebuild_view(None);
@@ -478,6 +484,63 @@ impl App {
         if emu.id == "rpcs3" && crate::gfx::fix_rpcs3_pad(&exe) {
             self.toast("Controle Xbox configurado no RPCS3".to_string());
         }
+        if let Some(name) = self.cfg.player(0) {
+            crate::xenia::apply_name(emu.id, &exe, name);
+        }
+        let mut logged: [Option<String>; 4] = Default::default();
+        if emu.id == "xenia" {
+            if crate::xenia::prepare(&exe) {
+                self.toast("Xenia pronto. Use apenas jogos que você possui.");
+            }
+            // cada controle ligado entra com o perfil escolhido; o que ainda não existe é criado agora, uma vez
+            let mut pads = [true; 4];
+            crate::winutil::xinput_poll(&mut pads, true);
+            let existing = crate::xenia::first_profile(&exe);
+            let content = crate::xenia::content_root(&exe);
+            let mut missing = vec![];
+            for i in 0..4 {
+                if i > 0 && !pads[i] {
+                    continue;
+                }
+                let name = match self.cfg.player(i) {
+                    Some(n) => n.to_string(),
+                    None if i == 0 => {
+                        if let Some(x) = &existing {
+                            if !self.cfg.xenia_profiles.values().any(|v| v == x) {
+                                logged[0] = Some(x.clone()); // perfil que você já tinha no Xenia
+                                continue;
+                            }
+                        }
+                        crate::xenia::DEFAULT_NAME.to_string()
+                    }
+                    None => continue,
+                };
+                let known = self.cfg.xenia_profiles.get(&name).filter(|x| content.as_ref().map_or(false, |c| c.join(x.as_str()).is_dir()));
+                match known {
+                    Some(x) => logged[i] = Some(x.clone()),
+                    None => missing.push(name),
+                }
+            }
+            if !missing.is_empty() && !self.profile_tried {
+                if let Some(target) = content {
+                    self.profile_tried = true;
+                    self.closing = true;
+                    self.toast("Criando o perfil no Xbox 360… não precisa fazer nada".to_string());
+                    let (tx, ptx, c2, exe2) = (self.relaunch_tx.clone(), self.profile_tx.clone(), ctx.clone(), exe.clone());
+                    std::thread::spawn(move || {
+                        for name in missing {
+                            if let Some(x) = crate::xenia::create_profile(&exe2, &name, &target) {
+                                let _ = ptx.send((name, x));
+                            }
+                        }
+                        let _ = tx.send(idx);
+                        c2.request_repaint();
+                    });
+                    return;
+                }
+            }
+            crate::xenia::set_logged(&exe, &logged);
+        }
         // gráficos: perfil do jogo ou global
         let eff = g.gfx.unwrap_or(self.cfg.gfx_global);
         match crate::gfx::apply(emu.id, &exe, &eff, &mut self.cfg.gfx_saved) {
@@ -503,10 +566,18 @@ impl App {
         }
         match emulators::build_command(&exe, emu, sys, &g.launch_path(), self.cfg.fullscreen_games) {
             Err(e) => self.toast(e),
-            Ok(mut cmd) => match cmd.spawn() {
+            Ok(mut cmd) => match {
+                for (i, x) in logged.iter().enumerate() {
+                    if let Some(x) = x {
+                        cmd.arg(format!("--logged_profile_slot_{i}_xuid={x}"));
+                    }
+                }
+                cmd.spawn()
+            } {
                 Err(e) => self.toast(format!("Falha ao abrir {}: {e}", emu.name)),
                 Ok(mut child) => {
                     let pid = child.id();
+                    self.profile_tried = false;
                     self.running = Some(Running { pid, game: idx, since: Instant::now(), emu: emu.id, exe: exe.clone() });
                     self.running_flag.store(true, Ordering::Relaxed);
                     self.pad.drain();
@@ -649,6 +720,20 @@ impl App {
         let on = |b: bool| if b { "Ligado".to_string() } else { "Desligado".to_string() };
         let gl = &self.cfg.gfx_global;
         let mut v = vec![(Item::Store, "Loja de emuladores".to_string(), "Baixar e instalar com um botão".to_string())];
+        let mut pads = [true; 4];
+        crate::winutil::xinput_poll(&mut pads, true);
+        for i in 0..4 {
+            if i > 0 && !pads[i] && self.cfg.player(i).is_none() {
+                continue;
+            }
+            let who = match self.cfg.player(i) {
+                Some(n) => n.to_string(),
+                None if i == 0 => crate::xenia::DEFAULT_NAME.to_string(),
+                None => "Sem perfil".to_string(),
+            };
+            let state = if pads[i] { "◄► trocar  •  A = novo perfil" } else { "controle desligado" };
+            v.push((Item::Player(i), format!("Jogador {0} (controle {0}): perfil", i + 1), format!("{who}   —   {state}")));
+        }
         v.push((Item::AddFolder, "Adicionar pasta de jogos".to_string(), "ROMs, ISOs e pastas de PS3/PS4".to_string()));
         for (i, d) in self.cfg.rom_dirs.iter().enumerate() {
             v.push((Item::RemoveFolder(i), format!("Pasta: {}", d.display()), "A = remover".to_string()));
@@ -715,8 +800,25 @@ impl App {
                         ctx.send_viewport_cmd(ViewportCommand::Fullscreen(self.cfg.window_fullscreen));
                         self.cfg.save();
                     }
+                    Item::Player(i) if by_arrow => {
+                        let mut opts: Vec<String> = if i == 0 { vec![] } else { vec![String::new()] };
+                        opts.extend(self.cfg.players.iter().cloned());
+                        if !opts.is_empty() {
+                            let cur = self.cfg.player(i).unwrap_or("").to_string();
+                            let n = opts.len() as i32;
+                            let p = opts.iter().position(|o| *o == cur).map_or(0, |p| (p as i32 + d).rem_euclid(n) as usize);
+                            let name = opts[p].clone();
+                            self.cfg.set_player(i, &name);
+                            self.cfg.save();
+                        }
+                    }
                     _ if by_arrow => {}
                     Item::Store => self.open_store(ctx),
+                    Item::Player(i) => {
+                        self.search.clear();
+                        self.osk_name = Some(i);
+                        self.open_osk();
+                    }
                     Item::AddFolder => self.add_folder(ctx),
                     Item::RemoveFolder(i) => {
                         if i < self.cfg.rom_dirs.len() {

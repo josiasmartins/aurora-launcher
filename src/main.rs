@@ -4,6 +4,7 @@ mod app_ext;
 mod cloud;
 mod sound;
 mod store;
+mod xenia;
 mod gfx;
 mod winutil;
 mod config;

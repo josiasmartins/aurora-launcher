@@ -17,6 +17,12 @@ pub struct Config {
     pub gfx_saved: crate::gfx::Saved,
     pub cloud_dir: Option<PathBuf>,
     pub cloud_auto: bool,
+    /// Perfis criados no Aurora (nomes).
+    pub players: Vec<String>,
+    /// Perfil escolhido por controle (posição 0 = jogador 1); vazio = nenhum.
+    pub slot_player: Vec<String>,
+    /// Perfis do Xenia já criados (nome -> XUID).
+    pub xenia_profiles: HashMap<String, String>,
 }
 
 impl Default for Config {
@@ -32,6 +38,9 @@ impl Default for Config {
             gfx_saved: HashMap::new(),
             cloud_dir: None,
             cloud_auto: true,
+            players: vec![],
+            slot_player: vec![],
+            xenia_profiles: HashMap::new(),
         }
     }
 }
@@ -46,6 +55,24 @@ impl Config {
     pub fn save(&self) {
         if let Ok(s) = toml::to_string_pretty(self) {
             let _ = std::fs::write(crate::paths::config_file(), s);
+        }
+    }
+    pub fn player(&self, slot: usize) -> Option<&str> {
+        self.slot_player.get(slot).map(String::as_str).filter(|n| !n.is_empty())
+    }
+    pub fn set_player(&mut self, slot: usize, name: &str) {
+        if self.slot_player.len() < 4 {
+            self.slot_player.resize(4, String::new());
+        }
+        // o mesmo perfil não pode estar em dois controles
+        for n in self.slot_player.iter_mut() {
+            if !name.is_empty() && n == name {
+                n.clear();
+            }
+        }
+        self.slot_player[slot] = name.to_string();
+        if !name.is_empty() && !self.players.iter().any(|p| p == name) {
+            self.players.push(name.to_string());
         }
     }
     /// Caminho do emulador (manual tem prioridade) se existir em disco.
