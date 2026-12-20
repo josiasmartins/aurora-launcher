@@ -14,11 +14,13 @@ pub struct Job {
     pub stem: String,
     pub thumbs: &'static [&'static str],
     pub local: Option<PathBuf>,
+    /// Jogo de PS3: a capa da caixa é achada pelo código gravado no próprio jogo.
+    pub ps3: Option<Game>,
 }
 
 impl Job {
     pub fn from_game(g: &Game) -> Job {
-        Job { id: g.id.clone(), title: g.title.clone(), stem: g.stem(), thumbs: g.sys().thumbs, local: g.local_cover.clone() }
+        Job { id: g.id.clone(), title: g.title.clone(), stem: g.stem(), thumbs: g.sys().thumbs, local: g.local_cover.clone(), ps3: (g.system == "ps3").then(|| g.clone()) }
     }
 }
 
@@ -281,9 +283,59 @@ fn x360_cover(ag: &ureq::Agent, job: &Job) -> Option<Vec<u8>> {
     None
 }
 
+/// Marca que a capa salva já é a da caixa (e não o ícone de dentro do jogo).
+pub fn box_marker(id: &str) -> PathBuf {
+    paths::covers_dir().join(format!("{id}.box"))
+}
+
+/// Imagem inteira? O servidor é lento e uma resposta cortada ainda "abre" com a parte de baixo cinza.
+fn complete_jpeg(b: &[u8]) -> bool {
+    let end = b.iter().rposition(|c| *c != 0).unwrap_or(0);
+    b.len() > 2000 && b.starts_with(&[0xFF, 0xD8]) && end > 0 && b[end - 1..=end] == [0xFF, 0xD9]
+}
+
+/// PS3: capa da caixa (com a faixa do PS3) na base pública GameTDB, pelo código do jogo (ex.: BLUS30769).
+fn ps3_cover(code: &str) -> Option<Vec<u8>> {
+    // um pedido por vez: o servidor limita conexões em paralelo
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let code: String = code.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+    let own = match code.chars().nth(2) {
+        Some('E') => "EN",
+        Some('J') => "JA",
+        _ => "US",
+    };
+    let mut regions = vec![own];
+    regions.extend(["US", "EN", "PT"].iter().filter(|r| **r != own));
+    let ag = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(10)).timeout(Duration::from_secs(120)).user_agent("Aurora-Launcher/1.0").build();
+    for region in regions {
+        for kind in ["coverM", "cover"] {
+            let Ok(r) = ag.get(&format!("https://art.gametdb.com/ps3/{kind}/{region}/{code}.jpg")).call() else { continue };
+            let mut buf = vec![];
+            use std::io::Read;
+            if r.into_reader().take(5_000_000).read_to_end(&mut buf).is_ok() && complete_jpeg(&buf) {
+                return Some(buf);
+            }
+        }
+    }
+    None
+}
+
 type Indexes = Arc<Mutex<HashMap<String, Option<Arc<Index>>>>>;
 
 fn process(ag: &ureq::Agent, indexes: &Indexes, job: &Job) -> bool {
+    if let Some(code) = job.ps3.as_ref().and_then(crate::library::game_code) {
+        if let Some(bytes) = ps3_cover(&code) {
+            if save_resized(&bytes, &job.id) {
+                let _ = std::fs::write(box_marker(&job.id), code);
+                return true;
+            }
+        }
+        // sem resposta agora: mantém a capa atual e tenta de novo na próxima abertura
+        if paths::cover_file(&job.id).is_file() {
+            return true;
+        }
+    }
     for thumb in job.thumbs {
         let idx = {
             let mut g = indexes.lock().unwrap();
@@ -391,12 +443,30 @@ mod tests {
         assert!(m.name.contains("Tenkaichi 3"));
     }
 
+    #[test]
+    fn rejects_cut_jpeg() {
+        let mut ok = vec![0xFF, 0xD8];
+        ok.resize(4000, 7);
+        assert!(!complete_jpeg(&ok));
+        ok.extend([0xFF, 0xD9]);
+        assert!(complete_jpeg(&ok));
+    }
+
+    #[test]
+    #[ignore]
+    fn real_ps3_covers() {
+        for c in ["BLUS30769", "BLUS31527", "BCUS98111", "BLUS31141"] {
+            let img = image::load_from_memory(&ps3_cover(c).expect(c)).unwrap();
+            println!("{c}: {}x{}", img.width(), img.height());
+        }
+    }
+
     /// Teste de rede com os títulos reais que ficavam sem capa.
     #[test]
     #[ignore]
     fn real_x360_covers() {
         for t in ["Forza Horizon 2", "Dante's Inferno"] {
-            let job = Job { id: "teste".into(), title: t.into(), stem: format!("{t} (USA) (En,Fr,Es)"), thumbs: &["Microsoft - Xbox 360"], local: None };
+            let job = Job { id: "teste".into(), title: t.into(), stem: format!("{t} (USA) (En,Fr,Es)"), thumbs: &["Microsoft - Xbox 360"], local: None, ps3: None };
             let b = x360_cover(&agent(), &job).expect(t);
             let img = image::load_from_memory(&b).unwrap();
             println!("{t}: {}x{}", img.width(), img.height());

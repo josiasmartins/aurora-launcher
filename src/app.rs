@@ -294,7 +294,9 @@ impl App {
     fn queue_covers(&mut self) {
         for i in 0..self.games.len() {
             let g = &self.games[i];
-            if !self.ready.contains(&g.id) && !self.queued.contains(&g.id) {
+            // PS3 com a capa antiga (ícone do jogo) é trocada sozinha pela capa da caixa
+            let upgrade = g.system == "ps3" && !crate::covers::box_marker(&g.id).is_file();
+            if (upgrade || !self.ready.contains(&g.id)) && !self.queued.contains(&g.id) {
                 self.queued.insert(g.id.clone());
                 self.downloader.enqueue(Job::from_game(g));
             }
@@ -1210,6 +1212,12 @@ impl App {
             let scale = 1.0 + 0.16 * near;
             let x = cx + d * (card_w + gap) + d.clamp(-1.0, 1.0) * card_w * 0.08;
             let r = Rect::from_center_size(Pos2::new(x, cy), Vec2::new(card_w * scale, card_h * scale));
+            // capa mais larga que o quadro (caixa do PS3): o quadro segue a proporção dela, sem cortar as laterais
+            let gid = self.games[self.view[i]].id.clone();
+            let r = match self.tex(&gid) {
+                Some((_, sz)) if (1.05..1.45).contains(&((sz.x / sz.y) / (r.width() / r.height()))) => Rect::from_center_size(r.center(), Vec2::new(r.width(), r.width() * sz.y / sz.x)),
+                _ => r,
+            };
             if near > 0.5 {
                 sel_draw = Some((i, r, near));
                 continue;
@@ -1303,7 +1311,12 @@ impl App {
                 text(p, Pos2::new(r.center().x, r.bottom() - r.height() * 0.1), Align2::CENTER_CENTER, &t, f, Color32::from_white_alpha((220.0 * dim) as u8));
             }
         }
-        if matches!(self.tabs.get(self.tab), Some(Tab::Home) | Some(Tab::Favs)) {
+        // capa da caixa de PS3 ou Xbox 360 já traz o símbolo do console: a etiqueta ficaria em cima dele
+        let boxed = self.tex(&id).map_or(false, |(_, sz)| {
+            let ar = sz.x / sz.y;
+            (sys.id == "ps3" && (0.8..0.92).contains(&ar)) || (sys.id == "x360" && ar < 0.8)
+        });
+        if !boxed && matches!(self.tabs.get(self.tab), Some(Tab::Home) | Some(Tab::Favs)) {
             let f = bold(r.height() * 0.04);
             let w = text_width(p, sys.short, &f) + r.height() * 0.045;
             let chip = Rect::from_min_size(r.left_top() + Vec2::splat(r.height() * 0.025), Vec2::new(w, r.height() * 0.07));
