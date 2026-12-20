@@ -759,6 +759,8 @@ impl App {
     // ---------------- teclado virtual ----------------
     pub(crate) fn open_osk(&mut self) {
         self.osk = (0, 0);
+        // nome de usuário começa com maiúscula, como no console
+        self.osk_caps = u8::from(self.osk_name.is_some());
         self.screen = Screen::Osk;
     }
 
@@ -854,25 +856,36 @@ impl App {
         self.updates.remove(i);
     }
 
+    fn osk_type(&mut self, ch: char) {
+        let name = self.osk_name.is_some();
+        // no nome de usuário só valem letras, números e espaço, começando por letra, até 15
+        if name && (!(ch.is_ascii_alphanumeric() || ch == ' ') || self.search.len() >= 15 || (self.search.is_empty() && !ch.is_ascii_alphabetic())) {
+            return;
+        }
+        if ch == ' ' && (self.search.is_empty() || self.search.ends_with(' ')) {
+            return;
+        }
+        let up = self.osk_caps > 0 && ch.is_ascii_alphabetic();
+        self.search.push(if up { ch.to_ascii_uppercase() } else { ch.to_ascii_lowercase() });
+        if up && self.osk_caps == 1 {
+            self.osk_caps = 0;
+        }
+    }
+
     fn osk_press(&mut self) {
         let (r, c) = self.osk;
         if r < 4 {
             if let Some(ch) = OSK_ROWS[r].chars().nth(c) {
-                if !(ch == ' ' && self.search.is_empty()) {
-                    self.search.push(ch.to_ascii_lowercase());
-                }
+                self.osk_type(ch);
             }
         } else {
             match c {
-                0 => {
+                0 => self.osk_caps = (self.osk_caps + 1) % 3,
+                1 => {
                     self.search.pop();
                 }
-                1 => {
-                    if !self.search.is_empty() {
-                        self.search.push(' ');
-                    }
-                }
-                2 => self.search.clear(),
+                2 => self.osk_type(' '),
+                3 => self.search.clear(),
                 _ => {
                     self.osk_close();
                     return;
@@ -884,38 +897,54 @@ impl App {
 
     pub(crate) fn apply_osk(&mut self, a: Act) {
         let (mut r, mut c) = self.osk;
-        let cols = |r: usize| if r < 4 { 10 } else { 4 };
+        let cols = |r: usize| if r < 4 { 10 } else { 5 };
         match a {
-            Act::Up => r = (r + 4) % 5,
-            Act::Down => r = (r + 1) % 5,
+            Act::Up | Act::Down => {
+                let nr = if a == Act::Up { (r + 4) % 5 } else { (r + 1) % 5 };
+                // a última linha tem teclas largas (2 colunas cada): vai para a que está logo acima/abaixo
+                if nr == 4 && r < 4 {
+                    c /= 2;
+                } else if r == 4 && nr < 4 {
+                    c = c * 2;
+                }
+                r = nr;
+            }
             Act::Left => c = (c + cols(r) - 1) % cols(r),
             Act::Right => c = (c + 1) % cols(r),
             Act::Accept => {
                 self.osk_press();
                 return;
             }
-            Act::Back | Act::Fav => {
-                if self.search.pop().is_none() && a == Act::Back {
+            Act::Back => {
+                // na primeira abertura, apagar demais não fecha a tela
+                if self.search.pop().is_none() && !self.onboarding {
                     self.osk_close();
                 }
                 self.rebuild_view(None);
                 return;
             }
-            Act::Menu => {
-                if !self.search.is_empty() {
-                    self.search.push(' ');
-                    self.rebuild_view(None);
-                }
+            Act::Fav => {
+                self.osk_caps = (self.osk_caps + 1) % 3;
                 return;
             }
-            Act::Settings | Act::Search => {
+            Act::Menu => {
+                self.osk_type(' ');
+                self.rebuild_view(None);
+                return;
+            }
+            Act::Settings => {
                 self.osk_close();
+                return;
+            }
+            Act::Search => {
+                if !self.onboarding {
+                    self.osk_close();
+                }
                 return;
             }
             _ => {}
         }
-        c = c.min(cols(r) - 1);
-        self.osk = (r, c);
+        self.osk = (r, c.min(cols(r) - 1));
     }
 
     pub(crate) fn draw_osk(&mut self, ui: &mut egui::Ui, p: &egui::Painter, rect: Rect, u: f32, accent: [u8; 3]) {
@@ -931,19 +960,22 @@ impl App {
         let x0 = c.x - cell * 5.0;
         let y0 = c.y - 190.0 * u;
         for r in 0..5 {
-            let n = if r < 4 { 10 } else { 4 };
-            let w = if r < 4 { cell } else { cell * 2.5 };
+            let n = if r < 4 { 10 } else { 5 };
+            let w = if r < 4 { cell } else { cell * 2.0 };
             for col in 0..n {
                 let rr = Rect::from_min_size(Pos2::new(x0 + col as f32 * w, y0 + r as f32 * (cell + 8.0 * u)), Vec2::new(w - 8.0 * u, cell));
                 let sel = self.osk == (r, col);
                 p.rect_filled(rr, cr(16.0 * u), if sel { Color32::WHITE } else { Color32::from_white_alpha(20) });
                 let label = if r < 4 {
                     let ch = OSK_ROWS[r].chars().nth(col).unwrap();
-                    if ch == ' ' { "␣".to_string() } else { ch.to_string() }
+                    if ch == ' ' { "␣".to_string() } else if self.osk_caps > 0 { ch.to_ascii_uppercase().to_string() } else { ch.to_ascii_lowercase().to_string() }
                 } else {
-                    ["⌫ Apagar", "Espaço", "Limpar", "Concluir"][col].to_string()
+                    let shift = ["abc", "Abc", "ABC"][self.osk_caps as usize % 3];
+                    [shift, "⌫ Apagar", "Espaço", "Limpar", "Concluir"][col].to_string()
                 };
-                text(p, rr.center(), Align2::CENTER_CENTER, &label, bold(30.0 * u), if sel { Color32::from_rgb(14, 14, 24) } else { Color32::WHITE });
+                // teclas que não valem num nome de usuário ficam apagadas
+                let off = self.osk_name.is_some() && r < 4 && OSK_ROWS[r].chars().nth(col).map_or(false, |c| !(c.is_ascii_alphanumeric() || c == ' '));
+                text(p, rr.center(), Align2::CENTER_CENTER, &label, bold(30.0 * u), if sel { Color32::from_rgb(14, 14, 24) } else if off { Color32::from_white_alpha(60) } else { Color32::WHITE });
                 if ui.interact(rr, egui::Id::new(("osk", r, col)), Sense::click()).clicked() {
                     self.osk = (r, col);
                     self.osk_press();

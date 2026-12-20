@@ -119,12 +119,14 @@ pub struct App {
     pub(crate) osk_name: Option<usize>,
     pub(crate) profile_tried: bool,
     pub(crate) onboarding: bool,
+    /// Maiúsculas no teclado da tela: 0 não, 1 só a próxima letra, 2 travado.
+    pub(crate) osk_caps: u8,
     pub(crate) setup_rx: Option<Receiver<()>>,
     pub(crate) pending_launch: Option<usize>,
     pub(crate) updates: Vec<crate::updates::Update>,
     pub(crate) updates_rx: Option<Receiver<(Vec<crate::updates::Update>, Vec<(String, String)>)>>,
     pub(crate) store_icons: HashMap<&'static str, TextureHandle>,
-    pub(crate) last_dir: Option<(Act, Instant)>,
+    pub(crate) last_act: Option<(Act, Instant)>,
     pub(crate) store_sel: usize,
     pub(crate) store_info: HashMap<String, Result<crate::store::Release, String>>,
     pub(crate) store_info_rx: Option<Receiver<(String, Result<crate::store::Release, String>)>>,
@@ -244,7 +246,7 @@ impl App {
             accent: [90.0, 80.0, 220.0], frame: 0, want_quit: false,
             ctx: ctx.clone(), browser: Browser::new(), osk: (0, 0), menu_sel: 0, menu_game: 0, pause_sel: 0, pause_at: Instant::now(),
             exit_tx, exit_rx, sig_rx, running_flag, cloud_tx, cloud_rx,
-            relaunch_tx, relaunch_rx, profile_tx, profile_rx, closing: false, skip_kill: false, quiet_until: None, cloud_check: Instant::now(), cloud_boot: false, osk_name: None, profile_tried: false, onboarding: false, setup_rx: None, pending_launch: None, updates: vec![], updates_rx: None, store_icons: HashMap::new(), last_dir: None, store_sel: 0, store_info: HashMap::new(), store_info_rx: None, store_prog: None, store_rx: None, store_err: HashMap::new(), splash_t0: None, splash_skip: None,
+            relaunch_tx, relaunch_rx, profile_tx, profile_rx, closing: false, skip_kill: false, quiet_until: None, cloud_check: Instant::now(), cloud_boot: false, osk_name: None, profile_tried: false, onboarding: false, osk_caps: 0, setup_rx: None, pending_launch: None, updates: vec![], updates_rx: None, store_icons: HashMap::new(), last_act: None, store_sel: 0, store_info: HashMap::new(), store_info_rx: None, store_prog: None, store_rx: None, store_err: HashMap::new(), splash_t0: None, splash_skip: None,
         };
         app.rebuild_tabs();
         app.rebuild_view(None);
@@ -923,19 +925,17 @@ impl eframe::App for App {
         self.poll_background(ctx);
         self.poll_events(ctx);
         let mut acts = self.gather_acts(ctx);
-        // um único toque nunca move duas posições: direções iguais que chegam coladas (controle + tecla simulada, ou dois eventos) viram uma só
+        // um único toque nunca vale dois: ações iguais que chegam coladas (controle + tecla simulada, ou dois eventos) viram uma só
         {
             let now = Instant::now();
             let mut keep = Vec::with_capacity(acts.len());
             for a in acts.drain(..) {
-                if matches!(a, Act::Up | Act::Down | Act::Left | Act::Right) {
-                    if let Some((la, lt)) = self.last_dir {
-                        if la == a && now.duration_since(lt) < Duration::from_millis(40) {
-                            continue;
-                        }
+                if let Some((la, lt)) = self.last_act {
+                    if la == a && now.duration_since(lt) < Duration::from_millis(40) {
+                        continue;
                     }
-                    self.last_dir = Some((a, now));
                 }
+                self.last_act = Some((a, now));
                 keep.push(a);
             }
             acts = keep;
@@ -1334,7 +1334,7 @@ impl App {
             Screen::Store => &[("A", "Baixar e instalar"), ("B", "Voltar")],
             Screen::Settings => &[("A", "Selecionar"), ("◄►", "Alterar"), ("B", "Voltar"), ("Y", "Limpar emulador")],
             Screen::Browser => &[("A", "Abrir"), ("B", "Subir"), ("Y", "Usar pasta atual"), ("X", "Usar destacada")],
-            Screen::Osk => &[("A", "Digitar"), ("B", "Apagar"), ("X", "Espaço"), ("START", "Concluir")],
+            Screen::Osk => &[("A", "Digitar"), ("B", "Apagar"), ("X", "Espaço"), ("Y", "Maiúsculas"), ("START", "Concluir")],
             Screen::GameMenu => &[("A", "Selecionar"), ("◄►", "Alterar"), ("B", "Voltar")],
             Screen::Pause => &[("A", "Selecionar"), ("B", "Voltar ao jogo")],
         };
