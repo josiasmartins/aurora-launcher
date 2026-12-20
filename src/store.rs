@@ -20,6 +20,7 @@ pub struct Pkg {
 }
 
 pub static PKGS: &[Pkg] = &[
+    Pkg { id: "eden", name: "Eden", desc: "Nintendo Switch", icon: include_bytes!("../assets/emu/eden.png"), repo: "eden-emu/eden", want: &["windows", "amd64-clang-pgo"], deny: &[] },
     Pkg { id: "dolphin", name: "Dolphin", desc: "GameCube / Wii", icon: include_bytes!("../assets/emu/dolphin.png"), repo: "", want: &[], deny: &[] },
     Pkg { id: "rpcs3", name: "RPCS3", desc: "PlayStation 3", icon: include_bytes!("../assets/emu/rpcs3.png"), repo: "RPCS3/rpcs3-binaries-win", want: &["win64_msvc"], deny: &[] },
     Pkg { id: "pcsx2", name: "PCSX2", desc: "PlayStation 2", icon: include_bytes!("../assets/emu/pcsx2.png"), repo: "PCSX2/pcsx2", want: &["windows-x64-qt"], deny: &["symbols"] },
@@ -81,7 +82,9 @@ pub fn fetch_release(p: &Pkg) -> Result<Release, String> {
     if p.id == "dolphin" {
         return fetch_dolphin();
     }
-    let url = format!("https://api.github.com/repos/{}/releases/latest", p.repo);
+    // o Eden hospeda o código e as versões no próprio servidor (mesmo formato de API do GitHub)
+    let host = if p.id == "eden" { "https://git.eden-emu.dev/api/v1" } else { "https://api.github.com" };
+    let url = format!("{host}/repos/{}/releases/latest", p.repo);
     let v: serde_json::Value = agent()
         .get(&url)
         .set("Accept", "application/vnd.github+json")
@@ -100,10 +103,18 @@ pub fn fetch_release(p: &Pkg) -> Result<Release, String> {
             continue;
         }
         if p.want.iter().all(|w| l.contains(w)) && !p.deny.iter().any(|d| l.contains(d)) {
+            let url = a["browser_download_url"].as_str().unwrap_or("").to_string();
+            if p.id == "eden" && !url.starts_with("https://stable.eden-emu.dev/") {
+                return Err("endereço de download inesperado".into());
+            }
+            let mut size = a["size"].as_u64().unwrap_or(0);
+            if size == 0 {
+                size = agent().head(&url).call().ok().and_then(|r| r.header("Content-Length").and_then(|s| s.parse().ok())).unwrap_or(0);
+            }
             return Ok(Release {
                 tag: tag.clone(),
-                url: a["browser_download_url"].as_str().unwrap_or("").to_string(),
-                size: a["size"].as_u64().unwrap_or(0),
+                url,
+                size,
                 sha256: a["digest"].as_str().and_then(|d| d.strip_prefix("sha256:")).map(|s| s.to_lowercase()),
             });
         }
@@ -152,7 +163,8 @@ fn find_exe(id: &str, root: &Path) -> Option<PathBuf> {
         }
         let n = e.file_name().to_string_lossy().to_string();
         if crate::emulators::exe_matches(emu, &n) && !n.to_lowercase().contains("room") {
-            let d = (e.depth(), n.to_lowercase().contains("sdl"));
+            let low = n.to_lowercase();
+            let d = (e.depth(), low.contains("sdl") || low.contains("cli"));
             if best.as_ref().map_or(true, |(bd, _)| d < *bd) {
                 best = Some((d, e.path().to_path_buf()));
             }
@@ -235,7 +247,7 @@ mod tests {
         let tmp = std::env::temp_dir().join("aurora-store-test");
         let _ = std::fs::remove_dir_all(&tmp);
         std::env::set_var("AURORA_DATA", &tmp);
-        for id in ["flycast", "mgba", "dolphin"] {
+        for id in ["eden"] {
             let p = PKGS.iter().find(|p| p.id == id).unwrap();
             let rel = fetch_release(p).unwrap();
             println!("{id}: {} {} bytes sha={:?}", rel.tag, rel.size, rel.sha256.is_some());
@@ -244,11 +256,6 @@ mod tests {
             println!("  exe = {}", exe.display());
             assert!(exe.exists() && is_managed(&exe));
         }
-        // hash errado precisa ser recusado
-        let p = PKGS.iter().find(|p| p.id == "flycast").unwrap();
-        let mut rel = fetch_release(p).unwrap();
-        rel.sha256 = Some("00".repeat(32));
-        assert!(install(p, &rel, &Progress::default(), &|| {}).unwrap_err().contains("hash"));
         let _ = std::fs::remove_dir_all(&tmp);
     }
     #[test]

@@ -288,7 +288,7 @@ impl App {
         p.rect_filled(rect, 0.0, Color32::from_rgba_unmultiplied(6, 6, 12, 252));
         let panel = Rect::from_center_size(Pos2::new(rect.center().x, rect.center().y - 10.0 * u), Vec2::new(1280.0 * u, 820.0 * u));
         text(p, Pos2::new(panel.left(), panel.top() - 14.0 * u), Align2::LEFT_BOTTOM, "Loja de emuladores", bold(48.0 * u), Color32::WHITE);
-        text(p, Pos2::new(panel.right(), panel.top() - 22.0 * u), Align2::RIGHT_BOTTOM, "Versões oficiais, direto do GitHub de cada projeto", reg(20.0 * u), Color32::from_gray(150));
+        text(p, Pos2::new(panel.right(), panel.top() - 22.0 * u), Align2::RIGHT_BOTTOM, "Versões oficiais, direto da fonte de cada projeto", reg(20.0 * u), Color32::from_gray(150));
         let row_h = 76.0 * u;
         let vis = ((panel.height() / row_h) as usize).max(3);
         let total = crate::store::PKGS.len();
