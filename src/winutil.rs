@@ -73,6 +73,33 @@ pub fn process_running(exe_name: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// Fecha todas as instâncias de um executável: primeiro com educação, depois à força.
+pub fn close_by_name(name: &str) {
+    use std::os::windows::process::CommandExt;
+    let tk = |force: bool| {
+        let mut c = std::process::Command::new("taskkill");
+        c.args(["/IM", name, "/T"]);
+        if force {
+            c.arg("/F");
+        }
+        let _ = c.creation_flags(0x0800_0000).output();
+    };
+    let wait = |secs: u32| {
+        for _ in 0..secs * 4 {
+            if !process_running(name) {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
+        !process_running(name)
+    };
+    tk(false);
+    if !wait(8) {
+        tk(true);
+        wait(4);
+    }
+}
+
 /// Botões de todos os controles XInput (funciona mesmo com outra janela em primeiro plano).
 /// Bits: START = 0x0010, BACK/SELECT = 0x0020, GUIDE = 0x0400 (só via API não documentada).
 pub fn xinput_buttons() -> u16 {

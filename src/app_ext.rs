@@ -100,6 +100,11 @@ impl App {
         if self.exit_rx.try_recv().is_ok() {
             self.handle_exit(ctx);
         }
+        while let Ok(i) = self.relaunch_rx.try_recv() {
+            self.closing = false;
+            self.skip_kill = true;
+            self.launch(ctx, i);
+        }
         while let Ok(m) = self.cloud_rx.try_recv() {
             self.toast(m);
         }

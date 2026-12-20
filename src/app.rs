@@ -104,6 +104,10 @@ pub struct App {
     pub(crate) running_flag: Arc<AtomicBool>,
     pub(crate) cloud_tx: crossbeam_channel::Sender<String>,
     pub(crate) cloud_rx: Receiver<String>,
+    pub(crate) relaunch_tx: crossbeam_channel::Sender<usize>,
+    pub(crate) relaunch_rx: Receiver<usize>,
+    pub(crate) closing: bool,
+    pub(crate) skip_kill: bool,
 }
 
 pub(crate) fn now_secs() -> u64 {
@@ -186,6 +190,7 @@ impl App {
         let (exit_tx, exit_rx) = unbounded();
         let (sig_tx, sig_rx) = unbounded();
         let (cloud_tx, cloud_rx) = unbounded();
+        let (relaunch_tx, relaunch_rx) = unbounded();
         let running_flag = Arc::new(AtomicBool::new(false));
         crate::app_ext::spawn_watcher(ctx.clone(), sig_tx, running_flag.clone());
         if cfg.cloud_dir.is_none() {
@@ -212,6 +217,7 @@ impl App {
             accent: [90.0, 80.0, 220.0], frame: 0, want_quit: false,
             ctx: ctx.clone(), browser: Browser::new(), osk: (0, 0), menu_sel: 0, menu_game: 0, pause_sel: 0, pause_at: Instant::now(),
             exit_tx, exit_rx, sig_rx, running_flag, cloud_tx, cloud_rx,
+            relaunch_tx, relaunch_rx, closing: false, skip_kill: false,
         };
         app.rebuild_tabs();
         app.rebuild_view(None);
@@ -413,12 +419,32 @@ impl App {
             self.toast(format!("Emulador não encontrado para {} ({}). Abra Configurações (Start).", sys.name, names.join(" / ")));
             return;
         };
-        // emuladores de instância única (RPCS3 etc.) não abrem se já houver outro jogo rodando
+        // emuladores de instância única (RPCS3 etc.): se já houver um aberto (ou travado), o Aurora o fecha
         if let Some(name) = exe.file_name().map(|n| n.to_string_lossy().to_string()) {
             if crate::winutil::process_running(&name) {
-                self.toast(format!("{} já está aberto (talvez travado). Feche a janela dele no Windows e tente de novo.", emu.name));
+                if self.skip_kill {
+                    self.skip_kill = false;
+                    self.toast(format!("Não consegui fechar o {} anterior. Feche-o pelo Gerenciador de Tarefas.", emu.name));
+                    return;
+                }
+                if self.closing {
+                    return;
+                }
+                self.closing = true;
+                self.toast(format!("Fechando o {} anterior para abrir este jogo…", emu.name));
+                let (tx, c2) = (self.relaunch_tx.clone(), ctx.clone());
+                let lock = exe.parent().map(|d| d.join("RPCS3.buf"));
+                std::thread::spawn(move || {
+                    crate::winutil::close_by_name(&name);
+                    if let Some(l) = lock {
+                        let _ = std::fs::remove_file(l); // trava deixada por fechamento forçado
+                    }
+                    let _ = tx.send(idx);
+                    c2.request_repaint();
+                });
                 return;
             }
+            self.skip_kill = false;
         }
         // gráficos: perfil do jogo ou global
         let eff = g.gfx.unwrap_or(self.cfg.gfx_global);
