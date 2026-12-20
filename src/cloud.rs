@@ -52,9 +52,22 @@ pub fn save_dirs(emu: &str, exe: &Path) -> Vec<(String, PathBuf)> {
             v.push(("savedata".into(), if p.exists() { p } else { appdata().join("shadPS4/savedata") }));
         }
         "xenia" => v.push(("content".into(), dir.join("content"))),
+        "dolphin" => {
+            if let Some(u) = crate::dolphin::user_dir(exe) {
+                v.push(("GC".into(), u.join("GC")));
+                v.push(("Wii-title".into(), u.join("Wii").join("title")));
+            }
+        }
+        "duckstation" => {
+            if let Some(d) = crate::duck::data_dir(exe) {
+                v.push(("memcards".into(), d.join("memcards")));
+            }
+        }
         _ => {}
     }
-    v.into_iter().filter(|(_, p)| p.parent().map_or(false, |x| x.exists())).collect()
+    // Dolphin e DuckStation criam as pastas no primeiro uso; a restauração precisa poder criá-las
+    let makes_dirs = matches!(emu, "dolphin" | "duckstation");
+    v.into_iter().filter(|(_, p)| makes_dirs || p.parent().map_or(false, |x| x.exists())).collect()
 }
 
 fn mtime(p: &Path) -> SystemTime {
@@ -215,6 +228,35 @@ pub fn restore_everything(t: &Target, emus: &[(String, PathBuf)]) -> Result<(usi
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Envia o save real do Dolphin do Simpsons (AURORA_CLOUD = pasta do OneDrive, AURORA_DOLPHIN = Dolphin.exe).
+    #[test]
+    #[ignore]
+    fn real_dolphin_backup() {
+        let cloud = PathBuf::from(std::env::var("AURORA_CLOUD").unwrap());
+        let exe = PathBuf::from(std::env::var("AURORA_DOLPHIN").unwrap());
+        let g = GameRef { system: "GameCube".into(), title: "Simpsons, The - Hit & Run".into(), code: None };
+        println!("copiados: {}", backup(&cloud, "dolphin", &exe, &g));
+    }
+
+    #[test]
+    fn dolphin_and_duckstation_roundtrip() {
+        let t = std::env::temp_dir().join(format!("aurora-cloud-dd-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&t);
+        let exe = t.join("dolphin").join("Dolphin.exe");
+        let card = t.join("dolphin/User/GC/USA/Card A");
+        std::fs::create_dir_all(&card).unwrap();
+        std::fs::write(t.join("dolphin/portable.txt"), b"").unwrap();
+        std::fs::write(card.join("save.gci"), b"gc").unwrap();
+        let drive = t.join("OneDrive");
+        let g = GameRef { system: "GameCube".into(), title: "Jogo".into(), code: None };
+        assert_eq!(backup(&drive, "dolphin", &exe, &g), 1);
+        assert!(drive.join("Aurora/Saves/GameCube/_Compartilhado/dolphin/GC/USA/Card A/save.gci").exists());
+        std::fs::remove_dir_all(t.join("dolphin/User")).unwrap();
+        assert_eq!(restore(&drive, "dolphin", &exe, &g), 1);
+        assert_eq!(std::fs::read(card.join("save.gci")).unwrap(), b"gc");
+        let _ = std::fs::remove_dir_all(&t);
+    }
 
     #[test]
     fn roundtrip() {

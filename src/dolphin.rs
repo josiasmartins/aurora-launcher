@@ -2,7 +2,7 @@
 use std::path::{Path, PathBuf};
 use windows_sys::Win32::UI::Input::XboxController::{XInputGetState, XINPUT_STATE};
 
-fn user_dir(exe: &Path) -> Option<PathBuf> {
+pub(crate) fn user_dir(exe: &Path) -> Option<PathBuf> {
     let beside = exe.parent()?;
     if beside.join("portable.txt").is_file() {
         return Some(beside.join("User"));
