@@ -130,6 +130,22 @@ pub fn install_firmware(exe: &Path, work: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Motivo da falha lido do log do Vita3K, em português (None se o log não explica).
+pub fn failure_reason(exe: &Path) -> Option<String> {
+    let log = std::fs::read_to_string(exe.parent()?.join("vita3k.log")).ok()?;
+    reason_from_log(&log)
+}
+
+pub(crate) fn reason_from_log(log: &str) -> Option<String> {
+    if log.contains("Vitamin dump") {
+        return Some("Esse jogo é um \"dump Vitamin\", formato que o Vita3K não aceita. Refaça a extração com NoNpDrm ou FAGDec (VitaShell).".into());
+    }
+    if log.contains("needs an installed app") {
+        return Some("O Vita3K não conseguiu instalar esse jogo. Veja o arquivo vita3k.log na pasta dele.".into());
+    }
+    None
+}
+
 /// Argumentos para abrir o jogo: já instalado abre pelo código; senão o Vita3K instala e abre.
 pub fn launch_args(exe: &Path, game: &Path, fullscreen: bool) -> Vec<std::ffi::OsString> {
     let mut a: Vec<std::ffi::OsString> = vec!["--frontend".into(), "sdl".into()];
@@ -170,6 +186,13 @@ pub(crate) mod tests {
         out.extend(keys);
         out.extend(data);
         out
+    }
+
+    #[test]
+    fn explains_vitamin_dump() {
+        let log = "[C] [get_archive_contents_path]: A Vitamin dump was detected, aborting installation...\n[E] [main]: The SDL frontend needs an installed app to run";
+        assert!(reason_from_log(log).unwrap().contains("Vitamin"));
+        assert!(reason_from_log("tudo certo").is_none());
     }
 
     #[test]

@@ -207,7 +207,8 @@ impl App {
         }
         ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         if secs < 4 {
-            self.toast("O emulador fechou logo ao abrir. Verifique o caminho em Configurações.");
+            let why = if r.emu == "vita3k" { crate::vita::failure_reason(&r.exe) } else { None };
+            self.toast(why.unwrap_or_else(|| "O emulador fechou logo ao abrir. Verifique o caminho em Configurações.".to_string()));
         } else if self.cfg.cloud_auto && self.cloud_target().is_some() {
             if self.games.get(r.game).map_or(false, |g| g.cloud_on()) {
                 let gr = self.game_ref(r.game);
