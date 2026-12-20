@@ -65,14 +65,19 @@ fn mtime(p: &Path) -> SystemTime {
 }
 
 /// Copia apenas arquivos mais novos (nunca apaga nada). Devolve quantos copiou.
-fn mirror(src: &Path, dst: &Path) -> usize {
+fn mirror(src: &Path, dst: &Path, only: Option<&str>) -> usize {
     let mut n = 0;
     let Ok(rd) = std::fs::read_dir(src) else { return 0 };
     for e in rd.flatten() {
         let p = e.path();
+        if let Some(o) = only {
+            if !e.file_name().to_string_lossy().starts_with(o) {
+                continue;
+            }
+        }
         let target = dst.join(e.file_name());
         if p.is_dir() {
-            n += mirror(&p, &target);
+            n += mirror(&p, &target, None);
         } else if !target.exists() || mtime(&p) > mtime(&target) {
             if let Some(par) = target.parent() {
                 let _ = std::fs::create_dir_all(par);
@@ -85,14 +90,118 @@ fn mirror(src: &Path, dst: &Path) -> usize {
     n
 }
 
-fn root(cloud: &Path, emu: &str) -> PathBuf {
-    cloud.join("Aurora").join("Saves").join(emu)
+/// Identifica o jogo na nuvem: Aurora/Saves/<Console>/<Jogo>/
+#[derive(Clone, Debug)]
+pub struct GameRef {
+    pub system: String,
+    pub title: String,
+    pub code: Option<String>,
 }
 
-pub fn backup(cloud: &Path, emu: &str, exe: &Path) -> usize {
-    save_dirs(emu, exe).iter().map(|(l, p)| mirror(p, &root(cloud, emu).join(l))).sum()
+fn safe(n: &str) -> String {
+    let s: String = n.chars().map(|c| if "\\/:*?\"<>|".contains(c) || c.is_control() { '_' } else { c }).collect();
+    let s = s.trim().trim_end_matches('.').trim().to_string();
+    if s.is_empty() { "Sem nome".into() } else { s }
 }
 
-pub fn restore(cloud: &Path, emu: &str, exe: &Path) -> usize {
-    save_dirs(emu, exe).iter().map(|(l, p)| mirror(&root(cloud, emu).join(l), p)).sum()
+fn game_root(cloud: &Path, g: &GameRef) -> PathBuf {
+    cloud.join("Aurora").join("Saves").join(safe(&g.system)).join(safe(&g.title))
+}
+
+/// Só RPCS3 e PPSSPP guardam os saves em pastas/arquivos nomeados pelo código do jogo.
+fn filter_for<'a>(emu: &str, label: &str, code: Option<&'a str>) -> Option<&'a str> {
+    match (emu, label) {
+        ("rpcs3", "savedata") | ("ppsspp", _) => code,
+        _ => None,
+    }
+}
+
+/// Envia os saves do jogo para a nuvem e grava um manifesto legível.
+pub fn backup(cloud: &Path, emu: &str, exe: &Path, g: &GameRef) -> usize {
+    let root = game_root(cloud, g);
+    let n = save_dirs(emu, exe).iter().map(|(l, p)| mirror(p, &root.join(emu).join(l), filter_for(emu, l, g.code.as_deref()))).sum();
+    let when = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
+    let m = format!(
+        "{{\n  \"jogo\": {:?},\n  \"console\": {:?},\n  \"emulador\": {:?},\n  \"codigo\": {:?},\n  \"ultimo_backup\": {:?}\n}}\n",
+        g.title, g.system, emu, g.code.clone().unwrap_or_default(), when
+    );
+    let _ = std::fs::create_dir_all(&root);
+    let _ = std::fs::write(root.join("aurora.json"), m);
+    n
+}
+
+/// Traz da nuvem os saves de um jogo para o emulador.
+pub fn restore(cloud: &Path, emu: &str, exe: &Path, g: &GameRef) -> usize {
+    let root = game_root(cloud, g);
+    save_dirs(emu, exe).iter().map(|(l, p)| mirror(&root.join(emu).join(l), p, filter_for(emu, l, g.code.as_deref()))).sum()
+}
+
+fn json_field(t: &str, key: &str) -> Option<String> {
+    let k = format!("\"{key}\":");
+    let i = t.find(&k)? + k.len();
+    let rest = t[i..].trim_start().strip_prefix('"')?;
+    let mut out = String::new();
+    let mut esc = false;
+    for c in rest.chars() {
+        if esc {
+            out.push(c);
+            esc = false;
+        } else if c == '\\' {
+            esc = true;
+        } else if c == '"' {
+            return Some(out);
+        } else {
+            out.push(c);
+        }
+    }
+    None
+}
+
+/// Lista o que existe na nuvem: (console, jogo, emulador, código).
+pub fn list_cloud(cloud: &Path) -> Vec<(GameRef, String)> {
+    let mut v = vec![];
+    let base = cloud.join("Aurora").join("Saves");
+    let Ok(sys) = std::fs::read_dir(&base) else { return v };
+    for s in sys.flatten().filter(|e| e.path().is_dir()) {
+        let Ok(games) = std::fs::read_dir(s.path()) else { continue };
+        for g in games.flatten().filter(|e| e.path().is_dir()) {
+            let Ok(t) = std::fs::read_to_string(g.path().join("aurora.json")) else { continue };
+            let (Some(emu), title) = (json_field(&t, "emulador"), json_field(&t, "jogo")) else { continue };
+            let code = json_field(&t, "codigo").filter(|c| !c.is_empty());
+            v.push((GameRef { system: s.file_name().to_string_lossy().to_string(), title: title.unwrap_or_else(|| g.file_name().to_string_lossy().to_string()), code }, emu));
+        }
+    }
+    v
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn roundtrip() {
+        let t = std::env::temp_dir().join("aurora-cloud-test");
+        let _ = std::fs::remove_dir_all(&t);
+        let emu = t.join("rpcs3");
+        let sd = emu.join("dev_hdd0/home/00000001/savedata");
+        std::fs::create_dir_all(sd.join("BLUS30769-AUTO")).unwrap();
+        std::fs::create_dir_all(sd.join("BLUS99999-OUTRO")).unwrap();
+        std::fs::write(sd.join("BLUS30769-AUTO/DATA.BIN"), b"bleach").unwrap();
+        std::fs::write(sd.join("BLUS99999-OUTRO/DATA.BIN"), b"outro").unwrap();
+        let drive = t.join("Meu Drive");
+        std::fs::create_dir_all(&drive).unwrap();
+        let exe = emu.join("rpcs3.exe");
+        let g = GameRef { system: "PlayStation 3".into(), title: "BLEACH: Soul Resurreccion".into(), code: Some("BLUS30769".into()) };
+        assert_eq!(backup(&drive, "rpcs3", &exe, &g), 1, "só o save do jogo");
+        let man = drive.join("Aurora/Saves/PlayStation 3/BLEACH_ Soul Resurreccion/aurora.json");
+        println!("{}", std::fs::read_to_string(&man).unwrap());
+        let l = list_cloud(&drive);
+        assert_eq!(l.len(), 1);
+        assert_eq!(l[0].0.title, "BLEACH: Soul Resurreccion");
+        assert_eq!(l[0].0.code.as_deref(), Some("BLUS30769"));
+        std::fs::remove_dir_all(sd.join("BLUS30769-AUTO")).unwrap();
+        assert_eq!(restore(&drive, "rpcs3", &exe, &l[0].0), 1);
+        assert_eq!(std::fs::read(sd.join("BLUS30769-AUTO/DATA.BIN")).unwrap(), b"bleach");
+        let _ = std::fs::remove_dir_all(&t);
+    }
 }

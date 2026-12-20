@@ -49,6 +49,9 @@ pub enum MI {
     System,
     Cover,
     Hide,
+    Cloud,
+    CloudUp,
+    CloudDown,
     Close,
 }
 
@@ -108,6 +111,15 @@ impl App {
         while let Ok(m) = self.cloud_rx.try_recv() {
             self.toast(m);
         }
+        // conecta sozinho assim que o Google Drive aparecer (ex.: logo após instalar e entrar na conta)
+        if self.cfg.cloud_dir.as_ref().map_or(true, |p| !p.is_dir()) && self.cloud_check.elapsed() > Duration::from_secs(5) {
+            self.cloud_check = Instant::now();
+            if let Some(d) = cloud::detect_drive() {
+                self.cfg.cloud_dir = Some(d);
+                self.cfg.save();
+                self.toast("Google Drive conectado");
+            }
+        }
     }
 
     fn handle_exit(&mut self, ctx: &Context) {
@@ -132,16 +144,34 @@ impl App {
         if secs < 4 {
             self.toast("O emulador fechou logo ao abrir. Verifique o caminho em Configurações.");
         } else if self.cfg.cloud_auto && self.cfg.cloud_dir.is_some() {
-            self.cloud_job(false, vec![(r.emu.to_string(), r.exe.clone())], false);
+            if self.games.get(r.game).map_or(false, |g| g.cloud) {
+                let gr = self.game_ref(r.game);
+                self.cloud_job(false, vec![(r.emu.to_string(), r.exe.clone(), gr)], false);
+            }
         }
     }
 
     // ---------------- nuvem ----------------
-    pub(crate) fn all_emus(&self) -> Vec<(String, PathBuf)> {
-        emulators::EMUS.iter().filter_map(|e| self.cfg.emu_path(e.id).map(|p| (e.id.to_string(), p))).collect()
+    pub(crate) fn game_ref(&self, gi: usize) -> cloud::GameRef {
+        let g = &self.games[gi];
+        cloud::GameRef { system: g.sys().name.to_string(), title: g.title.clone(), code: library::game_code(g) }
     }
 
-    pub(crate) fn cloud_job(&mut self, restore: bool, emus: Vec<(String, PathBuf)>, announce: bool) {
+    /// Emulador que abre o jogo (preferido pelo sistema) com o caminho do exe.
+    pub(crate) fn emu_for(&self, gi: usize) -> Option<(String, PathBuf)> {
+        let sys = self.games[gi].sys();
+        sys.emus.iter().find_map(|id| self.cfg.emu_path(id).map(|p| (id.to_string(), p)))
+    }
+
+    /// Jobs de todos os jogos marcados para a nuvem.
+    pub(crate) fn cloud_jobs(&self) -> Vec<(String, PathBuf, cloud::GameRef)> {
+        (0..self.games.len())
+            .filter(|&i| self.games[i].cloud)
+            .filter_map(|i| self.emu_for(i).map(|(e, p)| (e, p, self.game_ref(i))))
+            .collect()
+    }
+
+    pub(crate) fn cloud_job(&mut self, restore: bool, emus: Vec<(String, PathBuf, cloud::GameRef)>, announce: bool) {
         let Some(dir) = self.cfg.cloud_dir.clone() else {
             self.toast("Defina a pasta do Google Drive em Configurações.");
             return;
@@ -154,9 +184,38 @@ impl App {
         std::thread::spawn(move || {
             let n: usize = emus
                 .iter()
-                .map(|(id, exe)| if restore { cloud::restore(&dir, id, exe) } else { cloud::backup(&dir, id, exe) })
+                .map(|(id, exe, g)| if restore { cloud::restore(&dir, id, exe, g) } else { cloud::backup(&dir, id, exe, g) })
                 .sum();
             let _ = tx.send(if restore { format!("Restauração concluída: {n} arquivo(s)") } else { format!("Backup na nuvem concluído: {n} arquivo(s)") });
+            ctx.request_repaint();
+        });
+    }
+
+    /// Baixa da nuvem os saves de TODOS os jogos guardados lá (serve para um PC novo).
+    pub(crate) fn cloud_restore_all(&mut self) {
+        let Some(dir) = self.cfg.cloud_dir.clone() else {
+            self.toast("Conecte o Google Drive primeiro.");
+            return;
+        };
+        self.toast("Baixando saves da nuvem…");
+        let emus: Vec<(String, PathBuf)> = emulators::EMUS.iter().filter_map(|e| self.cfg.emu_path(e.id).map(|p| (e.id.to_string(), p))).collect();
+        let (tx, ctx) = (self.cloud_tx.clone(), self.ctx.clone());
+        std::thread::spawn(move || {
+            let (mut games, mut files, mut sem_emu) = (0, 0, 0);
+            for (g, emu) in cloud::list_cloud(&dir) {
+                match emus.iter().find(|(id, _)| *id == emu) {
+                    Some((_, exe)) => {
+                        files += cloud::restore(&dir, &emu, exe, &g);
+                        games += 1;
+                    }
+                    None => sem_emu += 1,
+                }
+            }
+            let mut m = format!("Nuvem: {games} jogo(s) verificados, {files} arquivo(s) baixados");
+            if sem_emu > 0 {
+                m += &format!(" ({sem_emu} sem o emulador instalado)");
+            }
+            let _ = tx.send(m);
             ctx.request_repaint();
         });
     }
@@ -468,6 +527,11 @@ impl App {
                 v.push((MI::GfxVsync, "   VSync".into(), x.vsync_label().into()));
             }
         }
+        v.push((MI::Cloud, "Salvar na nuvem (Google Drive)".into(), if g.cloud { "Ligado".into() } else { "Desligado".into() }));
+        if g.cloud {
+            v.push((MI::CloudUp, "   Enviar saves agora".into(), String::new()));
+            v.push((MI::CloudDown, "   Baixar saves da nuvem".into(), String::new()));
+        }
         v.push((MI::System, "Sistema (corrigir se estiver errado)".into(), g.sys().name.into()));
         v.push((MI::Cover, "Buscar a capa novamente".into(), String::new()));
         v.push((MI::Hide, "Ocultar da biblioteca".into(), String::new()));
@@ -515,6 +579,32 @@ impl App {
                             }
                         }
                         library::save(&self.games);
+                    }
+                    MI::Cloud => {
+                        self.games[gi].cloud = !self.games[gi].cloud;
+                        library::save(&self.games);
+                        if self.games[gi].cloud {
+                            if self.cfg.cloud_dir.is_none() {
+                                self.cfg.cloud_dir = cloud::detect_drive();
+                                self.cfg.save();
+                            }
+                            if self.cfg.cloud_dir.is_some() {
+                                self.toast("Saves deste jogo serão salvos no Google Drive");
+                            } else {
+                                self.toast("Ligado. Falta conectar o Google Drive: Configurações → Conectar Google Drive");
+                            }
+                        } else {
+                            self.toast("Este jogo não usa mais a nuvem");
+                        }
+                    }
+                    MI::CloudUp | MI::CloudDown => {
+                        match self.emu_for(gi) {
+                            Some((e, p)) => {
+                                let gr = self.game_ref(gi);
+                                self.cloud_job(item == MI::CloudDown, vec![(e, p, gr)], true);
+                            }
+                            None => self.toast("Emulador deste jogo não encontrado."),
+                        }
                     }
                     MI::System => {
                         let list = systems::SYSTEMS;
@@ -603,8 +693,10 @@ impl App {
                 }
                 PI::Backup => {
                     if let Some(r) = &self.running {
-                        let e = vec![(r.emu.to_string(), r.exe.clone())];
-                        self.cloud_job(false, e, true);
+                        if self.games.get(r.game).is_some() {
+                            let e = vec![(r.emu.to_string(), r.exe.clone(), self.game_ref(r.game))];
+                            self.cloud_job(false, e, true);
+                        }
                     }
                 }
             },

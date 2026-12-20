@@ -28,6 +28,9 @@ pub struct Game {
     pub sys_locked: bool,
     #[serde(default)]
     pub hidden: bool,
+    /// Sincroniza os saves deste jogo com o Google Drive.
+    #[serde(default)]
+    pub cloud: bool,
 }
 
 impl Game {
@@ -91,6 +94,10 @@ pub fn read_sfo_title(path: &Path) -> Option<String> {
 }
 
 fn sfo_title_bytes(d: &[u8]) -> Option<String> {
+    sfo_get(d, "TITLE")
+}
+
+fn sfo_get(d: &[u8], key: &str) -> Option<String> {
     if d.len() < 20 || &d[0..4] != b"\0PSF" {
         return None;
     }
@@ -106,7 +113,7 @@ fn sfo_title_bytes(d: &[u8]) -> Option<String> {
         let len = u32le(e + 4);
         let doff = dt + u32le(e + 12);
         let kend = d[koff.min(d.len())..].iter().position(|&b| b == 0)? + koff;
-        if &d[koff..kend] == b"TITLE" && doff + len <= d.len() {
+        if &d[koff..kend] == key.as_bytes() && doff + len <= d.len() {
             let raw = &d[doff..doff + len];
             let end = raw.iter().position(|&b| b == 0).unwrap_or(raw.len());
             let t = String::from_utf8_lossy(&raw[..end]).replace('\n', " ");
@@ -236,7 +243,7 @@ pub fn scan(dirs: &[PathBuf], previous: &[Game]) -> Vec<Game> {
     let mut out: HashMap<String, Game> = HashMap::new();
     let mut push = |path: PathBuf, sys: &str, title: String, cover: Option<PathBuf>| {
         let id = game_id(&path);
-        let mut g = Game { id: id.clone(), path, title, system: sys.to_string(), local_cover: cover, favorite: false, last_played: 0, play_secs: 0, gfx: None, sys_locked: false, hidden: false };
+        let mut g = Game { id: id.clone(), path, title, system: sys.to_string(), local_cover: cover, favorite: false, last_played: 0, play_secs: 0, gfx: None, sys_locked: false, hidden: false, cloud: false };
         if let Some(p) = prev.get(id.as_str()) {
             g.favorite = p.favorite;
             g.last_played = p.last_played;
@@ -450,7 +457,8 @@ mod tests {
                 let sniff = sniff_iso(&p);
                 let icon = iso_read(&p, "PS3_GAME/ICON0.PNG", 8 << 20).map(|b| b.len());
                 let title = iso_read(&p, "PS3_GAME/PARAM.SFO", 1 << 20).and_then(|b| sfo_title_bytes(&b));
-                println!("{:?} sniff={:?} icon={:?} title={:?}", p.file_name().unwrap(), sniff, icon, title);
+                let code = iso_read(&p, "PS3_GAME/PARAM.SFO", 1 << 20).and_then(|b| sfo_get(&b, "TITLE_ID"));
+                println!("{:?} sniff={:?} icon={:?} title={:?} code={:?}", p.file_name().unwrap(), sniff, icon, title, code);
             }
         }
     }
@@ -461,4 +469,19 @@ fn is_wii_wad(p: &Path) -> bool {
     let Ok(mut f) = File::open(p) else { return false };
     let mut b = [0u8; 8];
     f.read_exact(&mut b).is_ok() && b[0..4] == [0, 0, 0, 0x20] && matches!(&b[4..6], b"Is" | b"ib" | b"Bk")
+}
+
+/// Código do jogo (TITLE_ID do PS3, DISC_ID do PSP), usado para separar os saves de cada jogo.
+pub fn game_code(g: &Game) -> Option<String> {
+    let (dir, key) = match g.system.as_str() {
+        "ps3" => ("PS3_GAME", "TITLE_ID"),
+        "psp" => ("PSP_GAME", "DISC_ID"),
+        _ => return None,
+    };
+    let bytes = if g.path.is_dir() {
+        std::fs::read(g.path.join(dir).join("PARAM.SFO")).or_else(|_| std::fs::read(g.path.join("PARAM.SFO"))).ok()
+    } else {
+        iso_read(&g.path, &format!("{dir}/PARAM.SFO"), 1 << 20)
+    }?;
+    sfo_get(&bytes, key).map(|c| c.trim().to_string()).filter(|c| !c.is_empty())
 }

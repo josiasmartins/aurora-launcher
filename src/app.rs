@@ -35,6 +35,7 @@ pub(crate) enum Item {
     GfxBackend,
     GfxVsync,
     CloudDir,
+    CloudPick,
     CloudAuto,
     CloudBackup,
     CloudRestore,
@@ -108,6 +109,7 @@ pub struct App {
     pub(crate) relaunch_rx: Receiver<usize>,
     pub(crate) closing: bool,
     pub(crate) quiet_until: Option<Instant>,
+    pub(crate) cloud_check: Instant,
     pub(crate) skip_kill: bool,
 }
 
@@ -218,7 +220,7 @@ impl App {
             accent: [90.0, 80.0, 220.0], frame: 0, want_quit: false,
             ctx: ctx.clone(), browser: Browser::new(), osk: (0, 0), menu_sel: 0, menu_game: 0, pause_sel: 0, pause_at: Instant::now(),
             exit_tx, exit_rx, sig_rx, running_flag, cloud_tx, cloud_rx,
-            relaunch_tx, relaunch_rx, closing: false, skip_kill: false, quiet_until: None,
+            relaunch_tx, relaunch_rx, closing: false, skip_kill: false, quiet_until: None, cloud_check: Instant::now(),
         };
         app.rebuild_tabs();
         app.rebuild_view(None);
@@ -471,9 +473,10 @@ impl App {
             }
         }
         // saves: traz da nuvem o que estiver mais novo
-        if self.cfg.cloud_auto {
+        if self.cfg.cloud_auto && g.cloud {
             if let Some(dir) = self.cfg.cloud_dir.clone() {
-                crate::cloud::restore(&dir, emu.id, &exe);
+                let gr = self.game_ref(idx);
+                crate::cloud::restore(&dir, emu.id, &exe, &gr);
             }
         }
         match emulators::build_command(&exe, emu, sys, &g.launch_path(), self.cfg.fullscreen_games) {
@@ -637,10 +640,12 @@ impl App {
         v.push((Item::GfxScale, "Gráficos (todos os jogos): resolução".into(), gl.scale_label()));
         v.push((Item::GfxBackend, "Gráficos (todos os jogos): renderizador".into(), gl.backend_label().into()));
         v.push((Item::GfxVsync, "Gráficos (todos os jogos): VSync".into(), gl.vsync_label().into()));
-        v.push((Item::CloudDir, "Pasta do Google Drive para saves".into(), match &self.cfg.cloud_dir { Some(p) => p.display().to_string(), None => "Não encontrada — A para escolher".into() }));
-        v.push((Item::CloudAuto, "Backup automático dos saves".into(), on(self.cfg.cloud_auto)));
-        v.push((Item::CloudBackup, "Fazer backup dos saves agora".into(), String::new()));
-        v.push((Item::CloudRestore, "Restaurar saves da nuvem".into(), String::new()));
+        let n_cloud = self.games.iter().filter(|g| g.cloud).count();
+        v.push((Item::CloudDir, "Conectar Google Drive".into(), match &self.cfg.cloud_dir { Some(p) => format!("Conectado ✓  {}", p.display()), None => "Não conectado — A para conectar".into() }));
+        v.push((Item::CloudPick, "   Escolher outra pasta do Drive".into(), String::new()));
+        v.push((Item::CloudAuto, "Sincronização automática".into(), format!("{}  ({} jogo(s) marcados)", on(self.cfg.cloud_auto), n_cloud)));
+        v.push((Item::CloudBackup, "Enviar saves dos jogos marcados agora".into(), String::new()));
+        v.push((Item::CloudRestore, "Baixar da nuvem os saves de todos os jogos".into(), String::new()));
         for e in emulators::EMUS {
             let val = match self.cfg.emu_path(e.id) {
                 Some(p) => p.to_string_lossy().to_string(),
@@ -704,9 +709,24 @@ impl App {
                         self.rebuild_view(None);
                     }
                     Item::Detect => self.start_detect(ctx),
-                    Item::CloudDir => self.open_browser(BrowseMode::Folder(FolderFor::Cloud)),
-                    Item::CloudBackup => { let e = self.all_emus(); self.cloud_job(false, e, true); }
-                    Item::CloudRestore => { let e = self.all_emus(); self.cloud_job(true, e, true); }
+                    Item::CloudDir => match crate::cloud::detect_drive() {
+                        Some(d) => {
+                            self.cfg.cloud_dir = Some(d);
+                            self.cfg.save();
+                            self.toast("Google Drive conectado");
+                        }
+                        None => {
+                            // abre a página oficial; ao instalar e entrar na conta, o Aurora conecta sozinho
+                            let _ = std::process::Command::new("cmd").args(["/C", "start", "", "https://www.google.com/drive/download/"]).spawn();
+                            self.toast("Instale o Google Drive, entre na sua conta e volte: o Aurora conecta sozinho");
+                        }
+                    },
+                    Item::CloudPick => self.open_browser(BrowseMode::Folder(FolderFor::Cloud)),
+                    Item::CloudBackup => {
+                        let j = self.cloud_jobs();
+                        if j.is_empty() { self.toast("Nenhum jogo marcado. Abra um jogo (X) e ligue \"Salvar na nuvem\"."); } else { self.cloud_job(false, j, true); }
+                    }
+                    Item::CloudRestore => self.cloud_restore_all(),
                     Item::Emu(id) => self.open_browser(BrowseMode::Exe(id)),
                     Item::Close => self.screen = Screen::Home,
                     Item::Quit => self.want_quit = true,
