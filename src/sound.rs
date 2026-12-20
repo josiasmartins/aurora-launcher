@@ -97,6 +97,11 @@ pub enum Sfx {
 
 /// Tom com varredura de frequência (f0 -> f1), envelope de ataque rápido e queda exponencial.
 fn tone(buf: &mut Vec<f32>, start: f32, f0: f32, f1: f32, dur: f32, decay: f32, amp: f32) {
+    tone_a(buf, start, f0, f1, dur, decay, amp, 900.0, true);
+}
+
+/// Como `tone`, com a velocidade da subida (`attack`: menor = mais suave) e opção de brilho (2º harmônico).
+fn tone_a(buf: &mut Vec<f32>, start: f32, f0: f32, f1: f32, dur: f32, decay: f32, amp: f32, attack: f32, bright: bool) {
     let sr = RATE as f32;
     let from = (start * sr) as usize;
     let n = (dur * sr) as usize;
@@ -108,8 +113,8 @@ fn tone(buf: &mut Vec<f32>, start: f32, f0: f32, f1: f32, dur: f32, decay: f32, 
         let t = i as f32 / sr;
         let f = f0 + (f1 - f0) * (i as f32 / n as f32);
         ph += std::f32::consts::TAU * f / sr;
-        let env = (1.0 - (-t * 900.0).exp()) * (-t * decay).exp();
-        buf[from + i] += (ph.sin() + 0.25 * (ph * 2.0).sin()) * env * amp;
+        let env = (1.0 - (-t * attack).exp()) * (-t * decay).exp();
+        buf[from + i] += (ph.sin() + if bright { 0.25 * (ph * 2.0).sin() } else { 0.0 }) * env * amp;
     }
 }
 
@@ -163,11 +168,11 @@ pub fn sfx_wav(s: Sfx) -> Vec<u8> {
             tone(&mut b, 0.0, 520.0, 980.0, 0.09, 38.0, 0.45);
             tone(&mut b, 0.03, 1040.0, 1040.0, 0.06, 60.0, 0.2);
         }
-        // abrir menu: acorde curto e brilhante
+        // abrir menu: três notas (Dó-Mi-Sol) que florescem em sequência, com subida lenta (sem "estalo") e sem harmônicos ásperos
         Sfx::Open => {
-            tone(&mut b, 0.0, 523.0, 523.0, 0.2, 14.0, 0.35);
-            tone(&mut b, 0.02, 784.0, 784.0, 0.2, 14.0, 0.35);
-            tone(&mut b, 0.04, 1047.0, 1047.0, 0.2, 16.0, 0.3);
+            tone_a(&mut b, 0.00, 523.25, 523.25, 0.30, 11.0, 0.55, 100.0, false);
+            tone_a(&mut b, 0.055, 659.25, 659.25, 0.28, 12.0, 0.47, 100.0, false);
+            tone_a(&mut b, 0.11, 783.99, 783.99, 0.26, 13.0, 0.40, 100.0, false);
         }
         // favoritar: brilho em arpejo
         Sfx::Fav => {
@@ -395,6 +400,29 @@ mod tests {
             let secs = (w.len() - 44) as f32 / (super::RATE * 2) as f32;
             assert!(secs > 0.04 && secs < 0.5, "{s:?} dura {secs}s");
         }
+    }
+
+    #[test]
+    fn no_effect_clicks_or_pops() {
+        // um "estalo" é um degrau brusco entre amostras vizinhas (início sem subida, fim cortado, soma estourada)
+        for s in [super::Sfx::Move, super::Sfx::Select, super::Sfx::Back, super::Sfx::Tab, super::Sfx::Open, super::Sfx::Fav] {
+            let x = samples(&super::sfx_wav(s));
+            let step = x.windows(2).map(|w| (w[1] as i32 - w[0] as i32).abs()).max().unwrap();
+            assert!(step < 9000, "{s:?}: degrau de {step} (estalo)");
+            assert!(x[0].abs() < 900, "{s:?}: começa em {} (estalo no início)", x[0]);
+            assert!(x[x.len() - 1].abs() < 300, "{s:?}: termina em {} (estalo no fim)", x[x.len() - 1]);
+        }
+    }
+
+    #[test]
+    fn the_menu_open_sound_rises_gently_and_is_soft() {
+        let x = samples(&super::sfx_wav(super::Sfx::Open));
+        let peak = x.iter().map(|&v| (v as i32).abs()).max().unwrap();
+        let first_5ms = &x[..(super::RATE as usize * 5 / 1000)];
+        let early = first_5ms.iter().map(|&v| (v as i32).abs()).max().unwrap();
+        assert!(early * 3 < peak, "o som de abrir menu começa forte demais: {early} de {peak}");
+        // sem 2º harmônico: o espectro é só as três notas (nada "metálico")
+        assert!(peak < 24000, "alto demais ({peak})");
     }
 
     #[test]

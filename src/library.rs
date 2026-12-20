@@ -322,8 +322,54 @@ pub fn scan(dirs: &[PathBuf], previous: &[Game]) -> Vec<Game> {
         }
     }
     let mut v: Vec<Game> = out.into_values().collect();
+    dedupe_vita(&mut v);
     v.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
     v
+}
+
+/// O mesmo jogo do Vita em mais de um arquivo (pasta + .vpk + .zip) aparece uma vez só:
+/// vale a pasta extraída, depois o .vpk, depois o .zip. Favorito, histórico e horas passam para o que ficou.
+pub(crate) fn dedupe_vita(games: &mut Vec<Game>) {
+    let rank = |g: &Game| -> u8 {
+        if g.path.is_dir() { 0 } else if g.path.extension().map_or(false, |e| e.eq_ignore_ascii_case("vpk")) { 1 } else { 2 }
+    };
+    let mut best: HashMap<String, usize> = HashMap::new();
+    for (i, g) in games.iter().enumerate() {
+        if g.system != "psvita" {
+            continue;
+        }
+        let key = g.title.trim().to_lowercase();
+        match best.get(&key) {
+            Some(&b) if (rank(&games[b]), games[b].path.as_os_str()) <= (rank(g), g.path.as_os_str()) => {}
+            _ => {
+                best.insert(key, i);
+            }
+        }
+    }
+    let mut drop = vec![];
+    let mut merged: Vec<(usize, bool, u64, u64, bool)> = vec![];
+    for (i, g) in games.iter().enumerate() {
+        if g.system != "psvita" {
+            continue;
+        }
+        let w = best[&g.title.trim().to_lowercase()];
+        if w != i {
+            drop.push(i);
+            merged.push((w, g.favorite, g.last_played, g.play_secs, g.hidden));
+        }
+    }
+    for (w, fav, last, secs, hidden) in merged {
+        let g = &mut games[w];
+        g.favorite |= fav;
+        g.last_played = g.last_played.max(last);
+        g.play_secs = g.play_secs.max(secs);
+        g.hidden &= hidden; // só fica escondido se todas as cópias estavam
+    }
+    let mut i = 0;
+    games.retain(|_| {
+        i += 1;
+        !drop.contains(&(i - 1))
+    });
 }
 
 /// Procura pastas de jogos comuns para a primeira execução.

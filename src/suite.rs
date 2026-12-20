@@ -509,3 +509,56 @@ fn mute_flag_exists_for_silent_runs() {
     // os testes e a CI rodam o programa com AURORA_MUTE para não tocar a abertura
     assert!(include_str!("sound.rs").contains("AURORA_MUTE"));
 }
+
+// ───────────────────────── jogo duplicado no PS Vita ─────────────────────────
+
+fn vita_dump(t: &Tmp, rel: &str, id: &str) {
+    t.file(&format!("{rel}/eboot.bin"), b"SCE\0");
+    t.file(&format!("{rel}/sce_sys/param.sfo"), &sfo(&[("TITLE", "GRAVITY RUSH"), ("TITLE_ID", id)]));
+}
+
+#[test]
+fn the_same_vita_game_in_two_files_shows_up_once() {
+    let t = Tmp::new("vitadup");
+    vita_dump(&t, "PSVITA/GRAVITY RUSH/GRAVITY RUSH (PCSA00011)/app/PCSA00011", "PCSA00011");
+    // a outra cópia: arquivo .vpk com o mesmo jogo (zip com eboot.bin e sce_sys)
+    let src = t.0.join("vpksrc");
+    vita_dump(&t, "vpksrc", "PCSF00024");
+    let vpk = t.0.join("PSVITA/GRAVITY RUSH/GRAVITY RUSH (PCSF00024).vpk");
+    assert!(crate::archives::tar().args(["--format", "zip", "-cf"]).arg(&vpk).arg("-C").arg(&src).args(["eboot.bin", "sce_sys"]).status().unwrap().success());
+    std::fs::remove_dir_all(&src).unwrap();
+    let games = library::scan(&[t.0.join("PSVITA")], &[]);
+    let vita: Vec<&Game> = games.iter().filter(|g| g.system == "psvita").collect();
+    assert_eq!(vita.len(), 1, "Gravity Rush duplicado: {:?}", vita.iter().map(|g| &g.path).collect::<Vec<_>>());
+    assert!(vita[0].path.is_dir(), "deveria valer a pasta extraída, não o .vpk");
+}
+
+#[test]
+fn deduping_keeps_the_best_copy_and_the_users_progress() {
+    let t = Tmp::new("vitamerge");
+    vita_dump(&t, "a/Jogo", "PCSA00001");
+    let dir = t.0.join("a/Jogo");
+    let vpk = t.file("a/Jogo.vpk", b"x");
+    let mk = |path: PathBuf, title: &str, sys: &str| Game { id: library::game_id(&path), path, title: title.into(), system: sys.into(), local_cover: None, favorite: false, last_played: 0, play_secs: 0, gfx: None, sys_locked: false, hidden: false, cloud_off: false };
+    let mut a = mk(vpk.clone(), "Jogo", "psvita");
+    a.favorite = true;
+    a.play_secs = 900;
+    a.last_played = 50;
+    let b = mk(dir.clone(), "jogo ", "psvita"); // mesmo título (sem diferenciar maiúsculas/espaços)
+    let other_console = mk(t.0.join("a/Jogo.gba"), "Jogo", "gba"); // outro console nunca é mesclado
+    let mut v = vec![a, b, other_console];
+    library::dedupe_vita(&mut v);
+    assert_eq!(v.len(), 2);
+    let vita = v.iter().find(|g| g.system == "psvita").unwrap();
+    assert_eq!(vita.path, dir);
+    assert!(vita.favorite && vita.play_secs == 900 && vita.last_played == 50, "perdeu favorito/horas");
+    assert!(v.iter().any(|g| g.system == "gba"));
+}
+
+#[test]
+fn different_vita_games_are_never_merged() {
+    let mk = |t: &str| Game { id: t.into(), path: PathBuf::from(format!("D:/x/{t}.vpk")), title: t.into(), system: "psvita".into(), local_cover: None, favorite: false, last_played: 0, play_secs: 0, gfx: None, sys_locked: false, hidden: false, cloud_off: false };
+    let mut v = vec![mk("Gravity Rush"), mk("Gravity Rush 2"), mk("Persona 4 Golden")];
+    library::dedupe_vita(&mut v);
+    assert_eq!(v.len(), 3);
+}
