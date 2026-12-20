@@ -1124,6 +1124,22 @@ impl App {
         }
         self.draw_hints(&painter, rect, u);
 
+        if let Some((_, g)) = &self.fw {
+            // barra de progresso do download (firmware/BIOS): o jogo abre sozinho no fim
+            let pct = crate::firmware::progress_pct().min(100);
+            let title = self.games.get(*g).map(|g| g.title.clone()).unwrap_or_default();
+            let r = Rect::from_center_size(Pos2::new(rect.center().x, rect.bottom() - 215.0 * u), Vec2::new(760.0 * u, 120.0 * u));
+            shadow(&painter, r, 24.0 * u, 140);
+            painter.rect_filled(r, cr(24.0 * u), Color32::from_rgb(24, 24, 38));
+            painter.rect_stroke(r, cr(24.0 * u), Stroke::new(1.5, rgba(accent, 160)), StrokeKind::Inside);
+            text(&painter, Pos2::new(r.left() + 30.0 * u, r.top() + 34.0 * u), Align2::LEFT_CENTER, "Preparando o console (só na primeira vez)", bold(24.0 * u), Color32::WHITE);
+            text(&painter, Pos2::new(r.right() - 30.0 * u, r.top() + 34.0 * u), Align2::RIGHT_CENTER, &format!("{pct}%"), bold(24.0 * u), Color32::WHITE);
+            let bar = Rect::from_min_size(Pos2::new(r.left() + 30.0 * u, r.top() + 60.0 * u), Vec2::new(r.width() - 60.0 * u, 14.0 * u));
+            painter.rect_filled(bar, cr(7.0 * u), Color32::from_white_alpha(28));
+            let fill = Rect::from_min_size(bar.min, Vec2::new((bar.width() * pct as f32 / 100.0).max(14.0 * u), bar.height()));
+            painter.rect_filled(fill, cr(7.0 * u), rgba(accent, 255));
+            text(&painter, Pos2::new(r.left() + 30.0 * u, r.bottom() - 22.0 * u), Align2::LEFT_CENTER, &format!("{title} abre sozinho quando terminar"), reg(18.0 * u), Color32::from_gray(160));
+        }
         if let Some((msg, at)) = self.toast.clone() {
             if at.elapsed() < Duration::from_millis(3800) {
                 let font = bold(24.0 * u);

@@ -401,14 +401,18 @@ impl Downloader {
         }
         let (ps3, ps3_rx) = unbounded::<Job>();
         let now = events.clone();
-        std::thread::spawn(move || {
-            let ag = agent();
-            while let Ok(job) = ps3_rx.recv() {
-                let ok = process_ps3(&ag, &indexes, &job);
-                let _ = events.send(CoverEvent { id: job.id, ok });
-                ctx.request_repaint();
-            }
-        });
+        // o servidor do PS3 leva ~20 s por pedido: vários ao mesmo tempo
+        for _ in 0..6 {
+            let (ps3_rx, indexes, events, ctx) = (ps3_rx.clone(), indexes.clone(), events.clone(), ctx.clone());
+            std::thread::spawn(move || {
+                let ag = agent();
+                while let Ok(job) = ps3_rx.recv() {
+                    let ok = process_ps3(&ag, &indexes, &job);
+                    let _ = events.send(CoverEvent { id: job.id, ok });
+                    ctx.request_repaint();
+                }
+            });
+        }
         Downloader { tx, ps3, events: now }
     }
     pub fn enqueue(&self, job: Job) {

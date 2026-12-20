@@ -132,10 +132,6 @@ impl App {
             self.cfg.xenia_profiles.insert(name, xuid);
             self.cfg.save();
         }
-        if self.fw.is_some() {
-            // aviso fixo com o andamento: o jogo abre sozinho no fim
-            self.toast(format!("Preparando o console… {}% — o jogo abre sozinho quando terminar", crate::firmware::progress_pct()));
-        }
         if let Some((result, game)) = self.fw.as_ref().and_then(|(r, g)| r.try_recv().ok().map(|x| (x, *g))) {
             self.fw = None;
             match result {
