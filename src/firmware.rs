@@ -138,9 +138,16 @@ fn run_installer(exe: &Path, pup: &Path) -> Result<(), String> {
     let pid = child.id();
     let start = Instant::now();
     let mut done_since = None;
+    let mut last_log = Instant::now();
     while start.elapsed() < Duration::from_secs(300) && matches!(child.try_wait(), Ok(None)) {
         // a barra de instalação fica visível (escondida, o RPCS3 para); o resto dele não aparece
-        let installing = crate::xenia::hide_windows(pid, BAR).iter().any(|t| t.contains(BAR));
+        crate::xenia::answer_yes(pid, BAR); // "Install firmware: …?" — o Aurora responde, não o usuário
+        let titles = crate::xenia::hide_windows(pid, BAR);
+        let installing = titles.iter().any(|t| t.contains(BAR));
+        if last_log.elapsed() > Duration::from_millis(700) {
+            last_log = Instant::now();
+            crate::paths::dbg(&format!("rpcs3 fw: {:?} faltando={}", titles, ps3_missing(exe)));
+        }
         if !installing && !ps3_missing(exe) {
             // instalado e sem a barra de progresso: espera um instante para terminar de gravar
             if done_since.get_or_insert_with(Instant::now).elapsed() > Duration::from_secs(1) {

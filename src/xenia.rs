@@ -8,7 +8,7 @@ use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM, RECT};
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetClientRect, GetWindowLongPtrW, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, PostMessageW, SetLayeredWindowAttributes,
-    SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, HWND_BOTTOM, LWA_ALPHA, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, WM_CHAR, WM_LBUTTONDOWN,
+    SetWindowLongPtrW, SetWindowPos, GetWindowRect, WM_KEYDOWN, WM_KEYUP, GWL_EXSTYLE, HWND_BOTTOM, LWA_ALPHA, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, WM_CHAR, WM_LBUTTONDOWN,
     WM_LBUTTONUP, WM_MOUSEMOVE, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 
@@ -150,6 +150,48 @@ pub(crate) fn hide_windows(pid: u32, keep: &str) -> Vec<String> {
             title
         })
         .collect()
+}
+
+/// Pergunta de confirmação (janela larga e baixa, com `title` no título) de um processo: responde "Yes"
+/// com a tecla Y. A barra de progresso, que tem o mesmo título, é mais quadrada e fica intacta.
+pub(crate) fn answer_yes(pid: u32, title: &str) -> bool {
+    unsafe extern "system" fn all(h: HWND, l: LPARAM) -> BOOL {
+        let f = &mut *(l as *mut (u32, Vec<HWND>));
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(h, &mut pid);
+        if pid == f.0 && IsWindowVisible(h) != 0 {
+            f.1.push(h);
+        }
+        1
+    }
+    let mut f: (u32, Vec<HWND>) = (pid, vec![]);
+    unsafe { EnumWindows(Some(all), &mut f as *mut _ as LPARAM) };
+    let mut answered = false;
+    for h in f.1 {
+        let mut t = [0u16; 128];
+        let n = unsafe { GetWindowTextW(h, t.as_mut_ptr(), 128) }.max(0) as usize;
+        if !String::from_utf16_lossy(&t[..n]).contains(title) {
+            continue;
+        }
+        let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        unsafe { GetWindowRect(h, &mut r) };
+        let (w, hgt) = ((r.right - r.left).max(1) as f32, (r.bottom - r.top).max(1) as f32);
+        if w / hgt > 3.2 {
+            // uma tecla por segundo: enviada a cada 15 ms o Qt não a processa
+            static LAST: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
+            let mut last = LAST.lock().unwrap();
+            hide(h); // transparente: o usuário não vê, mas ela ainda recebe a tecla
+            if last.is_some_and(|t| t.elapsed() < Duration::from_millis(900)) {
+                answered = true;
+                continue;
+            }
+            *last = Some(Instant::now());
+            post(h, WM_KEYDOWN, 0x59, 0x0015_0001); // Y
+            post(h, WM_KEYUP, 0x59, 0xC015_0001u32 as isize);
+            answered = true;
+        }
+    }
+    answered
 }
 
 /// Totalmente transparente, fora da barra de tarefas, sem roubar o foco e atrás de tudo.
