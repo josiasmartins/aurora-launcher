@@ -303,8 +303,8 @@ pub fn fix_rpcs3_pad(exe: &Path) -> bool {
             if t.starts_with("Handler:") && !t.contains("XInput") {
                 l = "  Handler: XInput".into();
                 changed = true;
-            } else if t.starts_with("Device:") && !t.contains("XInput Pad") {
-                l = "  Device: XInput Pad #1".into();
+            } else if t.starts_with("Device:") && !t.contains("'XInput Pad #1'") {
+                l = "  Device: 'XInput Pad #1'".into();
                 changed = true;
             } else if line.starts_with("    ") && !line.starts_with("     ") {
                 if let Some((k, v)) = line.split_once(": ") {
