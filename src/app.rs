@@ -416,7 +416,7 @@ impl App {
         // emuladores de instância única (RPCS3 etc.) não abrem se já houver outro jogo rodando
         if let Some(name) = exe.file_name().map(|n| n.to_string_lossy().to_string()) {
             if crate::winutil::process_running(&name) {
-                self.toast(format!("{} já está aberto com outro jogo. Feche-o antes de abrir este.", emu.name));
+                self.toast(format!("{} já está aberto (talvez travado). Feche a janela dele no Windows e tente de novo.", emu.name));
                 return;
             }
         }
@@ -692,6 +692,10 @@ impl App {
 impl eframe::App for App {
     fn update(&mut self, ctx: &Context, _f: &mut eframe::Frame) {
         self.frame += 1;
+        // ao abrir, vem para a frente: sem foco o Windows não entrega o controle ao app
+        if self.frame == 20 && self.running.is_none() {
+            crate::winutil::bring_to_front();
+        }
         let dt = ctx.input(|i| i.stable_dt).min(0.05);
         self.poll_background(ctx);
         self.poll_events(ctx);
