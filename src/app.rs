@@ -112,6 +112,7 @@ pub struct App {
     pub(crate) quiet_until: Option<Instant>,
     pub(crate) cloud_check: Instant,
     pub(crate) cloud_boot: bool,
+    pub(crate) store_icons: HashMap<&'static str, TextureHandle>,
     pub(crate) last_dir: Option<(Act, Instant)>,
     pub(crate) store_sel: usize,
     pub(crate) store_info: HashMap<String, Result<crate::store::Release, String>>,
@@ -231,7 +232,7 @@ impl App {
             accent: [90.0, 80.0, 220.0], frame: 0, want_quit: false,
             ctx: ctx.clone(), browser: Browser::new(), osk: (0, 0), menu_sel: 0, menu_game: 0, pause_sel: 0, pause_at: Instant::now(),
             exit_tx, exit_rx, sig_rx, running_flag, cloud_tx, cloud_rx,
-            relaunch_tx, relaunch_rx, closing: false, skip_kill: false, quiet_until: None, cloud_check: Instant::now(), cloud_boot: false, last_dir: None, store_sel: 0, store_info: HashMap::new(), store_info_rx: None, store_prog: None, store_rx: None, store_err: HashMap::new(), splash_t0: None, splash_skip: None,
+            relaunch_tx, relaunch_rx, closing: false, skip_kill: false, quiet_until: None, cloud_check: Instant::now(), cloud_boot: false, store_icons: HashMap::new(), last_dir: None, store_sel: 0, store_info: HashMap::new(), store_info_rx: None, store_prog: None, store_rx: None, store_err: HashMap::new(), splash_t0: None, splash_skip: None,
         };
         app.rebuild_tabs();
         app.rebuild_view(None);

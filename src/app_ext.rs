@@ -177,6 +177,11 @@ impl App {
     pub(crate) fn open_store(&mut self, ctx: &Context) {
         self.screen = Screen::Store;
         self.store_sel = 0;
+        for (id, r) in crate::store::load_cache() {
+            if !matches!(self.store_info.get(&id), Some(Ok(_))) {
+                self.store_info.insert(id, Ok(r));
+            }
+        }
         let need: Vec<usize> = crate::store::PKGS.iter().enumerate().filter(|(_, p)| !matches!(self.store_info.get(p.id), Some(Ok(_)))).map(|(i, _)| i).collect();
         if self.store_info_rx.is_none() && !need.is_empty() {
             let (tx, rx) = crossbeam_channel::unbounded();
@@ -199,7 +204,12 @@ impl App {
         if let Some(rx) = &self.store_info_rx {
             loop {
                 match rx.try_recv() {
-                    Ok((id, r)) => { self.store_info.insert(id, r); }
+                    Ok((id, r)) => {
+                        if let Ok(rel) = &r {
+                            crate::store::save_cache(&id, rel);
+                        }
+                        self.store_info.insert(id, r);
+                    }
                     Err(crossbeam_channel::TryRecvError::Empty) => break,
                     Err(_) => { self.store_info_rx = None; break; }
                 }
@@ -284,6 +294,16 @@ impl App {
         let total = crate::store::PKGS.len();
         let first = self.store_sel.saturating_sub(vis / 2).min(total.saturating_sub(vis));
         let clip = p.with_clip_rect(panel.expand(40.0 * u));
+        for pk in crate::store::PKGS.iter() {
+            if !self.store_icons.contains_key(pk.id) {
+                if let Ok(img) = image::load_from_memory(pk.icon) {
+                    let rgba = img.to_rgba8();
+                    let ci = egui::ColorImage::from_rgba_unmultiplied([rgba.width() as usize, rgba.height() as usize], rgba.as_raw());
+                    let h = ui.ctx().load_texture(format!("emu_{}", pk.id), ci, egui::TextureOptions::LINEAR);
+                    self.store_icons.insert(pk.id, h);
+                }
+            }
+        }
         for (n, pk) in crate::store::PKGS.iter().enumerate().skip(first).take(vis) {
             let r = Rect::from_min_size(Pos2::new(panel.left(), panel.top() + 10.0 * u + (n - first) as f32 * row_h), Vec2::new(panel.width(), row_h - 8.0 * u));
             let sel = n == self.store_sel;
@@ -320,15 +340,21 @@ impl App {
             } else {
                 match self.store_info.get(pk.id) {
                     Some(Ok(rel)) => format!("A = Baixar e instalar  •  {:.0} MB", rel.size as f32 / 1048576.0),
-                    Some(Err(e)) => { vcol = Color32::from_rgb(255, 150, 90); format!("Sem conexão: {e}") }
+                    Some(Err(e)) => { vcol = Color32::from_rgb(255, 150, 90); format!("{e}  •  A = tentar de novo") }
                     None => "Consultando…".to_string(),
                 }
             };
             if sel {
                 clip.rect_stroke(r, cr(16.0 * u), Stroke::new(2.5, rgba(accent, 255)), StrokeKind::Inside);
             }
-            text(&clip, Pos2::new(r.left() + 26.0 * u, r.center().y - 12.0 * u), Align2::LEFT_CENTER, pk.name, bold(27.0 * u), Color32::WHITE);
-            text(&clip, Pos2::new(r.left() + 26.0 * u, r.center().y + 17.0 * u), Align2::LEFT_CENTER, pk.desc, reg(19.0 * u), Color32::from_gray(150));
+            let isz = 54.0 * u;
+            if let Some(h) = self.store_icons.get(pk.id) {
+                let ir = Rect::from_center_size(Pos2::new(r.left() + 26.0 * u + isz / 2.0, r.center().y), Vec2::splat(isz));
+                clip.image(h.id(), ir, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+            }
+            let tx = r.left() + 26.0 * u + isz + 22.0 * u;
+            text(&clip, Pos2::new(tx, r.center().y - 12.0 * u), Align2::LEFT_CENTER, pk.name, bold(27.0 * u), Color32::WHITE);
+            text(&clip, Pos2::new(tx, r.center().y + 17.0 * u), Align2::LEFT_CENTER, pk.desc, reg(19.0 * u), Color32::from_gray(150));
             let vf = reg(21.0 * u);
             let v = ellipsize(p, &status, &vf, panel.width() * 0.62);
             text(&clip, Pos2::new(r.right() - 26.0 * u, r.center().y), Align2::RIGHT_CENTER, &v, vf, vcol);

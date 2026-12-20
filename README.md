@@ -61,9 +61,9 @@ Ao abrir, o Aurora mostra uma animação com a logo e toca o som de abertura (qu
 
 ## Loja de emuladores
 
-Em **Configurações → Loja de emuladores** o Aurora lista os emuladores compatíveis (RPCS3, PCSX2, DuckStation, PPSSPP, shadPS4, Xenia Canary, Azahar, melonDS, mGBA e Flycast). Com **A** ele baixa a versão mais recente do repositório oficial no GitHub, confere o hash SHA-256 (quando o projeto publica), extrai em `%LOCALAPPDATA%\aurora\Aurora\data\emulators` e já configura o caminho. Emuladores que você já tem instalados não são tocados. Atualizar sobrescreve só os arquivos do emulador, sem apagar dados.
+Em **Configurações → Loja de emuladores** o Aurora lista os emuladores compatíveis (Dolphin, RPCS3, PCSX2, DuckStation, PPSSPP, shadPS4, Xenia Canary, Azahar, melonDS, mGBA e Flycast), cada um com seu ícone. Com **A** ele baixa a versão mais recente do repositório oficial (o Dolphin, do site oficial dele), confere o hash SHA-256 (quando o projeto publica), extrai em `%LOCALAPPDATA%\aurora\Aurora\data\emulators` e já configura o caminho. Emuladores que você já tem instalados não são tocados. Atualizar sobrescreve só os arquivos do emulador, sem apagar dados.
 
-Não incluídos: emuladores de Switch (os repositórios foram tirados do GitHub por pedido da Nintendo), Dolphin (sem releases no GitHub) e RetroArch (precisa de núcleos).
+Não incluídos: emuladores de Switch (os repositórios foram tirados do GitHub por pedido da Nintendo) e RetroArch (precisa de núcleos).
 
 ## Desempenho
 

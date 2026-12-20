@@ -10,6 +10,7 @@ pub struct Pkg {
     pub id: &'static str,
     pub name: &'static str,
     pub desc: &'static str,
+    pub icon: &'static [u8],
     /// "dono/repositório" no GitHub (releases oficiais).
     pub repo: &'static str,
     /// O arquivo escolhido contém todos estes trechos (minúsculos)...
@@ -19,19 +20,20 @@ pub struct Pkg {
 }
 
 pub static PKGS: &[Pkg] = &[
-    Pkg { id: "rpcs3", name: "RPCS3", desc: "PlayStation 3", repo: "RPCS3/rpcs3-binaries-win", want: &["win64_msvc"], deny: &[] },
-    Pkg { id: "pcsx2", name: "PCSX2", desc: "PlayStation 2", repo: "PCSX2/pcsx2", want: &["windows-x64-qt"], deny: &["symbols"] },
-    Pkg { id: "duckstation", name: "DuckStation", desc: "PlayStation 1", repo: "stenzek/duckstation", want: &["windows-x64-release"], deny: &["symbols"] },
-    Pkg { id: "ppsspp", name: "PPSSPP", desc: "PSP", repo: "hrydgard/ppsspp", want: &["windows-x64"], deny: &[] },
-    Pkg { id: "shadps4", name: "shadPS4", desc: "PlayStation 4", repo: "shadps4-emu/shadPS4", want: &["win64-sdl"], deny: &[] },
-    Pkg { id: "xenia", name: "Xenia Canary", desc: "Xbox 360", repo: "xenia-canary/xenia-canary-releases", want: &["xenia_canary_windows"], deny: &[] },
-    Pkg { id: "azahar", name: "Azahar", desc: "Nintendo 3DS", repo: "azahar-emu/azahar", want: &["azahar-windows-msvc"], deny: &["installer", "libretro"] },
-    Pkg { id: "melonds", name: "melonDS", desc: "Nintendo DS", repo: "melonDS-emu/melonDS", want: &["windows-x86_64"], deny: &[] },
-    Pkg { id: "mgba", name: "mGBA", desc: "Game Boy / Color / Advance", repo: "mgba-emu/mgba", want: &["win64"], deny: &["installer"] },
-    Pkg { id: "flycast", name: "Flycast", desc: "Dreamcast / Naomi", repo: "flyinghead/flycast", want: &["win64"], deny: &[] },
+    Pkg { id: "dolphin", name: "Dolphin", desc: "GameCube / Wii", icon: include_bytes!("../assets/emu/dolphin.png"), repo: "", want: &[], deny: &[] },
+    Pkg { id: "rpcs3", name: "RPCS3", desc: "PlayStation 3", icon: include_bytes!("../assets/emu/rpcs3.png"), repo: "RPCS3/rpcs3-binaries-win", want: &["win64_msvc"], deny: &[] },
+    Pkg { id: "pcsx2", name: "PCSX2", desc: "PlayStation 2", icon: include_bytes!("../assets/emu/pcsx2.png"), repo: "PCSX2/pcsx2", want: &["windows-x64-qt"], deny: &["symbols"] },
+    Pkg { id: "duckstation", name: "DuckStation", desc: "PlayStation 1", icon: include_bytes!("../assets/emu/duckstation.png"), repo: "stenzek/duckstation", want: &["windows-x64-release"], deny: &["symbols"] },
+    Pkg { id: "ppsspp", name: "PPSSPP", desc: "PSP", icon: include_bytes!("../assets/emu/ppsspp.png"), repo: "hrydgard/ppsspp", want: &["windows-x64"], deny: &[] },
+    Pkg { id: "shadps4", name: "shadPS4", desc: "PlayStation 4", icon: include_bytes!("../assets/emu/shadps4.png"), repo: "shadps4-emu/shadPS4", want: &["win64-sdl"], deny: &[] },
+    Pkg { id: "xenia", name: "Xenia Canary", desc: "Xbox 360", icon: include_bytes!("../assets/emu/xenia.png"), repo: "xenia-canary/xenia-canary-releases", want: &["xenia_canary_windows"], deny: &[] },
+    Pkg { id: "azahar", name: "Azahar", desc: "Nintendo 3DS", icon: include_bytes!("../assets/emu/azahar.png"), repo: "azahar-emu/azahar", want: &["azahar-windows-msvc"], deny: &["installer", "libretro"] },
+    Pkg { id: "melonds", name: "melonDS", desc: "Nintendo DS", icon: include_bytes!("../assets/emu/melonds.png"), repo: "melonDS-emu/melonDS", want: &["windows-x86_64"], deny: &[] },
+    Pkg { id: "mgba", name: "mGBA", desc: "Game Boy / Color / Advance", icon: include_bytes!("../assets/emu/mgba.png"), repo: "mgba-emu/mgba", want: &["win64"], deny: &["installer"] },
+    Pkg { id: "flycast", name: "Flycast", desc: "Dreamcast / Naomi", icon: include_bytes!("../assets/emu/flycast.png"), repo: "flyinghead/flycast", want: &["win64"], deny: &[] },
 ];
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Release {
     pub tag: String,
     pub url: String,
@@ -56,13 +58,38 @@ fn agent() -> ureq::Agent {
         .build()
 }
 
+fn fetch_dolphin() -> Result<Release, String> {
+    // o Dolphin não usa o GitHub: o site oficial publica um JSON com a versão estável
+    let v: serde_json::Value = agent()
+        .get("https://dolphin-emu.org/update/latest/beta")
+        .call()
+        .map_err(|_| "sem conexão com o site do Dolphin".to_string())?
+        .into_json()
+        .map_err(|e| e.to_string())?;
+    for a in v["artifacts"].as_array().ok_or("sem arquivos")? {
+        let sys = a["system"].as_str().unwrap_or("");
+        let url = a["url"].as_str().unwrap_or("");
+        if sys.contains("Windows") && sys.contains("x64") && url.ends_with(".7z") && url.starts_with("https://dl.dolphin-emu.org/") {
+            let size = agent().head(url).call().ok().and_then(|r| r.header("Content-Length").and_then(|s| s.parse().ok())).unwrap_or(0);
+            return Ok(Release { tag: v["shortrev"].as_str().unwrap_or("").to_string(), url: url.to_string(), size, sha256: None });
+        }
+    }
+    Err("nenhum pacote para Windows".into())
+}
+
 pub fn fetch_release(p: &Pkg) -> Result<Release, String> {
+    if p.id == "dolphin" {
+        return fetch_dolphin();
+    }
     let url = format!("https://api.github.com/repos/{}/releases/latest", p.repo);
     let v: serde_json::Value = agent()
         .get(&url)
         .set("Accept", "application/vnd.github+json")
         .call()
-        .map_err(|e| format!("sem conexão ({e})"))?
+        .map_err(|e| match e {
+            ureq::Error::Status(403 | 429, _) => "limite de consultas do GitHub — tente em alguns minutos".to_string(),
+            _ => "sem conexão com o GitHub".to_string(),
+        })?
         .into_json()
         .map_err(|e| e.to_string())?;
     let tag = v["tag_name"].as_str().unwrap_or("").to_string();
@@ -82,6 +109,30 @@ pub fn fetch_release(p: &Pkg) -> Result<Release, String> {
         }
     }
     Err("nenhum pacote para Windows".into())
+}
+
+fn cache_file() -> PathBuf {
+    crate::paths::data_dir().join("store_cache.json")
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+/// Versões consultadas nas últimas 6 horas (o GitHub limita consultas sem login a 60 por hora).
+pub fn load_cache() -> std::collections::HashMap<String, Release> {
+    let m: std::collections::HashMap<String, (u64, Release)> =
+        std::fs::read_to_string(cache_file()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+    m.into_iter().filter(|(_, (t, _))| now_secs().saturating_sub(*t) < 6 * 3600).map(|(k, (_, r))| (k, r)).collect()
+}
+
+pub fn save_cache(id: &str, r: &Release) {
+    let mut m: std::collections::HashMap<String, (u64, Release)> =
+        std::fs::read_to_string(cache_file()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+    m.insert(id.to_string(), (now_secs(), r.clone()));
+    if let Ok(s) = serde_json::to_string(&m) {
+        let _ = std::fs::write(cache_file(), s);
+    }
 }
 
 pub fn emus_dir() -> PathBuf {
@@ -184,7 +235,7 @@ mod tests {
         let tmp = std::env::temp_dir().join("aurora-store-test");
         let _ = std::fs::remove_dir_all(&tmp);
         std::env::set_var("AURORA_DATA", &tmp);
-        for id in ["flycast", "mgba"] {
+        for id in ["flycast", "mgba", "dolphin"] {
             let p = PKGS.iter().find(|p| p.id == id).unwrap();
             let rel = fetch_release(p).unwrap();
             println!("{id}: {} {} bytes sha={:?}", rel.tag, rel.size, rel.sha256.is_some());
