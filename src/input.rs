@@ -17,9 +17,21 @@ pub struct Pad {
     xi_prev: u32,
     xi_fresh: bool,
     xi_held: Option<(u32, Instant, Instant)>,
+    name_check: Instant,
 }
 
 const DIR_ACTS: [Act; 4] = [Act::Up, Act::Down, Act::Left, Act::Right];
+
+/// Nome do controle para mostrar: o do gilrs, ou "Controle Xbox" se só o XInput o enxerga.
+pub(crate) fn pick_name(gilrs: Option<String>, xinput_connected: bool) -> Option<String> {
+    gilrs.or_else(|| xinput_connected.then(|| "Controle Xbox".to_string()))
+}
+
+/// O XInput entra quando o gilrs não vê nenhum controle, e só com a janela em foco
+/// (sem foco o Aurora não deve reagir ao controle que está jogando outra coisa).
+pub(crate) fn use_xinput(gilrs_has_pad: bool, focused: bool) -> bool {
+    !gilrs_has_pad && focused
+}
 
 /// Botão do controle (gilrs) -> ação do menu. O direcional é tratado à parte (repetição automática).
 pub(crate) fn button_act(b: Button) -> Option<Act> {
@@ -72,7 +84,39 @@ impl Pad {
     pub fn new() -> Pad {
         let gilrs = Gilrs::new().ok();
         let name = gilrs.as_ref().and_then(|g| g.gamepads().next().map(|(_, p)| p.name().to_string()));
-        Pad { gilrs, name, dirs: [false; 4], stick: [false; 4], dpad: [false; 4], held: None, xi_prev: 0, xi_fresh: true, xi_held: None }
+        Pad { gilrs, name, dirs: [false; 4], stick: [false; 4], dpad: [false; 4], held: None, xi_prev: 0, xi_fresh: true, xi_held: None, name_check: Instant::now() - Duration::from_secs(5) }
+    }
+
+    fn gilrs_has_pad(&self) -> bool {
+        self.gilrs.as_ref().map_or(false, |g| g.gamepads().any(|(_, p)| p.is_connected()))
+    }
+
+    /// O nome mostrado no topo acompanha o que existe de verdade (e não só os eventos de conexão,
+    /// que se perdem enquanto o jogo roda ou a janela está sem foco).
+    fn refresh_name(&mut self) {
+        if self.name_check.elapsed() < Duration::from_millis(500) {
+            return;
+        }
+        self.name_check = Instant::now();
+        let gilrs_name = self.gilrs.as_ref().and_then(|g| g.gamepads().find(|(_, p)| p.is_connected()).map(|(_, p)| p.name().to_string()));
+        let xi = gilrs_name.is_none() && {
+            let mut c = [false; 4];
+            crate::winutil::xinput_poll(&mut c, true);
+            c.iter().any(|&x| x)
+        };
+        self.name = pick_name(gilrs_name, xi);
+    }
+
+    /// Entrada do menu do Aurora: eventos do gilrs e, se o Windows não os entrega (janela sem foco
+    /// para o gilrs, controle que ele não reconhece), a leitura direta do XInput.
+    pub fn poll_menu(&mut self, out: &mut Vec<Act>, focused: bool) {
+        self.poll(out);
+        self.refresh_name();
+        if use_xinput(self.gilrs_has_pad(), focused) {
+            self.poll_xinput(out);
+        } else {
+            self.xi_fresh = true; // ao voltar para o XInput, botões já pressionados não contam
+        }
     }
 
     /// Descarta eventos (enquanto um jogo está rodando).
@@ -86,6 +130,7 @@ impl Pad {
         self.held = None;
         self.xi_fresh = true;
         self.xi_held = None;
+        self.refresh_name();
     }
 
     /// Leitura por XInput: funciona mesmo sem foco (usada no menu em jogo).
@@ -251,6 +296,20 @@ mod tests {
             assert!(mask & 0xF0000 != 0, "{act:?}");
         }
         assert_eq!(xinput_mask(0x1000, 0, 0), 0x1000); // botões passam sem alteração
+    }
+
+    #[test]
+    fn controller_label_never_says_none_while_a_pad_exists() {
+        assert_eq!(pick_name(Some("Xbox One".into()), true).as_deref(), Some("Xbox One"));
+        assert_eq!(pick_name(None, true).as_deref(), Some("Controle Xbox"), "gilrs perdeu o controle, mas o XInput o vê");
+        assert_eq!(pick_name(None, false), None);
+    }
+
+    #[test]
+    fn xinput_takes_over_only_when_gilrs_is_blind_and_the_window_is_focused() {
+        assert!(use_xinput(false, true));
+        assert!(!use_xinput(true, true), "dois leitores = toque duplicado");
+        assert!(!use_xinput(false, false), "sem foco não reage");
     }
 
     #[test]

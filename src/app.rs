@@ -678,7 +678,8 @@ impl App {
             self.pad.poll(&mut Vec::new());
             self.pad.poll_xinput(&mut acts);
         } else {
-            self.pad.poll(&mut acts);
+            let focused = ctx.input(|i| i.viewport().focused.unwrap_or(true));
+            self.pad.poll_menu(&mut acts, focused);
         }
         if self.quiet_until.map_or(false, |t| Instant::now() < t) {
             acts.clear();
