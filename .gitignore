@@ -3,3 +3,4 @@ dist/
 installer/Aurora.exe
 installer/aurora.sed
 *.bak
+google_client.json

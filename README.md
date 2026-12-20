@@ -46,3 +46,26 @@ quando o perfil volta a "Padrão". Suportados: PCSX2, RPCS3, PPSSPP, Xenia, Ryuj
 ## Saves na nuvem
 Aponte para a pasta do **Google Drive para computador** (detectada sozinha). O Aurora copia os saves dos emuladores para
 `Aurora\Saves` ali dentro (só arquivos mais novos, nunca apaga) antes e depois de cada jogo.
+
+
+## Google Drive (saves na nuvem)
+
+O Aurora entra direto na sua conta Google (Configurações → **Conta Google (Drive)** → A, ou ligue
+"Salvar na nuvem" no menu de um jogo). O navegador abre, você escolhe a conta e pronto.
+Os saves ficam organizados em `Aurora/Saves/<Console>/<Jogo>/` no seu Drive, com um `aurora.json` por jogo.
+O Aurora só enxerga o que ele mesmo criou (escopo `drive.file`).
+
+### Configuração única do desenvolvedor (não é por usuário)
+
+O Google exige um "cliente OAuth" para qualquer app que faça login. Crie um uma vez (grátis, ~5 min):
+
+1. https://console.cloud.google.com → novo projeto → **APIs e serviços** → ativar **Google Drive API**.
+2. **Tela de consentimento OAuth** → Externo → preencha nome (Aurora) e e-mail. Em "Usuários de teste" adicione os e-mails que vão usar
+   (ou clique em *Publicar app* para liberar a qualquer conta).
+3. **Credenciais** → *Criar credenciais* → **ID do cliente OAuth** → tipo **App para computador**.
+4. Baixe o JSON e salve como `google_client.json` ao lado do `Aurora.exe`
+   (ou em `%LOCALAPPDATA%\aurora\Aurora\data\`).
+   Alternativa: compilar com as variáveis `AURORA_GOOGLE_CLIENT_ID` e `AURORA_GOOGLE_CLIENT_SECRET` definidas.
+
+Depois disso, qualquer pessoa só precisa clicar em entrar. Não suba o `google_client.json` para um repositório público
+se não quiser que outros usem a sua cota (o segredo de apps de computador não é confidencial, mas é seu).

@@ -174,6 +174,70 @@ pub fn list_cloud(cloud: &Path) -> Vec<(GameRef, String)> {
     v
 }
 
+/// Onde ficam os saves: pasta sincronizada (Google Drive para computador) ou a conta Google conectada pelo Aurora.
+#[derive(Clone)]
+pub enum Target {
+    Folder(PathBuf),
+    Drive,
+}
+
+fn staging() -> PathBuf {
+    let d = crate::paths::data_dir().join("cloud_cache");
+    let _ = std::fs::create_dir_all(&d);
+    d
+}
+
+fn rel(g: &GameRef) -> Vec<String> {
+    vec!["Aurora".into(), "Saves".into(), safe(&g.system), safe(&g.title)]
+}
+
+pub fn backup_game(t: &Target, emu: &str, exe: &Path, g: &GameRef) -> Result<usize, String> {
+    match t {
+        Target::Folder(d) => Ok(backup(d, emu, exe, g)),
+        Target::Drive => {
+            let st = staging();
+            backup(&st, emu, exe, g);
+            let r = rel(g);
+            crate::gdrive::push(&r, &r.iter().fold(st, |p, c| p.join(c)))
+        }
+    }
+}
+
+pub fn restore_game(t: &Target, emu: &str, exe: &Path, g: &GameRef) -> Result<usize, String> {
+    match t {
+        Target::Folder(d) => Ok(restore(d, emu, exe, g)),
+        Target::Drive => {
+            let st = staging();
+            let r = rel(g);
+            crate::gdrive::pull(&r, &r.iter().fold(st.clone(), |p, c| p.join(c)))?;
+            Ok(restore(&st, emu, exe, g))
+        }
+    }
+}
+
+/// Restaura tudo que existe na nuvem. Devolve (jogos, arquivos, jogos sem emulador instalado).
+pub fn restore_everything(t: &Target, emus: &[(String, PathBuf)]) -> Result<(usize, usize, usize), String> {
+    let base = match t {
+        Target::Folder(d) => d.clone(),
+        Target::Drive => {
+            let st = staging();
+            crate::gdrive::pull(&["Aurora".to_string(), "Saves".to_string()], &st.join("Aurora").join("Saves"))?;
+            st
+        }
+    };
+    let (mut games, mut files, mut none) = (0, 0, 0);
+    for (g, emu) in list_cloud(&base) {
+        match emus.iter().find(|(id, _)| *id == emu) {
+            Some((_, exe)) => {
+                files += restore(&base, &emu, exe, &g);
+                games += 1;
+            }
+            None => none += 1,
+        }
+    }
+    Ok((games, files, none))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
