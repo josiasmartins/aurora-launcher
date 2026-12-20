@@ -462,7 +462,11 @@ impl App {
             self.pad.drain();
             return acts;
         }
-        self.pad.poll(&mut acts);
+        if self.running.is_some() {
+            self.pad.poll_xinput(&mut acts);
+        } else {
+            self.pad.poll(&mut acts);
+        }
         let mut typed = String::new();
         let mut f11 = false;
         ctx.input(|i| {

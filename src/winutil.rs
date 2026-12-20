@@ -80,6 +80,24 @@ pub fn xinput_buttons() -> u16 {
     acc
 }
 
+/// Estado do primeiro controle conectado: (botões OR de todos, analógico esquerdo X, Y).
+pub fn xinput_state() -> (u16, i16, i16) {
+    use windows_sys::Win32::UI::Input::XboxController::{XInputGetState, XINPUT_STATE};
+    let (mut b, mut lx, mut ly, mut got) = (0u16, 0i16, 0i16, false);
+    for i in 0..4u32 {
+        let mut st: XINPUT_STATE = unsafe { std::mem::zeroed() };
+        if unsafe { XInputGetState(i, &mut st) } == 0 {
+            b |= st.Gamepad.wButtons;
+            if !got {
+                lx = st.Gamepad.sThumbLX;
+                ly = st.Gamepad.sThumbLY;
+                got = true;
+            }
+        }
+    }
+    (b, lx, ly)
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
