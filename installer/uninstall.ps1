@@ -1,4 +1,4 @@
-Add-Type -AssemblyName System.Windows.Forms
+﻿Add-Type -AssemblyName System.Windows.Forms
 $dir = Join-Path $env:LOCALAPPDATA 'Programs\Aurora'
 if ([System.Windows.Forms.MessageBox]::Show('Remover o Aurora?', 'Aurora', 'YesNo', 'Question') -ne 'Yes') { exit }
 Get-Process aurora -ErrorAction SilentlyContinue | Stop-Process -Force
