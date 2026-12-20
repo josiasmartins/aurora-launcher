@@ -110,6 +110,8 @@ pub struct App {
     pub(crate) quiet_until: Option<Instant>,
     pub(crate) cloud_check: Instant,
     pub(crate) cloud_boot: bool,
+    pub(crate) splash_t0: Option<Instant>,
+    pub(crate) splash_skip: Option<Instant>,
     pub(crate) skip_kill: bool,
 }
 
@@ -220,7 +222,7 @@ impl App {
             accent: [90.0, 80.0, 220.0], frame: 0, want_quit: false,
             ctx: ctx.clone(), browser: Browser::new(), osk: (0, 0), menu_sel: 0, menu_game: 0, pause_sel: 0, pause_at: Instant::now(),
             exit_tx, exit_rx, sig_rx, running_flag, cloud_tx, cloud_rx,
-            relaunch_tx, relaunch_rx, closing: false, skip_kill: false, quiet_until: None, cloud_check: Instant::now(), cloud_boot: false,
+            relaunch_tx, relaunch_rx, closing: false, skip_kill: false, quiet_until: None, cloud_check: Instant::now(), cloud_boot: false, splash_t0: None, splash_skip: None,
         };
         app.rebuild_tabs();
         app.rebuild_view(None);
@@ -742,6 +744,10 @@ impl App {
 impl eframe::App for App {
     fn update(&mut self, ctx: &Context, _f: &mut eframe::Frame) {
         self.frame += 1;
+        if self.frame == 1 && std::env::var_os("AURORA_NOSPLASH").is_none() {
+            self.splash_t0 = Some(Instant::now());
+            crate::sound::start_startup();
+        }
         // ao abrir, vem para a frente: sem foco o Windows não entrega o controle ao app
         if self.frame == 20 && self.running.is_none() {
             crate::winutil::bring_to_front();
@@ -749,7 +755,16 @@ impl eframe::App for App {
         let dt = ctx.input(|i| i.stable_dt).min(0.05);
         self.poll_background(ctx);
         self.poll_events(ctx);
-        let acts = self.gather_acts(ctx);
+        let mut acts = self.gather_acts(ctx);
+        if self.splash_t0.is_some() {
+            // qualquer botão pula a abertura; enquanto ela roda, nada é acionado por baixo
+            let started = self.splash_t0.map_or(0.0, |t| t.elapsed().as_secs_f32());
+            let deliberate = acts.iter().any(|a| matches!(a, Act::Accept | Act::Back | Act::Settings | Act::Menu | Act::Fav | Act::Search));
+            if deliberate && started > 0.8 && self.splash_skip.is_none() {
+                self.splash_skip = Some(Instant::now());
+            }
+            acts.clear();
+        }
         for a in acts {
             if std::env::var_os("AURORA_LOG").is_some() {
                 use std::io::Write;
@@ -878,6 +893,7 @@ impl App {
         if self.screen == Screen::Pause {
             self.draw_pause(ui, &painter, rect, u, accent);
         }
+        self.draw_splash(ui.ctx(), &painter, rect, u, accent);
     }
 
     fn draw_header(&mut self, ui: &mut egui::Ui, p: &egui::Painter, rect: Rect, u: f32, accent: [u8; 3]) {

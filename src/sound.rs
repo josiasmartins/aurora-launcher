@@ -199,12 +199,10 @@ pub fn init() {
     if std::env::var_os("AURORA_MUTE").is_some() {
         return;
     }
-    let _ = BORN.set(std::time::Instant::now());
     let (tx, rx) = std::sync::mpsc::channel::<Msg>();
     let _ = TX.set(tx);
     std::thread::spawn(move || {
         let startup: &'static [u8] = Box::leak(startup_wav().into_boxed_slice());
-        play_mem(startup);
         let mk = |s| -> &'static [u8] { Box::leak(sfx_wav(s).into_boxed_slice()) };
         let (mv, sel, back, tab, open, fav) = (mk(Sfx::Move), mk(Sfx::Select), mk(Sfx::Back), mk(Sfx::Tab), mk(Sfx::Open), mk(Sfx::Fav));
         while let Ok(m) = rx.recv() {
@@ -219,6 +217,14 @@ pub fn init() {
             });
         }
     });
+}
+
+/// Toca a música de abertura (chamado quando a animação de abertura começa) e liga os efeitos 3,2 s depois.
+pub fn start_startup() {
+    let _ = BORN.set(std::time::Instant::now());
+    if let Some(tx) = TX.get() {
+        let _ = tx.send(Msg::Startup);
+    }
 }
 
 /// Toca um efeito (não bloqueia). Nos primeiros segundos fica quieto para não cortar a música de abertura.

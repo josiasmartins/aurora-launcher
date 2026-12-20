@@ -54,3 +54,7 @@ Organização: `OneDrive\Aurora\Saves\<Console>\<Jogo>\` (com um `aurora.json` p
 
 No menu de um jogo (X) dá para desligar a sincronização daquele jogo ou enviar/baixar na hora. Em Configurações:
 "Baixar da nuvem os saves de todos os jogos" (útil num PC novo) e "Pasta da nuvem" para escolher outra pasta.
+
+## Abertura
+
+Ao abrir, o Aurora mostra uma animação com a logo e toca o som de abertura (qualquer botão de ação pula). Para desativar: variável `AURORA_NOSPLASH`; para silenciar todos os sons: `AURORA_MUTE`.
