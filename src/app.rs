@@ -446,6 +446,9 @@ impl App {
             }
             self.skip_kill = false;
         }
+        if emu.id == "rpcs3" && crate::gfx::fix_rpcs3_pad(&exe) {
+            self.toast("Controle Xbox configurado no RPCS3".to_string());
+        }
         // gráficos: perfil do jogo ou global
         let eff = g.gfx.unwrap_or(self.cfg.gfx_global);
         match crate::gfx::apply(emu.id, &exe, &eff, &mut self.cfg.gfx_saved) {

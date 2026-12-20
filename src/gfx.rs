@@ -271,3 +271,64 @@ mod tests {
         assert!(n.contains("backend\\default=false") && n.contains("backend=1"));
     }
 }
+
+/// Há um controle XInput (Xbox) conectado?
+pub fn xinput_connected() -> bool {
+    use windows_sys::Win32::UI::Input::XboxController::{XInputGetState, XINPUT_STATE};
+    (0..4u32).any(|i| {
+        let mut st: XINPUT_STATE = unsafe { std::mem::zeroed() };
+        unsafe { XInputGetState(i, &mut st) == 0 }
+    })
+}
+
+/// RPCS3: se o Jogador 1 não usa XInput (ex.: ficou ligado a outro controle via SDL),
+/// religa para o controle Xbox conectado. Devolve true se alterou.
+pub fn fix_rpcs3_pad(exe: &Path) -> bool {
+    if !xinput_connected() {
+        return false;
+    }
+    let Some(dir) = exe.parent() else { return false };
+    let path = dir.join("config").join("input_configs").join("global").join("Default.yml");
+    let Ok(text) = std::fs::read_to_string(&path) else { return false };
+    let mut in_p1 = false;
+    let mut changed = false;
+    let mut out = Vec::new();
+    for line in text.lines() {
+        if !line.starts_with(' ') && !line.is_empty() {
+            in_p1 = line.starts_with("Player 1 Input:");
+        }
+        let mut l = line.to_string();
+        if in_p1 {
+            let t = line.trim_start();
+            if t.starts_with("Handler:") && !t.contains("XInput") {
+                l = "  Handler: XInput".into();
+                changed = true;
+            } else if t.starts_with("Device:") && !t.contains("XInput Pad") {
+                l = "  Device: XInput Pad #1".into();
+                changed = true;
+            } else if line.starts_with("    ") && !line.starts_with("     ") {
+                if let Some((k, v)) = line.split_once(": ") {
+                    let nv = match v.trim() {
+                        "South" => "A",
+                        "East" => "B",
+                        "West" => "X",
+                        "North" => "Y",
+                        o => o,
+                    };
+                    if nv != v.trim() {
+                        l = format!("{k}: {nv}");
+                    }
+                }
+            }
+        }
+        out.push(l);
+    }
+    if !changed {
+        return false;
+    }
+    let bak = path.with_extension("yml.aurora.bak");
+    if !bak.exists() {
+        let _ = std::fs::copy(&path, &bak);
+    }
+    std::fs::write(&path, out.join("\n") + "\n").is_ok()
+}
