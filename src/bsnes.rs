@@ -86,6 +86,10 @@ pub fn prepare(exe: &Path) {
     let Ok(cur) = std::fs::read_to_string(&file) else {
         return;
     };
+    let cur = match restore_drivers(&cur) {
+        Some(new) => new,
+        None => cur,
+    };
     let cur = match clear_crash_flag(&cur) {
         Some(new) => new,
         None => cur,
@@ -97,6 +101,41 @@ pub fn prepare(exe: &Path) {
     if std::fs::read_to_string(&file).ok().as_deref() != Some(cur.as_str()) {
         let _ = std::fs::write(&file, cur);
     }
+}
+
+/// Depois de um crash o bsnes desliga os drivers de hardware e GRAVA isso (`Driver: None` em Video, Audio e Input):
+/// a janela fica preta e pequena, sem tela cheia, som nem controle. Volta aos drivers que o pacote traz.
+pub fn restore_drivers(bml: &str) -> Option<String> {
+    let mut section = "";
+    let mut changed = false;
+    let mut out: Vec<String> = Vec::new();
+    for line in bml.lines() {
+        if !line.starts_with(' ') && !line.is_empty() {
+            section = line.trim();
+        }
+        let fixed = match (section, line.trim()) {
+            ("Video", "Driver: None") => Some("OpenGL 3.2"),
+            ("Audio", "Driver: None") => Some("waveOut"),
+            ("Input", "Driver: None") => Some("Windows"),
+            _ => None,
+        };
+        match fixed {
+            Some(d) => {
+                changed = true;
+                let indent: String = line.chars().take_while(|c| *c == ' ').collect();
+                out.push(format!("{indent}Driver: {d}"));
+            }
+            None => out.push(line.to_string()),
+        }
+    }
+    if !changed {
+        return None;
+    }
+    let nl = if bml.contains("\r\n") { "\r\n" } else { "\n" };
+    if bml.ends_with('\n') {
+        out.push(String::new());
+    }
+    Some(out.join(nl))
 }
 
 /// O bsnes grava `Crashed: true` ao abrir e `false` ao sair direito. Como o Aurora fecha o jogo à força, o marcador
@@ -130,6 +169,17 @@ mod tests {
         let o = clear_crash_flag("General\n  Crashed: true\n  Other: true\n").unwrap();
         assert_eq!(o, "General\n  Crashed: false\n  Other: true\n");
         assert!(clear_crash_flag("General\n  Crashed: false\n").is_none());
+    }
+
+    #[test]
+    fn drivers_the_crash_handler_turned_off_come_back() {
+        let bml = "Video\n  Driver: None\n  Exclusive: false\nAudio\n  Driver: None\nInput\n  Driver: None\nOther\n  Driver: None\n";
+        let o = restore_drivers(bml).unwrap();
+        assert_eq!(
+            o,
+            "Video\n  Driver: OpenGL 3.2\n  Exclusive: false\nAudio\n  Driver: waveOut\nInput\n  Driver: Windows\nOther\n  Driver: None\n"
+        );
+        assert!(restore_drivers(&o).is_none());
     }
 
     #[test]

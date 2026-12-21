@@ -188,12 +188,18 @@ fn e2e_emu_bsnes_never_shows_the_driver_crash_window() {
         folder: "SNES",
         rom: "Jogo.sfc",
     };
-    let bml = "SuperFamicom\n  ControllerPort1: Gamepad\n    Gamepad\n      Up: 0x1/0/86\nGeneral\n  StatusBar: true\n  Crashed: true\n  BetaWarning: false\n";
+    let bml = "SuperFamicom\n  ControllerPort1: Gamepad\n    Gamepad\n      Up: 0x1/0/86\nVideo\n  Driver: None\nAudio\n  Driver: None\nInput\n  Driver: None\nGeneral\n  StatusBar: true\n  Crashed: true\n  BetaWarning: false\n";
     let (_r, _args, emu) = launch_case("emu-bsnes-crash", &C, move |_, _, emu| {
         std::fs::write(emu.join("settings.bml"), bml).unwrap();
     });
     let got = std::fs::read_to_string(emu.join("settings.bml")).unwrap();
     assert!(!got.contains("Crashed: true"), "{got}");
+    // depois do crash o bsnes grava "Driver: None" (sem vídeo, som e controle): volta ao que o pacote traz
+    assert!(!got.contains("Driver: None"), "{got}");
+    assert!(
+        got.contains("Driver: OpenGL 3.2") && got.contains("Driver: waveOut") && got.contains("Driver: Windows"),
+        "{got}"
+    );
     assert!(
         got.contains("Crashed: false") && got.contains("StatusBar: true"),
         "{got}"
