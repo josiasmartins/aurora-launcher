@@ -135,6 +135,32 @@ fn e2e_update_shows_what_changed_in_the_new_version() {
 }
 
 #[test]
+fn e2e_update_opens_straight_from_the_home_screen_with_an_icon_button() {
+    if skip() {
+        return;
+    }
+    let payload = b"MZ-new-aurora".to_vec();
+    let api = fake_github(payload.clone(), sha(&payload));
+    let c = case("home");
+    // sem passar pelas Configurações: ▲ ▲ chega no botão do topo e A abre a atualização
+    let log = run(&c, &api, "wait,wait,wait,up,up,accept,wait,wait,wait,back");
+    assert!(
+        log.contains("update pill: Aurora v99.0.0 disponível"),
+        "o botão não apareceu na tela inicial\n{log}"
+    );
+    assert!(
+        log.contains("A = atualizar"),
+        "o botão não recebeu o foco com ▲ ▲\n{log}"
+    );
+    assert!(
+        log.contains("screen update"),
+        "A no botão não abriu a atualização\n{log}"
+    );
+    assert!(log.contains("update notes v99.0.0"), "{log}");
+    let _ = std::fs::remove_dir_all(&c.dir);
+}
+
+#[test]
 fn e2e_update_downloads_checks_and_replaces_the_program_itself() {
     if skip() {
         return;

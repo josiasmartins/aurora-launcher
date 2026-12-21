@@ -103,6 +103,26 @@ impl App {
 
     pub(crate) fn apply_home(&mut self, ctx: &Context, a: Act) {
         let n = self.view.len();
+        if self.updates.is_empty() {
+            self.focus_upd = false;
+        }
+        if self.focus_upd {
+            // foco no botão de atualização: A abre, ▼ volta para as abas, B sai do botão
+            match a {
+                Act::Accept => self.open_pill_update(ctx),
+                Act::Down => {
+                    self.focus_upd = false;
+                    self.focus_tabs = true;
+                }
+                Act::Back | Act::Up => self.focus_upd = false,
+                Act::Settings => {
+                    self.screen = Screen::Settings;
+                    self.set_sel = 0;
+                }
+                _ => {}
+            }
+            return;
+        }
         match a {
             Act::Left => {
                 if self.focus_tabs {
@@ -118,7 +138,14 @@ impl App {
                     self.sel += 1
                 }
             }
-            Act::Up => self.focus_tabs = true,
+            Act::Up => {
+                if self.focus_tabs && !self.updates.is_empty() {
+                    self.focus_tabs = false;
+                    self.focus_upd = true; // ▲ ▲ chega no botão de atualização
+                } else {
+                    self.focus_tabs = true;
+                }
+            }
             Act::Down => self.focus_tabs = false,
             Act::PageUp => self.sel = self.sel.saturating_sub(8),
             Act::PageDown => self.sel = (self.sel + 8).min(n.saturating_sub(1)),

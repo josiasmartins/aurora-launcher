@@ -183,19 +183,70 @@ impl App {
 
         if !self.updates.is_empty() {
             let n = self.updates.len();
-            let msg = if n == 1 {
-                "★ 1 atualização  (START)".to_string()
-            } else {
-                format!("★ {n} atualizações  (START)")
+            let first = self
+                .updates
+                .iter()
+                .find(|u| u.id == crate::updates::APP_ID)
+                .or(self.updates.first());
+            let mut label = match first {
+                Some(u) if n == 1 || u.id == crate::updates::APP_ID => format!("{} {} disponível", u.name, u.tag),
+                _ => format!("{n} atualizações"),
             };
+            if self.focus_upd {
+                label.push_str("   •   A = atualizar");
+            }
+            let font = bold(21.0 * u);
+            let icons = ICONS_OK.load(Ordering::Relaxed);
+            let tw = text_width(p, &label, &font);
+            let (h, pad, ic) = (46.0 * u, 18.0 * u, 34.0 * u);
+            let w = tw + pad * 2.0 + ic + 10.0 * u;
+            let pill = Rect::from_min_size(
+                Pos2::new(rect.right() - 56.0 * u - w, lr.center().y + 22.0 * u),
+                Vec2::new(w, h),
+            );
+            let gold = Color32::from_rgb(255, 200, 90);
+            p.rect_filled(
+                pill,
+                cr(h / 2.0),
+                if self.focus_upd {
+                    gold
+                } else {
+                    Color32::from_rgba_unmultiplied(255, 200, 90, 45)
+                },
+            );
+            if !self.focus_upd {
+                p.rect_stroke(pill, cr(h / 2.0), Stroke::new(1.5_f32, gold), StrokeKind::Inside);
+            }
+            let ink = if self.focus_upd {
+                Color32::from_rgb(25, 20, 5)
+            } else {
+                gold
+            };
+            let icon_c = Pos2::new(pill.left() + pad + ic / 2.0 - 4.0 * u, pill.center().y);
+            if icons {
+                text(
+                    p,
+                    icon_c,
+                    Align2::CENTER_CENTER,
+                    &'\u{E896}'.to_string(),
+                    egui::FontId::new(24.0 * u, egui::FontFamily::Name("icons".into())),
+                    ink,
+                );
+            } else {
+                text(p, icon_c, Align2::CENTER_CENTER, "★", bold(24.0 * u), ink);
+            }
             text(
                 p,
-                Pos2::new(rect.right() - 56.0 * u, lr.center().y + 42.0 * u),
-                Align2::RIGHT_CENTER,
-                &msg,
-                bold(21.0 * u),
-                Color32::from_rgb(255, 200, 90),
+                Pos2::new(pill.left() + pad + ic, pill.center().y),
+                Align2::LEFT_CENTER,
+                &label,
+                font,
+                ink,
             );
+            update_pill_logged(&label);
+            if ui.interact(pill, egui::Id::new("updpill"), Sense::click()).clicked() {
+                self.open_pill_update(ui.ctx());
+            }
         }
         let clock = chrono::Local::now().format("%H:%M").to_string();
         let cr_ = text(
@@ -886,5 +937,18 @@ fn log_settings_layout(items: &[(Item, String, String)]) {
             ICONS_OK.load(Ordering::Relaxed)
         ));
         *last = line;
+    }
+}
+
+/// Só com AURORA_LOG: registra (uma vez) o texto do botão de atualização da tela inicial.
+fn update_pill_logged(label: &str) {
+    static LAST: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+    if std::env::var_os("AURORA_LOG").is_none() {
+        return;
+    }
+    let mut last = LAST.lock().unwrap();
+    if *last != label {
+        crate::paths::dbg(&format!("update pill: {label}"));
+        *last = label.to_string();
     }
 }

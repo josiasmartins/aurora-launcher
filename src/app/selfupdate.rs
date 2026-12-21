@@ -118,9 +118,23 @@ impl App {
             Some(r) => format!("Aurora {} disponível", r.tag),
             None => "Atualização do Aurora".to_string(),
         };
+        let mut tx = panel.left();
+        if ICONS_OK.load(Ordering::Relaxed) {
+            let b = Rect::from_min_size(Pos2::new(panel.left(), panel.top() - 76.0 * u), Vec2::splat(60.0 * u));
+            p.rect_filled(b, cr(16.0 * u), rgba(accent, 200));
+            text(
+                p,
+                b.center(),
+                Align2::CENTER_CENTER,
+                &'\u{E896}'.to_string(),
+                egui::FontId::new(34.0 * u, egui::FontFamily::Name("icons".into())),
+                Color32::WHITE,
+            );
+            tx = b.right() + 22.0 * u;
+        }
         text(
             p,
-            Pos2::new(panel.left(), panel.top() - 14.0 * u),
+            Pos2::new(tx, panel.top() - 14.0 * u),
             Align2::LEFT_BOTTOM,
             &title,
             bold(48.0 * u),

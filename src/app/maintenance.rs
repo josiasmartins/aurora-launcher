@@ -84,6 +84,19 @@ impl App {
         });
     }
 
+    /// O botão de atualização da tela inicial: abre a do Aurora, ou a primeira da lista.
+    pub(crate) fn open_pill_update(&mut self, ctx: &Context) {
+        let i = self
+            .updates
+            .iter()
+            .position(|u| u.id == crate::updates::APP_ID)
+            .unwrap_or(0);
+        self.focus_upd = false;
+        if i < self.updates.len() {
+            self.open_update(ctx, i);
+        }
+    }
+
     pub(crate) fn open_update(&mut self, ctx: &Context, i: usize) {
         let Some(up) = self.updates.get(i).cloned() else { return };
         if up.id == crate::updates::APP_ID {

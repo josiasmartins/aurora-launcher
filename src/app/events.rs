@@ -98,7 +98,10 @@ impl App {
             }
             if let Some(u) = ups.first() {
                 self.toast(if ups.len() == 1 {
-                    format!("Nova versão: {} {} — veja em Configurações", u.name, u.tag)
+                    format!(
+                        "Nova versão: {} {} — use ▲ ▲ no início ou veja em Configurações",
+                        u.name, u.tag
+                    )
                 } else {
                     format!("{} atualizações disponíveis — veja em Configurações", ups.len())
                 });

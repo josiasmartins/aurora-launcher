@@ -98,6 +98,8 @@ pub struct App {
     pub(crate) sel: usize,
     pub(crate) scroll: f32,
     pub(crate) focus_tabs: bool,
+    /// O foco está no botão de atualização do topo da tela inicial.
+    pub(crate) focus_upd: bool,
     pub(crate) search: String,
     pub(crate) screen: Screen,
     pub(crate) set_sel: usize,
@@ -317,6 +319,7 @@ impl App {
             sel: 0,
             scroll: 0.0,
             focus_tabs: false,
+            focus_upd: false,
             search: String::new(),
             screen: Screen::Home,
             set_sel: 0,
