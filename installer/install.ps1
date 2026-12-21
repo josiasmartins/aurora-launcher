@@ -18,7 +18,7 @@ try {
     $k = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Aurora'
     New-Item -Path $k -Force | Out-Null
     $un = "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$dir\uninstall.ps1`""
-    $props = @{ DisplayName='Aurora'; DisplayVersion='1.4.38'; Publisher='Aurora'; DisplayIcon=$exe; InstallLocation=$dir; UninstallString=$un }
+    $props = @{ DisplayName='Aurora'; DisplayVersion='1.4.39'; Publisher='Aurora'; DisplayIcon=$exe; InstallLocation=$dir; UninstallString=$un }
     foreach ($key in $props.Keys) { Set-ItemProperty -Path $k -Name $key -Value $props[$key] }
     $r = [System.Windows.Forms.MessageBox]::Show("Aurora instalado com sucesso!`n`nDeseja abrir agora?", 'Aurora', 'YesNo', 'Information')
     if ($r -eq 'Yes') { Start-Process $exe }
