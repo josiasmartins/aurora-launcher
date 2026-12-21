@@ -118,6 +118,28 @@ fn e2e_emu_mesen_opens_fullscreen_without_the_setup_wizard() {
     assert!(cfg.contains("\"AllowBackgroundInput\": true"), "{cfg}");
     let log = std::fs::read_to_string(r.data.join("debug.log")).unwrap_or_default();
     assert!(log.contains("(nes)"), "o jogo não foi reconhecido como NES\n{log}");
+    // o Mesen ignorava o controle no PC do usuário (o teclado funciona): o Aurora traduz controle -> teclado
+    assert!(
+        log.contains("ponte controle->teclado ligada para o Mesen"),
+        "a ponte controle->teclado não ligou para o Mesen\n{log}"
+    );
+}
+
+/// A ponte controle -> teclado é só do Mesen: os outros emuladores já leem o controle e não recebem teclas.
+#[test]
+fn e2e_pad_to_keyboard_bridge_is_only_for_mesen() {
+    if skip() {
+        return;
+    }
+    static C: Case = Case {
+        emu: "mgba",
+        exe: "mGBA.exe",
+        folder: "GBA",
+        rom: "Jogo.gba",
+    };
+    let (r, _, _) = launch_case("emu-nobridge", &C, |_, _, _| {});
+    let log = std::fs::read_to_string(r.data.join("debug.log")).unwrap_or_default();
+    assert!(!log.contains("ponte controle->teclado"), "{log}");
 }
 
 /// O Mesen já tinha criado o próprio `settings.json` (com o controle mapeado) e a entrada em segundo plano desligada:

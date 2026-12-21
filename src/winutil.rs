@@ -347,3 +347,31 @@ mod xinput_cost {
         println!("xinput_poll sem rescan: {:?} por chamada", t.elapsed() / 50);
     }
 }
+
+/// PID do processo dono da janela em primeiro plano (0 se não houver).
+pub fn foreground_pid() -> u32 {
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
+    unsafe {
+        let h = GetForegroundWindow();
+        if h.is_null() {
+            return 0;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(h, &mut pid);
+        pid
+    }
+}
+
+/// Aperta (`down`) ou solta uma tecla do teclado, como se fosse digitada.
+pub fn send_key(vk: u16, down: bool) {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{MapVirtualKeyW, KEYEVENTF_EXTENDEDKEY};
+    let scan = unsafe { MapVirtualKeyW(vk as u32, 0) } as u8;
+    // setas são teclas "estendidas"
+    let ext = if (0x25..=0x28).contains(&vk) {
+        KEYEVENTF_EXTENDEDKEY
+    } else {
+        0
+    };
+    let flags = ext | if down { 0 } else { KEYEVENTF_KEYUP };
+    unsafe { keybd_event(vk as u8, scan, flags, 0) };
+}

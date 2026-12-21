@@ -265,6 +265,10 @@ impl App {
                         exe: exe.clone(),
                     });
                     self.running_flag.store(true, Ordering::Relaxed);
+                    if emu.id == "mesen" {
+                        self.bridge_pid.store(pid, Ordering::Relaxed);
+                        paths::dbg(&format!("ponte controle->teclado ligada para o Mesen (pid {pid})"));
+                    }
                     self.pad.drain();
                     let (tx, c2) = (self.exit_tx.clone(), ctx.clone());
                     std::thread::spawn(move || {

@@ -3,13 +3,19 @@ use super::*;
 
 /// Observa o controle (Select+Start / Guide) e o teclado (Ctrl+Alt+Q) enquanto um jogo roda.
 /// Usa XInput direto: a leitura do gilrs só funciona com o Aurora em primeiro plano.
-pub fn spawn_watcher(ctx: Context, tx: Sender<()>, running: Arc<AtomicBool>) {
+pub fn spawn_watcher(
+    ctx: Context,
+    tx: Sender<()>,
+    running: Arc<AtomicBool>,
+    bridge_pid: Arc<std::sync::atomic::AtomicU32>,
+) {
     std::thread::spawn(move || {
         let mut latched = false;
         let mut conn = [true; 4];
         let mut next_scan = Instant::now();
         let mut last = 0u32;
         let mut pad_at: Option<Instant> = None;
+        let mut held: std::collections::BTreeSet<u16> = Default::default();
         loop {
             // controle em uso: o ponteiro some (alguns programas movem o mouse junto com o analógico)
             if winutil::xinput_active(&conn) {
@@ -22,6 +28,23 @@ pub fn spawn_watcher(ctx: Context, tx: Sender<()>, running: Arc<AtomicBool>) {
                 // jogo aberto: procura o atalho do menu (Select+Start / Guide / Ctrl+Alt+Q)
                 std::thread::sleep(Duration::from_millis(30));
                 let b = winutil::xinput_buttons();
+                // Mesen: o controle vira teclado enquanto o jogo está na frente (o Mesen aceita o teclado, mas ignorava o controle)
+                let pid = bridge_pid.load(Ordering::Relaxed);
+                let want = if pid != 0 && winutil::foreground_pid() == pid {
+                    let (_, lx, ly) = winutil::xinput_state();
+                    crate::padkeys::desired_keys(b, lx, ly)
+                } else {
+                    Default::default()
+                };
+                let (press, release) = crate::padkeys::diff(&held, &want);
+                for vk in release {
+                    winutil::send_key(vk, false);
+                    held.remove(&vk);
+                }
+                for vk in press {
+                    winutil::send_key(vk, true);
+                    held.insert(vk);
+                }
                 let combo = (b & 0x0030) == 0x0030 || (b & 0x0400) != 0 || winutil::menu_hotkey_down();
                 if combo && !latched {
                     latched = true;
@@ -39,6 +62,9 @@ pub fn spawn_watcher(ctx: Context, tx: Sender<()>, running: Arc<AtomicBool>) {
                 continue;
             }
             latched = false;
+            for vk in std::mem::take(&mut held) {
+                winutil::send_key(vk, false); // jogo fechou com tecla apertada: solta
+            }
             // Aurora aberto: acorda a interface só quando o controle muda (assim ela pode ficar parada sem gastar CPU/GPU)
             let any = conn.iter().any(|c| *c);
             std::thread::sleep(Duration::from_millis(if any { 12 } else { 700 }));
@@ -155,6 +181,7 @@ impl App {
     pub(crate) fn handle_exit(&mut self, ctx: &Context) {
         let Some(r) = self.running.take() else { return };
         self.running_flag.store(false, Ordering::Relaxed);
+        self.bridge_pid.store(0, Ordering::Relaxed);
         self.quiet_until = Some(std::time::Instant::now() + Duration::from_millis(1500));
         let secs = r.since.elapsed().as_secs();
         paths::dbg(&format!("exited after {secs}s"));

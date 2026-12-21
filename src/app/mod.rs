@@ -135,6 +135,8 @@ pub struct App {
     pub(crate) exit_rx: Receiver<()>,
     pub(crate) sig_rx: Receiver<()>,
     pub(crate) running_flag: Arc<AtomicBool>,
+    /// PID do Mesen em primeiro plano a quem o controle vira teclado (0 = ponte desligada).
+    pub(crate) bridge_pid: Arc<std::sync::atomic::AtomicU32>,
     pub(crate) cloud_tx: crossbeam_channel::Sender<String>,
     pub(crate) cloud_rx: Receiver<String>,
     pub(crate) relaunch_tx: crossbeam_channel::Sender<usize>,
@@ -296,7 +298,8 @@ impl App {
         let (relaunch_tx, relaunch_rx) = unbounded();
         let (profile_tx, profile_rx) = unbounded();
         let running_flag = Arc::new(AtomicBool::new(false));
-        events::spawn_watcher(ctx.clone(), sig_tx, running_flag.clone());
+        let bridge_pid = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        events::spawn_watcher(ctx.clone(), sig_tx, running_flag.clone(), bridge_pid.clone());
         if cfg.cloud_dir.is_none() {
             cfg.cloud_dir = crate::cloud::detect_drive();
             cfg.save();
@@ -358,6 +361,7 @@ impl App {
             exit_rx,
             sig_rx,
             running_flag,
+            bridge_pid,
             cloud_tx,
             cloud_rx,
             relaunch_tx,

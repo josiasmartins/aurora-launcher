@@ -16,6 +16,7 @@ mod input;
 mod library;
 mod mesen;
 mod mgba;
+mod padkeys;
 mod paths;
 mod pcsx2;
 mod selfupdate;
