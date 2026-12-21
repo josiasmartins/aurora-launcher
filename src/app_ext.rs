@@ -661,10 +661,16 @@ impl App {
         };
         self.toast("Baixando saves da nuvem…");
         let emus: Vec<(String, PathBuf)> = emulators::EMUS.iter().filter_map(|e| self.cfg.emu_path(e.id).map(|p| (e.id.to_string(), p))).collect();
+        let jobs = self.cloud_jobs();
         let (tx, ctx) = (self.cloud_tx.clone(), self.ctx.clone());
         std::thread::spawn(move || {
+            let cloud::Target::Folder(dir) = &t;
+            cloud::ensure_onedrive_running(dir);
+            // saves que ficam ao lado da ROM (GBA etc.) só se sabe onde pôr olhando o jogo da biblioteca
+            let by_game: usize = jobs.iter().map(|(id, exe, g)| cloud::restore_game(&t, id, exe, g).unwrap_or(0)).sum();
             let m = match cloud::restore_everything(&t, &emus) {
                 Ok((games, files, none)) => {
+                    let files = files + by_game;
                     let mut m = format!("Nuvem: {games} jogo(s) verificados, {files} arquivo(s) baixados");
                     if none > 0 {
                         m += &format!(" ({none} sem o emulador instalado)");

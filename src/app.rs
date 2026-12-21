@@ -1029,13 +1029,23 @@ impl eframe::App for App {
             }
             acts.clear();
         }
-        if self.splash_t0.is_none() && self.running.is_none() && self.frame % 8 == 0 && (!self.games.is_empty() || std::env::var_os("AURORA_SCRIPT_NOWAIT").is_some()) {
+        if std::env::var_os("AURORA_SCRIPT").is_some() {
+            ctx.request_repaint_after(Duration::from_millis(60)); // o roteiro anda mesmo com o jogo aberto por cima
+        }
+        if self.splash_t0.is_none() && (self.running.is_none() || self.screen == Screen::Pause || script_wants_hotkey()) && self.frame % 8 == 0 && (!self.games.is_empty() || std::env::var_os("AURORA_SCRIPT_NOWAIT").is_some()) {
             let at = match self.screen {
                 Screen::Settings => self.items().get(self.set_sel).map(|(_, l, _)| l.clone()),
                 Screen::GameMenu if self.menu_game < self.games.len() => self.menu_items().get(self.menu_sel).map(|(_, l, _)| l.clone()),
                 _ => None,
             };
-            if let Some(a) = script_next(at.as_deref()) {
+            let a = script_next(at.as_deref(), self.running.is_some());
+            if HOTKEY.swap(false, std::sync::atomic::Ordering::SeqCst) && self.running.is_some() {
+                // o mesmo que SELECT+START com o jogo aberto
+                self.screen = Screen::Pause;
+                self.pause_sel = 0;
+                self.pause_at = Instant::now();
+            }
+            if let Some(a) = a {
                 acts.push(a);
             }
         }
@@ -1564,9 +1574,20 @@ fn parse_act(n: &str) -> Option<Act> {
 /// Roteiro de botões para testes de ponta a ponta: AURORA_SCRIPT="right,down,settings,to:FPS,accept,back".
 /// Uma ação a cada 8 quadros. "to:texto" desce na lista de Configurações até a linha que contém o texto.
 /// Ao terminar registra "script done" no debug.log.
-fn script_next(settings_item: Option<&str>) -> Option<Act> {
+static WAIT_UNTIL: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
+static HOTKEY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// O próximo passo do roteiro é o atalho SELECT+START (valido com o jogo aberto).
+fn script_wants_hotkey() -> bool {
+    std::env::var("AURORA_SCRIPT").map_or(false, |s| s.contains("hotkey")) 
+}
+
+fn script_next(settings_item: Option<&str>, running: bool) -> Option<Act> {
     use std::sync::Mutex;
     static Q: Mutex<Option<(std::collections::VecDeque<String>, bool, u32)>> = Mutex::new(None);
+    if WAIT_UNTIL.lock().ok()?.map_or(false, |t| Instant::now() < t) {
+        return None;
+    }
     let mut g = Q.lock().ok()?;
     let q = g.get_or_insert_with(|| {
         let list = std::env::var("AURORA_SCRIPT").unwrap_or_default();
@@ -1583,7 +1604,20 @@ fn script_next(settings_item: Option<&str>) -> Option<Act> {
             q.2 += 1;
             return Some(Act::Down);
         }
+        if tok == "hotkey" {
+            if !running {
+                return None; // espera o jogo abrir
+            }
+            q.0.pop_front();
+            HOTKEY.store(true, std::sync::atomic::Ordering::SeqCst);
+            return None;
+        }
         q.0.pop_front();
+        if tok == "wait" {
+            // um passo sem apertar nada, por tempo de relógio (o menu em jogo ignora botões por 0,7 s)
+            *WAIT_UNTIL.lock().ok()? = Some(std::time::Instant::now() + Duration::from_millis(250));
+            return None;
+        }
         if let Some(a) = parse_act(&tok) {
             return Some(a);
         }

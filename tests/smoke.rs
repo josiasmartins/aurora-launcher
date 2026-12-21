@@ -5,12 +5,35 @@ use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+/// No máximo 8 Auroras abertos ao mesmo tempo: com dezenas de janelas juntas o computador engasga e os testes dão falso alarme.
+static SLOTS: (std::sync::Mutex<usize>, std::sync::Condvar) = (std::sync::Mutex::new(0), std::sync::Condvar::new());
+struct Slot;
+impl Slot {
+    fn take() -> Slot {
+        let mut n = SLOTS.0.lock().unwrap();
+        while *n >= 8 {
+            n = SLOTS.1.wait(n).unwrap();
+        }
+        *n += 1;
+        Slot
+    }
+}
+impl Drop for Slot {
+    fn drop(&mut self) {
+        *SLOTS.0.lock().unwrap() -= 1;
+        SLOTS.1.notify_one();
+    }
+}
+
 struct Run {
     child: Child,
     data: PathBuf,
+    _slot: Slot,
 }
 impl Drop for Run {
     fn drop(&mut self) {
+        // fecha o Aurora e o "jogo" que ele abriu
+        let _ = Command::new("taskkill").args(["/PID", &self.child.id().to_string(), "/T", "/F"]).stdout(Stdio::null()).stderr(Stdio::null()).status();
         let _ = self.child.kill();
         let _ = self.child.wait();
         let _ = std::fs::remove_dir_all(self.data.parent().unwrap());
@@ -28,12 +51,13 @@ fn start(name: &str, setup: impl FnOnce(&PathBuf, &PathBuf)) -> Run {
 fn start_with(name: &str, script: &str, setup: impl FnOnce(&PathBuf, &PathBuf)) -> Run {
     let root = std::env::temp_dir().join(format!("aurora-smoke-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
+    let slot = Slot::take();
     let (data, roms) = (root.join("data"), root.join("roms"));
     std::fs::create_dir_all(&data).unwrap();
     std::fs::create_dir_all(&roms).unwrap();
     setup(&data, &roms);
     let child = spawn(&data, script);
-    Run { child, data }
+    Run { child, data, _slot: slot }
 }
 
 fn spawn(data: &PathBuf, script: &str) -> Child {
@@ -581,4 +605,267 @@ fn e2e_ps2_game_opens_with_the_bios_found_on_the_drive() {
     let ini = std::fs::read_to_string(r.data.join("emulators/pcsx2/inis/PCSX2.ini")).unwrap();
     assert!(ini.contains("SetupWizardIncomplete = false"), "o assistente ia aparecer\n{ini}");
     assert!(ini.contains("BIOS = scph77001-us.bin") && ini.contains("PS2"), "sem BIOS: o PCSX2 mostraria o erro\n{ini}");
+}
+
+// ---- Cada emulador: o Aurora o abre com a linha de comando certa e deixa ele pronto (sem janelas) ----
+
+struct Case {
+    emu: &'static str,
+    exe: &'static str,
+    folder: &'static str,
+    rom: &'static str,
+}
+
+/// Abre um jogo no emulador de mentira e devolve (execução, argumentos recebidos, pasta do emulador).
+fn launch_case(name: &str, c: &'static Case, extra: impl FnOnce(&PathBuf, &PathBuf, &PathBuf) + 'static) -> (Run, Vec<String>, PathBuf) {
+    // o Aurora fecha emuladores pelo nome do .exe: cada teste usa um nome só seu, para os testes paralelos não se atrapalharem
+    let exe = format!("{}_{}", name.replace('-', "_"), c.exe);
+    let mut r = start_with(name, "accept", move |data, roms| {
+        let emu = data.join("emulators").join(c.emu);
+        std::fs::create_dir_all(&emu).unwrap();
+        std::fs::copy(env!("CARGO_BIN_EXE_fakeemu"), emu.join(&exe)).unwrap();
+        std::fs::create_dir_all(roms.join(c.folder)).unwrap();
+        if !c.rom.is_empty() {
+            std::fs::write(roms.join(c.folder).join(c.rom), b"x").unwrap();
+        }
+        extra(data, roms, &emu);
+        let toml = format!(
+            "first_run_done = true\naccount_asked = true\nrom_dirs = [{:?}]\n\n[emu_manual]\n{} = {:?}\n",
+            roms.to_string_lossy(),
+            c.emu,
+            emu.join(&exe).to_string_lossy()
+        );
+        std::fs::write(data.join("config.toml"), toml).unwrap();
+    });
+    wait_log(&mut r, "exited after", 40);
+    let emu = r.data.join("emulators").join(c.emu);
+    // o arquivo pode demorar um instante para aparecer (antivírus examinando o exe de teste)
+    let end = Instant::now() + Duration::from_secs(8);
+    let mut text = String::new();
+    while text.is_empty() && Instant::now() < end {
+        text = std::fs::read_to_string(emu.join("args.txt")).unwrap_or_default();
+        if text.is_empty() {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+    let args = text.lines().map(str::to_string).collect();
+    (r, args, emu)
+}
+
+fn has(args: &[String], want: &[&str]) {
+    for w in want {
+        assert!(args.iter().any(|a| a == w || a.ends_with(w)), "faltou {w:?} nos argumentos: {args:?}");
+    }
+}
+
+macro_rules! plain_emu {
+    ($fn:ident, $emu:expr, $exe:expr, $folder:expr, $rom:expr, $want:expr) => {
+        #[test]
+        fn $fn() {
+            if skip() {
+                return;
+            }
+            static C: Case = Case { emu: $emu, exe: $exe, folder: $folder, rom: $rom };
+            let (_r, args, _) = launch_case(stringify!($fn), &C, |_, _, _| {});
+            has(&args, &$want);
+        }
+    };
+}
+
+plain_emu!(e2e_emu_mgba_opens_the_game_fullscreen, "mgba", "mGBA.exe", "GBA", "Jogo.gba", ["-f", "Jogo.gba"]);
+plain_emu!(e2e_emu_ppsspp_opens_the_game_fullscreen, "ppsspp", "PPSSPPWindows64.exe", "PSP", "Jogo.iso", ["--fullscreen", "Jogo.iso"]);
+plain_emu!(e2e_emu_azahar_opens_the_game_fullscreen, "azahar", "azahar.exe", "3DS", "Jogo.3ds", ["-f", "Jogo.3ds"]);
+plain_emu!(e2e_emu_melonds_opens_the_game_fullscreen, "melonds", "melonDS.exe", "NDS", "Jogo.nds", ["-f", "Jogo.nds"]);
+plain_emu!(e2e_emu_flycast_opens_the_game, "flycast", "flycast.exe", "DREAMCAST", "Jogo.gdi", ["Jogo.gdi"]);
+plain_emu!(e2e_emu_eden_opens_the_game_fullscreen, "eden", "eden.exe", "SWITCH", "Jogo.nsp", ["-g", "-f", "Jogo.nsp"]);
+#[test]
+fn e2e_emu_rpcs3_opens_without_its_own_window() {
+    if skip() {
+        return;
+    }
+    static C: Case = Case { emu: "rpcs3", exe: "rpcs3.exe", folder: "PS3", rom: "Jogo.iso" };
+    let (_r, args, _) = launch_case("rpcs3-args", &C, rpcs3_with_firmware);
+    has(&args, &["--no-gui", "Jogo.iso"]);
+}
+
+/// Console "já pronto": firmware instalado, para o teste não baixar 200 MB.
+fn rpcs3_with_firmware(_: &PathBuf, _: &PathBuf, emu: &PathBuf) {
+    std::fs::create_dir_all(emu.join("dev_flash/vsh/module")).unwrap();
+    std::fs::write(emu.join("dev_flash/vsh/module/vsh.self"), b"x").unwrap();
+}
+plain_emu!(
+    e2e_emu_dolphin_answers_its_questions_by_command_line,
+    "dolphin", "Dolphin.exe", "GAMECUBE", "Jogo.iso",
+    ["Dolphin.Analytics.PermissionAsked=True", "Dolphin.Analytics.Enabled=False", "Dolphin.Interface.ConfirmStop=False", "-b", "-e", "Jogo.iso", "Dolphin.Display.Fullscreen=True"]
+);
+
+#[test]
+fn e2e_emu_rpcs3_never_shows_its_welcome_and_firmware_boxes() {
+    if skip() {
+        return;
+    }
+    static C: Case = Case { emu: "rpcs3", exe: "rpcs3.exe", folder: "PS3", rom: "Jogo.iso" };
+    let (_r, _, emu) = launch_case("rpcs3-quiet", &C, rpcs3_with_firmware);
+    let ini = std::fs::read_to_string(emu.join("GuiConfigs/CurrentSettings.ini")).unwrap();
+    assert!(ini.contains("infoBoxEnabledWelcome=false") || ini.contains("infoBoxEnabledWelcome = false"), "{ini}");
+    assert!(ini.contains("infoBoxEnabledInstallPUP=false") || ini.contains("infoBoxEnabledInstallPUP = false"), "{ini}");
+}
+
+#[test]
+fn e2e_emu_duckstation_gets_the_ps1_bios_from_the_games_folder() {
+    if skip() {
+        return;
+    }
+    static C: Case = Case { emu: "duckstation", exe: "duckstation-qt-x64-ReleaseLTCG.exe", folder: "PS1", rom: "Jogo.chd" };
+    let (_r, args, emu) = launch_case("duck", &C, |_, roms, emu| {
+        std::fs::write(emu.join("portable.txt"), "").unwrap();
+        std::fs::create_dir_all(roms.join("BIOS")).unwrap();
+        std::fs::write(roms.join("BIOS/scph1001.bin"), vec![0u8; 512 * 1024]).unwrap();
+    });
+    has(&args, &["-batch", "-fullscreen", "--", "Jogo.chd"]);
+    assert!(emu.join("bios/scph1001.bin").is_file(), "a BIOS não foi copiada: o DuckStation mostraria uma janela de erro");
+    let ini = std::fs::read_to_string(emu.join("settings.ini")).unwrap();
+    assert!(ini.contains("[Pad1]") && ini.contains("SDL-0/"), "controle não configurado\n{ini}");
+}
+
+#[test]
+fn e2e_emu_vita3k_is_prepared_and_gets_the_game_to_run() {
+    if skip() {
+        return;
+    }
+    fn sfo(pairs: &[(&str, &str)]) -> Vec<u8> {
+        let (mut keys, mut data, mut table) = (vec![], vec![], vec![]);
+        for (k, v) in pairs {
+            table.extend((keys.len() as u16).to_le_bytes());
+            table.extend(0x0204u16.to_le_bytes());
+            table.extend((v.len() as u32 + 1).to_le_bytes());
+            table.extend((v.len() as u32 + 1).to_le_bytes());
+            table.extend((data.len() as u32).to_le_bytes());
+            keys.extend(k.bytes().chain([0]));
+            data.extend(v.bytes().chain([0]));
+        }
+        let key_at = 20 + table.len() as u32;
+        let mut out = b"\0PSF".to_vec();
+        for n in [0x101u32, key_at, key_at + keys.len() as u32, pairs.len() as u32] {
+            out.extend(n.to_le_bytes());
+        }
+        out.extend(table);
+        out.extend(keys);
+        out.extend(data);
+        out
+    }
+    static C: Case = Case { emu: "vita3k", exe: "Vita3K.exe", folder: "PSVITA", rom: "" };
+    let (_r, args, emu) = launch_case("vita", &C, |_, roms, emu| {
+        let pref = emu.join("dados");
+        std::fs::create_dir_all(pref.join("vs0/vsh")).unwrap(); // firmware já instalado
+        std::fs::create_dir_all(pref.join("sa0/data")).unwrap();
+        let g = roms.join("PSVITA/GRAVITY RUSH");
+        std::fs::create_dir_all(g.join("sce_sys")).unwrap();
+        std::fs::write(g.join("eboot.bin"), b"x").unwrap();
+        std::fs::write(g.join("sce_sys/param.sfo"), sfo(&[("TITLE_ID", "PCSA00011"), ("TITLE", "GRAVITY RUSH")])).unwrap();
+    });
+    has(&args, &["--frontend", "sdl", "-F", "GRAVITY RUSH"]);
+    let cfg = std::fs::read_to_string(emu.join("config.yml")).unwrap();
+    assert!(cfg.contains("initial-setup: true") && cfg.contains("pref-path"), "o assistente do Vita3K ia aparecer\n{cfg}");
+}
+
+// ---- Menu em jogo (SELECT+START com o jogo aberto) ----
+
+fn running_game_setup(tag: &'static str) -> impl FnOnce(&PathBuf, &PathBuf) {
+    move |data, roms| {
+    library_setup(data, roms);
+    let emu = data.join("emulators").join("mgba");
+    std::fs::create_dir_all(&emu).unwrap();
+    std::fs::copy(env!("CARGO_BIN_EXE_fakeemu"), emu.join(format!("{tag}_mGBA.exe"))).unwrap();
+    std::fs::write(emu.join("sleep_ms.txt"), "60000").unwrap(); // o "jogo" fica aberto até o Aurora fechar
+    let mut t = std::fs::read_to_string(data.join("config.toml")).unwrap();
+    t += &format!("[emu_manual]\nmgba = {:?}\n", emu.join(format!("{tag}_mGBA.exe")).to_string_lossy());
+    std::fs::write(data.join("config.toml"), t).unwrap();
+    }
+}
+
+#[test]
+fn e2e_in_game_menu_opens_and_closes_the_game() {
+    if skip() {
+        return;
+    }
+    // abre o jogo, aperta SELECT+START, escolhe "Fechar o jogo e voltar ao Aurora"
+    let mut r = start_with("pause-kill", "accept,hotkey,wait,wait,wait,down,accept", running_game_setup("pk"));
+    let log = wait_log(&mut r, "exited after", 40);
+    assert!(log.contains("screen pause"), "o menu em jogo não abriu\n{log}");
+}
+
+#[test]
+fn e2e_in_game_menu_back_returns_to_the_game_without_closing_it() {
+    if skip() {
+        return;
+    }
+    let mut r = start_with("pause-back", "accept,hotkey,wait,wait,wait,back", running_game_setup("pb"));
+    let log = wait_log(&mut r, "script done", 30);
+    assert!(log.contains("screen pause"), "{log}");
+    assert!(log.contains("act Back -> home"), "B no menu em jogo deveria voltar ao jogo\n{log}");
+    std::thread::sleep(Duration::from_millis(1500));
+    let log = std::fs::read_to_string(r.data.join("debug.log")).unwrap_or_default();
+    assert!(!log.contains("exited after"), "B só volta ao jogo, não fecha: {log}");
+}
+
+// ---- Nuvem pelos botões manuais, e "Atualizar biblioteca" ----
+
+fn cloud_setup(auto: bool) -> impl FnOnce(&PathBuf, &PathBuf) {
+    move |data, roms| {
+        let cloud = data.parent().unwrap().join("OneDrive");
+        std::fs::create_dir_all(&cloud).unwrap();
+        std::fs::create_dir_all(roms.join("GBA")).unwrap();
+        std::fs::write(roms.join("GBA").join("Jogo (USA).gba"), b"rom").unwrap();
+        std::fs::write(roms.join("GBA").join("Jogo (USA).sav"), b"LOCAL").unwrap();
+        let fake = data.join("fakeemu.exe");
+        std::fs::copy(env!("CARGO_BIN_EXE_fakeemu"), &fake).unwrap();
+        let toml = format!(
+            "first_run_done = true\naccount_asked = true\ncloud_auto = {auto}\ncloud_dir = {:?}\nrom_dirs = [{:?}]\n[emu_manual]\nmgba = {:?}\n",
+            cloud.to_string_lossy(), roms.to_string_lossy(), fake.to_string_lossy()
+        );
+        std::fs::write(data.join("config.toml"), toml).unwrap();
+    }
+}
+
+#[test]
+fn e2e_cloud_buttons_send_and_get_the_saves_by_hand() {
+    if skip() {
+        return;
+    }
+    let mut r = start_with("cloud-manual", "settings,to:Enviar saves,accept,wait,wait,wait,wait", cloud_setup(false));
+    let cloud = r.data.parent().unwrap().join("OneDrive");
+    let sav = r.data.parent().unwrap().join("roms/GBA/Jogo (USA).sav");
+    wait_until(20, "o save subir pelo botão 'Enviar saves'", || walkdir_find(&cloud, "Jogo (USA).sav").is_some());
+    // some o save local; o outro botão traz de volta
+    let _ = r.child.kill();
+    let _ = r.child.wait();
+    std::fs::remove_file(&sav).unwrap();
+    r.child = spawn(&r.data, "settings,to:Baixar da nuvem,accept,wait,wait,wait,wait");
+    wait_until(20, "o save voltar pelo botão 'Baixar da nuvem'", || std::fs::read(&sav).map_or(false, |b| b == b"LOCAL"));
+}
+
+#[test]
+fn e2e_automatic_cloud_off_keeps_saves_local() {
+    if skip() {
+        return;
+    }
+    let mut r = start_with("cloud-off", "accept", cloud_setup(false));
+    wait_log(&mut r, "exited after", 30);
+    std::thread::sleep(Duration::from_millis(1500));
+    let cloud = r.data.parent().unwrap().join("OneDrive");
+    assert!(walkdir_find(&cloud, "Jogo (USA).sav").is_none(), "com a sincronização desligada nada deveria subir sozinho");
+}
+
+#[test]
+fn e2e_update_library_finds_games_added_while_open() {
+    if skip() {
+        return;
+    }
+    let mut r = start_with("rescan", "settings,to:Atualizar biblioteca,wait,wait,wait,wait,accept,wait,wait,wait,wait,wait,wait,back", library_setup);
+    let roms = r.data.parent().unwrap().join("roms");
+    wait_log(&mut r, "screen settings", 20);
+    std::fs::write(roms.join("GBA/Delta (USA).gba"), b"rom").unwrap(); // chegou um jogo novo enquanto o Aurora está aberto
+    wait_log(&mut r, "script done", 30);
+    wait_until(10, "o jogo novo entrar na biblioteca", || std::fs::read_to_string(r.data.join("library.json")).map_or(false, |l| l.contains("Delta")));
 }
