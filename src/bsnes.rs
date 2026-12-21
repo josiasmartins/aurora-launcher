@@ -86,9 +86,37 @@ pub fn prepare(exe: &Path) {
     let Ok(cur) = std::fs::read_to_string(&file) else {
         return;
     };
-    if let Some(new) = add_pads(&cur) {
-        let _ = std::fs::write(&file, new);
+    let cur = match clear_crash_flag(&cur) {
+        Some(new) => new,
+        None => cur,
+    };
+    let cur = match add_pads(&cur) {
+        Some(new) => new,
+        None => cur,
+    };
+    if std::fs::read_to_string(&file).ok().as_deref() != Some(cur.as_str()) {
+        let _ = std::fs::write(&file, cur);
     }
+}
+
+/// O bsnes grava `Crashed: true` ao abrir e `false` ao sair direito. Como o Aurora fecha o jogo à força, o marcador
+/// fica verdadeiro e o próximo início mostra "Driver crash detected" (janela que trava o jogo). Limpamos antes de abrir.
+pub fn clear_crash_flag(bml: &str) -> Option<String> {
+    if !bml.lines().any(|l| l.trim() == "Crashed: true") {
+        return None;
+    }
+    let nl = if bml.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut out: Vec<String> = bml
+        .lines()
+        .map(|l| match l.trim() {
+            "Crashed: true" => l.replace("true", "false"),
+            _ => l.to_string(),
+        })
+        .collect();
+    if bml.ends_with('\n') {
+        out.push(String::new());
+    }
+    Some(out.join(nl))
 }
 
 #[cfg(test)]
@@ -96,6 +124,13 @@ mod tests {
     use super::*;
 
     const BML: &str = "SuperFamicom\n  ControllerPort1: Gamepad\n    Gamepad\n      Up: 0x1/0/86\n      B: 0x1/0/60\n      Start: 0x1/0/91\n      TurboB\n    Mouse\n      Left: 0x2/1/0\n  ControllerPort2: Gamepad\n    Gamepad\n      Up\n      A\n";
+
+    #[test]
+    fn the_crash_flag_is_cleared_so_bsnes_never_shows_the_driver_crash_window() {
+        let o = clear_crash_flag("General\n  Crashed: true\n  Other: true\n").unwrap();
+        assert_eq!(o, "General\n  Crashed: false\n  Other: true\n");
+        assert!(clear_crash_flag("General\n  Crashed: false\n").is_none());
+    }
 
     #[test]
     fn the_xbox_pad_is_added_next_to_the_keyboard_keys() {

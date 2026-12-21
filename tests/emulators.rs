@@ -175,6 +175,31 @@ fn e2e_emu_mesen_gets_background_input_and_keeps_the_rest_of_its_settings() {
     assert_eq!(v["Nes"]["Port1"]["Mapping3"]["Right"], 4122, "{v}");
 }
 
+/// bsnes: depois de fechado à força ele grava `Crashed: true` e no início seguinte mostra uma janela
+/// ("Driver crash detected") que trava o jogo. O Aurora limpa o marcador antes de abrir.
+#[test]
+fn e2e_emu_bsnes_never_shows_the_driver_crash_window() {
+    if skip() {
+        return;
+    }
+    static C: Case = Case {
+        emu: "bsnes",
+        exe: "bsnes.exe",
+        folder: "SNES",
+        rom: "Jogo.sfc",
+    };
+    let bml = "SuperFamicom\n  ControllerPort1: Gamepad\n    Gamepad\n      Up: 0x1/0/86\nGeneral\n  StatusBar: true\n  Crashed: true\n  BetaWarning: false\n";
+    let (_r, _args, emu) = launch_case("emu-bsnes-crash", &C, move |_, _, emu| {
+        std::fs::write(emu.join("settings.bml"), bml).unwrap();
+    });
+    let got = std::fs::read_to_string(emu.join("settings.bml")).unwrap();
+    assert!(!got.contains("Crashed: true"), "{got}");
+    assert!(
+        got.contains("Crashed: false") && got.contains("StatusBar: true"),
+        "{got}"
+    );
+}
+
 /// bsnes: abre em tela cheia e o Aurora liga o controle Xbox no arquivo de configuração dele, sem tocar no teclado.
 #[test]
 fn e2e_emu_bsnes_opens_the_game_fullscreen_with_the_xbox_pad_wired() {
