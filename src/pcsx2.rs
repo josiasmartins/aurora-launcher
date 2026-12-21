@@ -112,6 +112,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&t);
         std::fs::create_dir_all(t.join("emu")).unwrap();
         std::fs::create_dir_all(t.join("disk/PS2/BIOS")).unwrap();
+        std::fs::create_dir_all(t.join("emu/inis")).unwrap();
+        std::fs::write(t.join("emu/inis/PCSX2.ini"), b"[UI]\nSetupWizardIncomplete = true\n").unwrap(); // existe: o Aurora usa este e nunca o do Documentos
         std::fs::write(t.join("emu/portable.ini"), b"").unwrap();
         std::fs::write(t.join("emu/pcsx2-qt.exe"), b"x").unwrap();
         std::fs::write(t.join("disk/PS2/BIOS/scph77001-us.bin"), vec![0u8; 4 * 1024 * 1024]).unwrap();
