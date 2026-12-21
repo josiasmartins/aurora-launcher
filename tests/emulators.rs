@@ -115,12 +115,15 @@ fn e2e_emu_mesen_opens_fullscreen_without_the_setup_wizard() {
     let cfg = std::fs::read_to_string(emu.join("settings.json")).expect("o Aurora não criou o settings.json");
     assert!(cfg.contains("\"ConfigUpgrade\": 1"), "{cfg}");
     assert!(cfg.contains("\"AutomaticallyCheckForUpdates\": false"), "{cfg}");
+    assert!(cfg.contains("\"AllowBackgroundInput\": true"), "{cfg}");
     let log = std::fs::read_to_string(r.data.join("debug.log")).unwrap_or_default();
     assert!(log.contains("(nes)"), "o jogo não foi reconhecido como NES\n{log}");
 }
 
+/// O Mesen já tinha criado o próprio `settings.json` (com o controle mapeado) e a entrada em segundo plano desligada:
+/// o Aurora liga só essa opção, sem tocar no resto. Sem ela o Mesen ignora o controle quando a janela dele não é a ativa.
 #[test]
-fn e2e_emu_mesen_keeps_the_settings_the_user_already_has() {
+fn e2e_emu_mesen_gets_background_input_and_keeps_the_rest_of_its_settings() {
     if skip() {
         return;
     }
@@ -131,12 +134,19 @@ fn e2e_emu_mesen_keeps_the_settings_the_user_already_has() {
         rom: "Jogo.nes",
     };
     let (_r, _, emu) = launch_case("emu-mesen-keep", &C, |_, _, emu| {
-        std::fs::write(emu.join("settings.json"), "{\"meu\": true}").unwrap();
+        std::fs::write(
+            emu.join("settings.json"),
+            "{\"ConfigUpgrade\":5,\"Nes\":{\"Port1\":{\"Mapping1\":{\"A\":4110,\"B\":4109}}},\"Preferences\":{\"AllowBackgroundInput\":false,\"Theme\":\"Dark\"}}",
+        )
+        .unwrap();
     });
-    assert_eq!(
-        std::fs::read_to_string(emu.join("settings.json")).unwrap(),
-        "{\"meu\": true}"
-    );
+    let v: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(emu.join("settings.json")).unwrap()).unwrap();
+    assert_eq!(v["Preferences"]["AllowBackgroundInput"], true, "{v}");
+    assert_eq!(v["Preferences"]["Theme"], "Dark");
+    // o mapeamento do controle que o Mesen gravou continua igual
+    assert_eq!(v["Nes"]["Port1"]["Mapping1"]["A"], 4110);
+    assert_eq!(v["Nes"]["Port1"]["Mapping1"]["B"], 4109);
 }
 
 /// bsnes: abre em tela cheia e o Aurora liga o controle Xbox no arquivo de configuração dele, sem tocar no teclado.
