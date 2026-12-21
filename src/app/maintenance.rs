@@ -87,8 +87,8 @@ impl App {
     pub(crate) fn open_update(&mut self, ctx: &Context, i: usize) {
         let Some(up) = self.updates.get(i).cloned() else { return };
         if up.id == crate::updates::APP_ID {
-            let url = format!("https://github.com/{}/releases/latest", crate::updates::APP_REPO);
-            let _ = std::process::Command::new("explorer").arg(url).spawn();
+            self.open_app_update(ctx); // novidades e atualização dentro do próprio Aurora
+            return;
         } else if up.managed {
             self.open_store(ctx);
             if let Some(n) = crate::store::PKGS.iter().position(|p| p.id == up.id) {

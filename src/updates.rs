@@ -61,7 +61,13 @@ pub fn check(installed: &[(String, bool)], known: &HashMap<String, String>) -> (
             _ => {}
         }
     }
-    if let Some(tag) = store::github_latest_tag(APP_REPO) {
+    // AURORA_UPDATE_API (só em testes) troca o GitHub por um servidor local
+    let app_tag = if std::env::var_os("AURORA_UPDATE_API").is_some() {
+        crate::selfupdate::fetch_latest().ok().map(|r| r.tag)
+    } else {
+        store::github_latest_tag(APP_REPO)
+    };
+    if let Some(tag) = app_tag {
         let dismissed = known.get(APP_ID).map_or(env!("CARGO_PKG_VERSION"), String::as_str);
         if newer(&tag, env!("CARGO_PKG_VERSION")) && newer(&tag, dismissed) {
             ups.push(Update {

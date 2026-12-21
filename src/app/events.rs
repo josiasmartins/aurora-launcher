@@ -55,6 +55,7 @@ impl App {
     // ---------------- eventos em segundo plano ----------------
     pub(crate) fn poll_events(&mut self, ctx: &Context) {
         self.poll_store();
+        self.poll_selfupdate(ctx);
         while self.sig_rx.try_recv().is_ok() {
             if self.running.is_some() {
                 self.screen = Screen::Pause;

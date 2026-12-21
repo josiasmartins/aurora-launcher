@@ -165,7 +165,7 @@ pub struct Progress {
     pub phase: AtomicU8,
 }
 
-fn agent() -> ureq::Agent {
+pub(crate) fn agent() -> ureq::Agent {
     ureq::AgentBuilder::new()
         .user_agent("Aurora-Launcher")
         .timeout_connect(std::time::Duration::from_secs(15))

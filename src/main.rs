@@ -15,6 +15,7 @@ mod library;
 mod mgba;
 mod paths;
 mod pcsx2;
+mod selfupdate;
 mod sound;
 mod stats;
 mod store;
@@ -34,6 +35,7 @@ fn main() -> eframe::Result<()> {
             format!("{info}\n{}", std::backtrace::Backtrace::force_capture()),
         );
     }));
+    selfupdate::cleanup_old();
     sound::init();
     let icon = image::load_from_memory(include_bytes!("../assets/icon256.png"))
         .ok()

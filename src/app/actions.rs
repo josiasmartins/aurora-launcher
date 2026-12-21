@@ -93,6 +93,7 @@ impl App {
             Screen::Home => self.apply_home(ctx, a),
             Screen::Settings => self.apply_settings(ctx, a),
             Screen::Store => self.apply_store(ctx, a),
+            Screen::Update => self.apply_update(ctx, a),
             Screen::Browser => self.apply_browser(ctx, a),
             Screen::Osk => self.apply_osk(a),
             Screen::GameMenu => self.apply_menu(ctx, a),
@@ -165,7 +166,7 @@ impl App {
         let mut v = vec![];
         for (i, u) in self.updates.iter().enumerate() {
             let how = if u.id == crate::updates::APP_ID {
-                "A = abrir a página de download"
+                "A = ver as novidades e atualizar"
             } else if u.managed {
                 "A = atualizar na Loja"
             } else {

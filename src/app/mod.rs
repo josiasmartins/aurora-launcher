@@ -26,6 +26,7 @@ mod launch;
 mod maintenance;
 mod osk;
 mod script;
+mod selfupdate;
 mod splash;
 mod store;
 mod update;
@@ -50,6 +51,7 @@ pub(crate) enum Screen {
     GameMenu,
     Pause,
     Store,
+    Update,
 }
 
 #[derive(Clone, PartialEq)]
@@ -159,6 +161,7 @@ pub struct App {
     pub(crate) store_sel: usize,
     pub(crate) store_info: HashMap<String, Result<crate::store::Release, String>>,
     pub(crate) store_info_rx: Option<Receiver<(String, Result<crate::store::Release, String>)>>,
+    pub(crate) app_upd: Option<selfupdate::AppUpd>,
     pub(crate) store_prog: Option<(String, Arc<crate::store::Progress>)>,
     pub(crate) store_rx: Option<Receiver<(String, Result<std::path::PathBuf, String>)>>,
     pub(crate) store_err: HashMap<String, String>,
@@ -376,6 +379,7 @@ impl App {
             store_sel: 0,
             store_info: HashMap::new(),
             store_info_rx: None,
+            app_upd: None,
             store_prog: None,
             store_rx: None,
             store_err: HashMap::new(),
