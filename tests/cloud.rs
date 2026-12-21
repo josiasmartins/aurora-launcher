@@ -212,3 +212,82 @@ fn e2e_cloud_service_switches_back_and_forth_without_deleting_anything() {
         "trocar de serviço apagou um save da nuvem"
     );
 }
+
+// ---- Serviço instalado mas sem login: o Aurora avisa ----
+
+fn respawn_env(r: &mut Run, script: &str, env: &[(&str, &str)]) {
+    let _ = r.child.kill();
+    let _ = r.child.wait();
+    let mut all = vec![("AURORA_SCRIPT_NOWAIT", "1")];
+    all.extend_from_slice(env);
+    r.child = spawn_env(&r.data, script, &all);
+}
+
+#[test]
+fn e2e_cloud_dropbox_installed_but_not_signed_in_tells_what_to_do() {
+    if skip() {
+        return;
+    }
+    // Dropbox instalado, mas sem pasta sincronizada (a conta não foi conectada); nenhum outro serviço
+    let mut r = start_with("cloud-login", "", |data, _| {
+        std::fs::write(
+            data.join("config.toml"),
+            "first_run_done = true\naccount_asked = true\n",
+        )
+        .unwrap();
+    });
+    respawn_env(
+        &mut r,
+        "wait,wait,wait,wait,wait,wait,settings,to:Serviço de nuvem,right,wait,back",
+        &[("AURORA_DROPBOX_INSTALLED", "1")],
+    );
+    let log = wait_log(&mut r, "script done", 30);
+    assert!(
+        log.contains("cloud row: Dropbox: abra o app e entre na sua conta"),
+        "a linha não avisou\n{log}"
+    );
+    assert!(
+        log.contains("cloud login needed: Dropbox"),
+        "nenhum aviso na tela\n{log}"
+    );
+}
+
+#[test]
+fn e2e_cloud_a_working_service_still_warns_about_the_other_one() {
+    if skip() {
+        return;
+    }
+    let mut r = start_with("cloud-login2", "", two_clouds_setup("OneDrive"));
+    let base = r.data.parent().unwrap().to_path_buf();
+    // o Dropbox está instalado mas sem pasta: só o OneDrive funciona
+    std::fs::remove_dir_all(base.join("Dropbox")).unwrap();
+    respawn_env(
+        &mut r,
+        "wait,wait,settings,to:Serviço de nuvem,wait,back",
+        &[
+            ("AURORA_ONEDRIVE_DIR", base.join("OneDrive").to_str().unwrap()),
+            ("AURORA_DROPBOX_INSTALLED", "1"),
+        ],
+    );
+    let log = wait_log(&mut r, "script done", 30);
+    assert!(log.contains("[OneDrive]"), "{log}");
+    assert!(log.contains("Dropbox: abra o app e entre na sua conta"), "{log}");
+}
+
+#[test]
+fn e2e_cloud_nothing_installed_says_so_without_asking_for_login() {
+    if skip() {
+        return;
+    }
+    let mut r = start_with("cloud-none", "", |data, _| {
+        std::fs::write(
+            data.join("config.toml"),
+            "first_run_done = true\naccount_asked = true\n",
+        )
+        .unwrap();
+    });
+    respawn_env(&mut r, "wait,wait,settings,to:Serviço de nuvem,wait,back", &[]);
+    let log = wait_log(&mut r, "script done", 30);
+    assert!(log.contains("cloud row: Nenhum encontrado"), "{log}");
+    assert!(!log.contains("cloud login needed"), "{log}");
+}

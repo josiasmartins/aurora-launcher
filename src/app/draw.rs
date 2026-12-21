@@ -925,6 +925,14 @@ fn log_settings_layout(items: &[(Item, String, String)]) {
             _ => parts.push((s, 1)),
         }
     }
+    if let Some((_, _, val)) = items.iter().find(|(it, _, _)| *it == Item::CloudProvider) {
+        static ROW: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+        let mut row = ROW.lock().unwrap();
+        if *row != *val {
+            crate::paths::dbg(&format!("cloud row: {val}"));
+            *row = val.clone();
+        }
+    }
     let line = parts
         .iter()
         .map(|(n, c)| format!("{n}={c}"))

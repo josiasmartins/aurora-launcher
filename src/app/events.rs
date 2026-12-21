@@ -121,6 +121,18 @@ impl App {
             self.cloud_boot = true;
             self.cloud_sync_all();
         }
+        // serviço instalado mas sem conta: avisa uma vez, para o jogador saber o que falta
+        if !self.cloud_login_told && self.cloud_check.elapsed() > Duration::from_secs(2) && self.cfg.cloud_dir.is_none()
+        {
+            self.cloud_login_told = true;
+            let login = cloud::login_needed();
+            if let Some(n) = login.first() {
+                crate::paths::dbg(&format!("cloud login needed: {}", login.join(", ")));
+                self.toast(format!(
+                    "Abra o {n} e entre na sua conta para guardar os saves na nuvem"
+                ));
+            }
+        }
         // conecta sozinho assim que o OneDrive ou o Dropbox aparecer
         if self.cfg.cloud_dir.as_ref().is_none_or(|p| !p.is_dir())
             && self.cloud_check.elapsed() > Duration::from_secs(5)

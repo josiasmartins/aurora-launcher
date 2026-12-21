@@ -308,19 +308,29 @@ impl App {
             .cloud_dir
             .as_deref()
             .map_or("", |p| crate::cloud::provider_name(p));
-        v.push((
-            Item::CloudProvider,
-            "Serviço de nuvem".into(),
-            if provs.is_empty() {
+        v.push((Item::CloudProvider, "Serviço de nuvem".into(), {
+            let login = crate::cloud::login_needed();
+            let aviso = login
+                .iter()
+                .map(|n| format!("{n}: abra o app e entre na sua conta"))
+                .collect::<Vec<_>>()
+                .join("  •  ");
+            if provs.is_empty() && login.is_empty() {
                 "Nenhum encontrado — instale o OneDrive ou o Dropbox".into()
+            } else if provs.is_empty() {
+                aviso
             } else {
                 let lista: Vec<String> = provs
                     .iter()
                     .map(|(n, _)| if *n == in_use { format!("[{n}]") } else { n.to_string() })
                     .collect();
-                format!("{}   —   ◄► trocar", lista.join("  "))
-            },
-        ));
+                if aviso.is_empty() {
+                    format!("{}   —   ◄► trocar", lista.join("  "))
+                } else {
+                    format!("{}   —   {aviso}", lista.join("  "))
+                }
+            }
+        }));
         v.push((
             Item::CloudPick,
             "Pasta da nuvem".into(),
@@ -430,7 +440,13 @@ impl App {
                         // continuam lá (nada é apagado) e o Aurora envia os daqui para o novo
                         let provs = crate::cloud::providers();
                         if provs.is_empty() {
-                            self.toast("Nenhum OneDrive ou Dropbox encontrado neste PC");
+                            let login = crate::cloud::login_needed();
+                            if login.is_empty() {
+                                self.toast("Nenhum OneDrive ou Dropbox encontrado neste PC");
+                            } else {
+                                crate::paths::dbg(&format!("cloud login needed: {}", login.join(", ")));
+                                self.toast(format!("Abra o {} e entre na sua conta para usar a nuvem", login[0]));
+                            }
                         } else {
                             let cur = self
                                 .cfg

@@ -78,6 +78,46 @@ pub fn providers() -> Vec<(&'static str, PathBuf)> {
     v
 }
 
+/// O aplicativo do Dropbox está instalado neste PC? (AURORA_DROPBOX_INSTALLED finge isso nos testes.)
+fn dropbox_installed() -> bool {
+    if std::env::var_os("AURORA_DATA").is_some() {
+        return std::env::var_os("AURORA_DROPBOX_INSTALLED").is_some();
+    }
+    appdata().join("Dropbox").is_dir()
+        || ["ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"]
+            .iter()
+            .filter_map(|v| std::env::var_os(v).map(PathBuf::from))
+            .any(|d| d.join("Dropbox/Client/Dropbox.exe").is_file())
+}
+
+/// O aplicativo do OneDrive está instalado neste PC? (AURORA_ONEDRIVE_INSTALLED finge isso nos testes.)
+fn onedrive_installed() -> bool {
+    if std::env::var_os("AURORA_DATA").is_some() {
+        return std::env::var_os("AURORA_ONEDRIVE_INSTALLED").is_some();
+    }
+    std::env::var_os("LOCALAPPDATA")
+        .map(|l| PathBuf::from(l).join("Microsoft/OneDrive/OneDrive.exe"))
+        .is_some_and(|p| p.is_file())
+}
+
+/// Quais serviços estão instalados mas sem conta conectada (não há pasta sincronizada para usar).
+pub fn login_needed_for(installed: &[(&'static str, bool)], found: &[&str]) -> Vec<&'static str> {
+    installed
+        .iter()
+        .filter(|(n, inst)| *inst && !found.contains(n))
+        .map(|(n, _)| *n)
+        .collect()
+}
+
+/// Serviços instalados neste PC que ainda pedem login.
+pub fn login_needed() -> Vec<&'static str> {
+    let found: Vec<&str> = providers().iter().map(|(n, _)| *n).collect();
+    login_needed_for(
+        &[("OneDrive", onedrive_installed()), ("Dropbox", dropbox_installed())],
+        &found,
+    )
+}
+
 /// A pasta de nuvem que o Aurora usa quando você ainda não escolheu: a primeira encontrada.
 pub fn detect_drive() -> Option<PathBuf> {
     providers().into_iter().next().map(|(_, p)| p)
@@ -762,5 +802,15 @@ mod tests {
         assert_eq!(provider_name(Path::new("C:/Users/x/Dropbox")), "Dropbox");
         assert_eq!(provider_name(Path::new("C:/Users/x/OneDrive")), "OneDrive");
         assert_eq!(provider_name(Path::new("D:/Meus Saves")), "Pasta sincronizada");
+    }
+
+    #[test]
+    fn an_installed_service_without_a_folder_asks_for_login() {
+        let inst = [("OneDrive", true), ("Dropbox", true)];
+        assert_eq!(login_needed_for(&inst, &["OneDrive"]), ["Dropbox"]);
+        assert_eq!(login_needed_for(&inst, &[]), ["OneDrive", "Dropbox"]);
+        assert!(login_needed_for(&inst, &["OneDrive", "Dropbox"]).is_empty());
+        // não instalado não pede login: simplesmente não existe
+        assert!(login_needed_for(&[("Dropbox", false)], &[]).is_empty());
     }
 }
