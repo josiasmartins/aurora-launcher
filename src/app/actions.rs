@@ -302,9 +302,28 @@ impl App {
             gl.vsync_label().into(),
         ));
         let n_cloud = self.games.iter().filter(|g| g.cloud_on()).count();
+        let provs = crate::cloud::providers();
+        let in_use = self
+            .cfg
+            .cloud_dir
+            .as_deref()
+            .map_or("", |p| crate::cloud::provider_name(p));
+        v.push((
+            Item::CloudProvider,
+            "Serviço de nuvem".into(),
+            if provs.is_empty() {
+                "Nenhum encontrado — instale o OneDrive ou o Dropbox".into()
+            } else {
+                let lista: Vec<String> = provs
+                    .iter()
+                    .map(|(n, _)| if *n == in_use { format!("[{n}]") } else { n.to_string() })
+                    .collect();
+                format!("{}   —   ◄► trocar", lista.join("  "))
+            },
+        ));
         v.push((
             Item::CloudPick,
-            "Pasta da nuvem (OneDrive)".into(),
+            "Pasta da nuvem".into(),
             match &self.cfg.cloud_dir {
                 Some(p) => format!("{} ✓  {}", crate::cloud::provider_name(p), p.display()),
                 None => "Não encontrada — A para escolher".into(),
@@ -406,6 +425,31 @@ impl App {
                         ctx.send_viewport_cmd(ViewportCommand::Fullscreen(self.cfg.window_fullscreen));
                         self.cfg.save();
                     }
+                    Item::CloudProvider => {
+                        // ◄► (ou A) troca entre os serviços encontrados; os saves que já estão em outro serviço
+                        // continuam lá (nada é apagado) e o Aurora envia os daqui para o novo
+                        let provs = crate::cloud::providers();
+                        if provs.is_empty() {
+                            self.toast("Nenhum OneDrive ou Dropbox encontrado neste PC");
+                        } else {
+                            let cur = self
+                                .cfg
+                                .cloud_dir
+                                .as_deref()
+                                .map_or("", |p| crate::cloud::provider_name(p));
+                            let at = provs.iter().position(|(n, _)| *n == cur);
+                            let step = if a == Act::Left { provs.len() - 1 } else { 1 };
+                            let next = at.map_or(0, |i| (i + step) % provs.len());
+                            let (name, dir) = provs[next].clone();
+                            self.cfg.cloud_dir = Some(dir);
+                            self.cfg.save();
+                            crate::paths::dbg(&format!("cloud provider: {name}"));
+                            self.toast(format!("Saves na nuvem: {name}"));
+                            if self.cfg.cloud_auto && self.running.is_none() {
+                                self.cloud_sync_all(); // já envia os saves para o serviço novo
+                            }
+                        }
+                    }
                     Item::Player(i) if by_arrow => {
                         let mut opts: Vec<String> = if i == 0 { vec![] } else { vec![String::new()] };
                         opts.extend(self.cfg.players.iter().cloned());
@@ -479,7 +523,9 @@ pub(crate) fn section_of(i: &Item) -> &'static str {
         Item::GameFs | Item::WinFs | Item::Stats | Item::GfxScale | Item::GfxBackend | Item::GfxVsync => {
             "Tela e desempenho"
         }
-        Item::CloudPick | Item::CloudAuto | Item::CloudBackup | Item::CloudRestore => "Saves na nuvem",
+        Item::CloudProvider | Item::CloudPick | Item::CloudAuto | Item::CloudBackup | Item::CloudRestore => {
+            "Saves na nuvem"
+        }
         Item::Emu(_) => "Caminho dos emuladores",
         Item::About | Item::Close | Item::Quit => "Aurora",
     }
@@ -502,7 +548,8 @@ pub(crate) fn icon_of(i: &Item) -> char {
         Item::GfxScale => '\u{E7F4}',
         Item::GfxBackend => '\u{E713}',
         Item::GfxVsync => '\u{E916}',
-        Item::CloudPick => '\u{E753}',
+        Item::CloudProvider => '\u{E753}',
+        Item::CloudPick => '\u{E8B7}',
         Item::CloudAuto => '\u{E895}',
         Item::CloudBackup => '\u{E898}',
         Item::CloudRestore => '\u{E896}',

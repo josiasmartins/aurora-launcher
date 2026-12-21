@@ -1,4 +1,4 @@
-//! Backup de saves em uma pasta sincronizada (OneDrive).
+//! Backup de saves em uma pasta sincronizada (OneDrive ou Dropbox).
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -12,10 +12,12 @@ fn docs() -> PathBuf {
 }
 
 /// Procura a pasta do OneDrive (já vem configurada no Windows: nenhuma conta nem instalação extra).
-pub fn detect_drive() -> Option<PathBuf> {
-    // instância isolada (testes): nunca mexe na nuvem de verdade
+pub fn detect_onedrive() -> Option<PathBuf> {
+    // instância isolada (testes): nunca mexe na nuvem de verdade (AURORA_ONEDRIVE_DIR finge uma)
     if std::env::var_os("AURORA_DATA").is_some() {
-        return None;
+        return std::env::var_os("AURORA_ONEDRIVE_DIR")
+            .map(PathBuf::from)
+            .filter(|p| p.is_dir());
     }
     for var in ["OneDriveConsumer", "OneDrive"] {
         if let Some(p) = std::env::var_os(var).map(PathBuf::from).filter(|p| p.is_dir()) {
@@ -27,30 +29,101 @@ pub fn detect_drive() -> Option<PathBuf> {
         .filter(|p| p.is_dir())
 }
 
-/// O OneDrive só envia os arquivos se o programa dele estiver aberto. Se estiver fechado, abre em segundo plano (sem janela).
-pub fn ensure_onedrive_running(cloud: &Path) {
-    if std::env::var_os("AURORA_DATA").is_some() || provider_name(cloud) != "OneDrive" {
-        return;
+/// Lê o `info.json` do Dropbox: a conta pessoal primeiro, a de trabalho só se não houver outra.
+fn dropbox_from_info(files: &[PathBuf]) -> Option<PathBuf> {
+    for f in files {
+        let Some(v) = std::fs::read_to_string(f)
+            .ok()
+            .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+        else {
+            continue;
+        };
+        for k in ["personal", "business"] {
+            if let Some(p) = v[k]["path"].as_str().map(PathBuf::from).filter(|p| p.is_dir()) {
+                return Some(p);
+            }
+        }
     }
-    if crate::winutil::process_running("OneDrive.exe") {
+    None
+}
+
+/// Pasta do Dropbox: quem diz onde ela está é o próprio Dropbox (`info.json`), com a pasta padrão como reserva.
+pub fn detect_dropbox() -> Option<PathBuf> {
+    if std::env::var_os("AURORA_DATA").is_some() {
+        return std::env::var_os("AURORA_DROPBOX_DIR")
+            .map(PathBuf::from)
+            .filter(|p| p.is_dir());
+    }
+    let mut infos = vec![appdata().join("Dropbox/info.json")];
+    if let Some(l) = std::env::var_os("LOCALAPPDATA") {
+        infos.push(PathBuf::from(l).join("Dropbox/info.json"));
+    }
+    if let Some(p) = dropbox_from_info(&infos) {
+        return Some(p);
+    }
+    directories::UserDirs::new()
+        .map(|u| u.home_dir().join("Dropbox"))
+        .filter(|p| p.is_dir())
+}
+
+/// Os serviços de nuvem encontrados neste PC: (nome, pasta). OneDrive primeiro.
+pub fn providers() -> Vec<(&'static str, PathBuf)> {
+    let mut v = vec![];
+    if let Some(p) = detect_onedrive() {
+        v.push(("OneDrive", p));
+    }
+    if let Some(p) = detect_dropbox() {
+        v.push(("Dropbox", p));
+    }
+    v
+}
+
+/// A pasta de nuvem que o Aurora usa quando você ainda não escolheu: a primeira encontrada.
+pub fn detect_drive() -> Option<PathBuf> {
+    providers().into_iter().next().map(|(_, p)| p)
+}
+
+/// O OneDrive e o Dropbox só enviam os arquivos se o programa deles estiver aberto. Se estiver fechado,
+/// abre em segundo plano (sem janela).
+pub fn ensure_sync_running(cloud: &Path) {
+    if std::env::var_os("AURORA_DATA").is_some() {
         return;
     }
     use std::os::windows::process::CommandExt;
-    let exe = std::env::var_os("LOCALAPPDATA")
-        .map(|l| PathBuf::from(l).join("Microsoft/OneDrive/OneDrive.exe"))
-        .filter(|p| p.is_file());
-    if let Some(exe) = exe {
-        let _ = std::process::Command::new(exe)
-            .arg("/background")
-            .creation_flags(0x0800_0000)
-            .spawn();
+    let env_dir = |v: &str| std::env::var_os(v).map(PathBuf::from);
+    match provider_name(cloud) {
+        "OneDrive" if !crate::winutil::process_running("OneDrive.exe") => {
+            let exe = env_dir("LOCALAPPDATA")
+                .map(|l| l.join("Microsoft/OneDrive/OneDrive.exe"))
+                .filter(|p| p.is_file());
+            if let Some(exe) = exe {
+                let _ = std::process::Command::new(exe)
+                    .arg("/background")
+                    .creation_flags(0x0800_0000)
+                    .spawn();
+            }
+        }
+        "Dropbox" if !crate::winutil::process_running("Dropbox.exe") => {
+            let exe = ["ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"]
+                .iter()
+                .filter_map(|v| env_dir(v))
+                .map(|d| d.join("Dropbox/Client/Dropbox.exe"))
+                .find(|p| p.is_file());
+            if let Some(exe) = exe {
+                let _ = std::process::Command::new(exe).creation_flags(0x0800_0000).spawn();
+            }
+        }
+        _ => {}
     }
 }
 
 /// Nome amigável da pasta de nuvem.
 pub fn provider_name(p: &Path) -> &'static str {
-    if p.to_string_lossy().to_lowercase().contains("onedrive") {
+    let l = p.to_string_lossy().to_lowercase();
+    if l.contains("onedrive") {
         "OneDrive"
+    } else if l.contains("dropbox") {
+        "Dropbox"
     } else {
         "Pasta sincronizada"
     }
@@ -347,7 +420,7 @@ pub fn list_cloud(cloud: &Path) -> Vec<(GameRef, String)> {
     v
 }
 
-/// Onde ficam os saves: uma pasta sincronizada (OneDrive).
+/// Onde ficam os saves: uma pasta sincronizada (OneDrive ou Dropbox).
 #[derive(Clone)]
 pub enum Target {
     Folder(PathBuf),
@@ -661,5 +734,33 @@ mod tests {
         std::env::set_var("AURORA_DATA", "x");
         assert!(detect_drive().is_none());
         std::env::remove_var("AURORA_DATA");
+    }
+
+    #[test]
+    fn dropbox_folder_comes_from_its_info_json_personal_first() {
+        let t = std::env::temp_dir().join(format!("aurora-dbx-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&t);
+        let (pessoal, trabalho) = (t.join("Dropbox"), t.join("Dropbox (Trabalho)"));
+        std::fs::create_dir_all(&pessoal).unwrap();
+        std::fs::create_dir_all(&trabalho).unwrap();
+        let info = t.join("info.json");
+        let json =
+            |p: &Path, b: &Path| serde_json::json!({"personal": {"path": p}, "business": {"path": b}}).to_string();
+        std::fs::write(&info, json(&pessoal, &trabalho)).unwrap();
+        assert_eq!(dropbox_from_info(&[info.clone()]), Some(pessoal.clone()));
+        // sem a pasta pessoal no disco, vale a de trabalho
+        std::fs::write(&info, json(&t.join("sumiu"), &trabalho)).unwrap();
+        assert_eq!(dropbox_from_info(&[info.clone()]), Some(trabalho));
+        // arquivo ausente ou quebrado: nada (e nada de pânico)
+        std::fs::write(&info, "{ quebrado").unwrap();
+        assert_eq!(dropbox_from_info(&[info, t.join("nao-existe.json")]), None);
+        let _ = std::fs::remove_dir_all(&t);
+    }
+
+    #[test]
+    fn the_cloud_service_is_named_from_its_folder() {
+        assert_eq!(provider_name(Path::new("C:/Users/x/Dropbox")), "Dropbox");
+        assert_eq!(provider_name(Path::new("C:/Users/x/OneDrive")), "OneDrive");
+        assert_eq!(provider_name(Path::new("D:/Meus Saves")), "Pasta sincronizada");
     }
 }

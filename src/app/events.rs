@@ -121,15 +121,16 @@ impl App {
             self.cloud_boot = true;
             self.cloud_sync_all();
         }
-        // conecta sozinho assim que o OneDrive aparecer
+        // conecta sozinho assim que o OneDrive ou o Dropbox aparecer
         if self.cfg.cloud_dir.as_ref().is_none_or(|p| !p.is_dir())
             && self.cloud_check.elapsed() > Duration::from_secs(5)
         {
             self.cloud_check = Instant::now();
             if let Some(d) = cloud::detect_drive() {
+                let nome = cloud::provider_name(&d);
                 self.cfg.cloud_dir = Some(d);
                 self.cfg.save();
-                self.toast("OneDrive conectado");
+                self.toast(format!("{nome} conectado"));
             }
         }
     }

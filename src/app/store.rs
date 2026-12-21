@@ -177,7 +177,7 @@ impl App {
         });
         if has_saves && target.is_none() {
             self.toast(format!(
-                "Conecte o OneDrive antes: há saves do {name} que só existem aqui"
+                "Conecte a nuvem (OneDrive ou Dropbox) antes: há saves do {name} que só existem aqui"
             ));
             return;
         }

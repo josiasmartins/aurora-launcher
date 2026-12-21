@@ -98,9 +98,9 @@ In Settings you set the global profile (resolution, renderer, VSync). Each game 
 Aurora writes the profile into the emulator's configuration before opening the game (keeping an `.aurora.bak` copy) and restores the original values
 when the profile goes back to "Default". Supported: PCSX2, RPCS3, PPSSPP, Xenia, Ryujinx and Eden/Yuzu (renderer and VSync).
 
-## Cloud saves (OneDrive, automatic)
+## Cloud saves (OneDrive or Dropbox, automatic)
 
-Aurora uses the **OneDrive** folder that already comes with Windows: no sign-in, no extra account and no setup.
+Aurora uses the **OneDrive** folder that already comes with Windows, or your **Dropbox** folder if you have the Dropbox app installed: no sign-in inside Aurora and no setup. When both exist, pick one under **Settings → Saves in the cloud → Cloud service** (◄► switches). Switching never deletes anything from the other service; Aurora just sends your saves to the new one.
 Everything is automatic: on start it downloads whatever is newer from the cloud and uploads what only exists on the PC;
 before each game it brings the newest saves and, when the game closes, it uploads the new ones.
 

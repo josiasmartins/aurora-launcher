@@ -63,6 +63,7 @@ pub(crate) enum Item {
     Store,
     Player(usize),
     Update(usize),
+    CloudProvider,
     CloudPick,
     CloudAuto,
     CloudBackup,

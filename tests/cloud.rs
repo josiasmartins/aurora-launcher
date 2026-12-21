@@ -127,3 +127,88 @@ fn e2e_update_library_finds_games_added_while_open() {
         std::fs::read_to_string(r.data.join("library.json")).is_ok_and(|l| l.contains("Delta"))
     });
 }
+
+// ---- Dropbox como segundo serviço de nuvem ----
+
+/// Duas nuvens de mentira (OneDrive e Dropbox) e um jogo com save; `start` é o serviço em uso ao abrir.
+fn two_clouds_setup(start: &'static str) -> impl FnOnce(&PathBuf, &PathBuf) {
+    move |data, roms| {
+        let base = data.parent().unwrap();
+        for n in ["OneDrive", "Dropbox"] {
+            std::fs::create_dir_all(base.join(n)).unwrap();
+        }
+        std::fs::create_dir_all(roms.join("GBA")).unwrap();
+        std::fs::write(roms.join("GBA").join("Jogo (USA).gba"), b"rom").unwrap();
+        std::fs::write(roms.join("GBA").join("Jogo (USA).sav"), b"LOCAL").unwrap();
+        let fake = data.join("fakeemu.exe");
+        std::fs::copy(env!("CARGO_BIN_EXE_fakeemu"), &fake).unwrap();
+        let toml = format!(
+            "first_run_done = true\naccount_asked = true\ncloud_auto = false\ncloud_dir = {:?}\nrom_dirs = [{:?}]\n[emu_manual]\nmgba = {:?}\n",
+            base.join(start).to_string_lossy(), roms.to_string_lossy(), fake.to_string_lossy()
+        );
+        std::fs::write(data.join("config.toml"), toml).unwrap();
+    }
+}
+
+/// Abre o Aurora com as duas nuvens de mentira visíveis para ele.
+fn respawn_with_clouds(r: &mut Run, script: &str) {
+    let _ = r.child.kill();
+    let _ = r.child.wait();
+    let base = r.data.parent().unwrap().to_path_buf();
+    let (one, dbx) = (base.join("OneDrive"), base.join("Dropbox"));
+    r.child = spawn_env(
+        &r.data,
+        script,
+        &[
+            ("AURORA_ONEDRIVE_DIR", one.to_str().unwrap()),
+            ("AURORA_DROPBOX_DIR", dbx.to_str().unwrap()),
+            ("AURORA_SCRIPT_NOWAIT", "1"),
+        ],
+    );
+}
+
+#[test]
+fn e2e_cloud_dropbox_can_be_chosen_and_the_saves_go_there() {
+    if skip() {
+        return;
+    }
+    let mut r = start_with("cloud-dropbox", "", two_clouds_setup("OneDrive"));
+    respawn_with_clouds(
+        &mut r,
+        "settings,to:Serviço de nuvem,right,wait,to:Enviar saves,accept,wait,wait,wait,wait",
+    );
+    let base = r.data.parent().unwrap().to_path_buf();
+    wait_until(25, "o save subir para o Dropbox", || {
+        walkdir_find(&base.join("Dropbox"), "Jogo (USA).sav").is_some()
+    });
+    let log = std::fs::read_to_string(r.data.join("debug.log")).unwrap_or_default();
+    assert!(log.contains("cloud provider: Dropbox"), "{log}");
+    assert!(
+        walkdir_find(&base.join("OneDrive"), "Jogo (USA).sav").is_none(),
+        "com o Dropbox escolhido nada devia ir para o OneDrive"
+    );
+    let cfg = std::fs::read_to_string(r.data.join("config.toml")).unwrap();
+    assert!(cfg.contains("Dropbox"), "a escolha não foi gravada\n{cfg}");
+}
+
+#[test]
+fn e2e_cloud_service_switches_back_and_forth_without_deleting_anything() {
+    if skip() {
+        return;
+    }
+    let mut r = start_with("cloud-switch", "", two_clouds_setup("Dropbox"));
+    let base = r.data.parent().unwrap().to_path_buf();
+    // um save que já estava no OneDrive não pode sumir ao trocar de serviço
+    let antigo = base.join("OneDrive/Aurora/Saves/Game Boy Advance/Jogo/antigo.sav");
+    std::fs::create_dir_all(antigo.parent().unwrap()).unwrap();
+    std::fs::write(&antigo, b"OLD").unwrap();
+    respawn_with_clouds(&mut r, "settings,to:Serviço de nuvem,left,wait,right,wait,back");
+    let log = wait_log(&mut r, "script done", 30);
+    let i = log.find("cloud provider: OneDrive").expect(&log);
+    assert!(log[i..].contains("cloud provider: Dropbox"), "{log}");
+    assert_eq!(
+        std::fs::read(&antigo).unwrap(),
+        b"OLD",
+        "trocar de serviço apagou um save da nuvem"
+    );
+}

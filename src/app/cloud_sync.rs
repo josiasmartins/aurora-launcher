@@ -30,7 +30,7 @@ impl App {
             .collect()
     }
 
-    /// Destino dos saves: a pasta sincronizada (OneDrive).
+    /// Destino dos saves: a pasta sincronizada (OneDrive ou Dropbox).
     pub(crate) fn cloud_target(&self) -> Option<cloud::Target> {
         self.cfg.cloud_dir.clone().map(cloud::Target::Folder)
     }
@@ -51,7 +51,7 @@ impl App {
         let ctx = self.ctx.clone();
         std::thread::spawn(move || {
             let cloud::Target::Folder(dir) = &t;
-            cloud::ensure_onedrive_running(dir);
+            cloud::ensure_sync_running(dir);
             let mut n = 0;
             let mut err = None;
             for (id, exe, g) in &emus {
@@ -84,7 +84,7 @@ impl App {
         let (tx, ctx) = (self.cloud_tx.clone(), self.ctx.clone());
         std::thread::spawn(move || {
             let cloud::Target::Folder(dir) = &t;
-            cloud::ensure_onedrive_running(dir);
+            cloud::ensure_sync_running(dir);
             let mut down = cloud::restore_everything(&t, &emus).map(|r| r.1).unwrap_or(0);
             // jogos que já estão na biblioteca: traz o save deles também (inclui os que ficam ao lado da ROM)
             down += jobs
@@ -117,7 +117,7 @@ impl App {
         let (tx, ctx) = (self.cloud_tx.clone(), self.ctx.clone());
         std::thread::spawn(move || {
             let cloud::Target::Folder(dir) = &t;
-            cloud::ensure_onedrive_running(dir);
+            cloud::ensure_sync_running(dir);
             // saves que ficam ao lado da ROM (GBA etc.) só se sabe onde pôr olhando o jogo da biblioteca
             let by_game: usize = jobs
                 .iter()
