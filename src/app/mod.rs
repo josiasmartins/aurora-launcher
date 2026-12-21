@@ -1,5 +1,6 @@
 //! O aplicativo: estado, telas, biblioteca e laço principal.
 use crate::covers::{CoverEvent, Downloader, Job, Loader};
+use crate::covers3d::Downloader3d;
 use crate::input::{Act, Pad};
 use crate::library::{self, Game};
 use crate::systems::{self, System};
@@ -109,6 +110,7 @@ pub struct App {
     pub(crate) detect_rx: Option<Receiver<HashMap<String, String>>>,
     pub(crate) cover_rx: Receiver<CoverEvent>,
     pub(crate) downloader: Downloader,
+    pub(crate) downloader3d: Downloader3d,
     pub(crate) loader: Loader,
     pub(crate) textures: HashMap<String, (TextureHandle, u64)>,
     pub(crate) tex_pending: HashSet<String>,
@@ -310,6 +312,7 @@ impl App {
         }
         let games = library::load();
         let (ev_tx, cover_rx) = unbounded();
+        let downloader3d = Downloader3d::start(ev_tx.clone(), ctx.clone());
         let downloader = Downloader::start(ev_tx, ctx.clone());
         let loader = Loader::start(ctx.clone());
         let mut ready = HashSet::new();
@@ -338,6 +341,7 @@ impl App {
             detect_rx: None,
             cover_rx,
             downloader,
+            downloader3d,
             loader,
             textures: HashMap::new(),
             tex_pending: HashSet::new(),
@@ -466,6 +470,26 @@ impl App {
                 self.downloader.enqueue(Job::from_game(g));
             }
         }
+        self.queue_covers_3d();
+    }
+
+    /// Capas em 3D prontas: só quando a opção está ligada e só dos consoles que têm fonte.
+    pub(crate) fn queue_covers_3d(&mut self) {
+        if !self.cfg.cover_3d {
+            return;
+        }
+        for g in &self.games {
+            let k = crate::covers3d::key(&g.id);
+            if crate::covers3d::supported(&g.system)
+                && !self.ready.contains(&k)
+                && !self.queued.contains(&k)
+                && !crate::covers3d::recently_missing(&g.id)
+            {
+                self.queued.insert(k);
+                paths::dbg(&format!("capa 3D: buscando {} ({})", g.title, g.system));
+                self.downloader3d.enqueue(crate::covers3d::Job::from_game(g));
+            }
+        }
     }
 
     pub(crate) fn poll_background(&mut self, ctx: &Context) {
@@ -504,6 +528,9 @@ impl App {
             };
             let h = ctx.load_texture(format!("cover-{id}"), img, TextureOptions::LINEAR);
             self.tex_pending.remove(&id);
+            if id.ends_with(".3d") {
+                paths::dbg(&format!("capa 3D: textura carregada {id}"));
+            }
             self.textures.insert(id, (h, self.frame));
             budget -= 1;
         }

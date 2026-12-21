@@ -2,12 +2,12 @@
 mod app;
 mod archives;
 mod blastem;
-mod box3d;
 mod bsnes;
 mod cloud;
 mod config;
 mod controllers;
 mod covers;
+mod covers3d;
 mod dolphin;
 mod duck;
 mod emulators;

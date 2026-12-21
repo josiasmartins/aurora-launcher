@@ -599,20 +599,49 @@ impl App {
             (g.id.clone(), g.title.clone(), g.sys(), g.favorite)
         };
         let rad = 18.0 * r.height() / 480.0;
-        let box3d = self.cfg.cover_3d && self.tex(&id).is_some_and(|(_, sz)| is_box_art(sz));
-        if !box3d {
-            shadow(p, r, rad, if near > 0.5 { 150 } else { 90 });
-        }
+        // capa em 3D pronta (PNG com transparência); sem ela, a capa plana de sempre
+        let art3d = if self.cfg.cover_3d {
+            self.tex(&crate::covers3d::key(&id))
+        } else {
+            None
+        };
         let dim = 1.0 - 0.38 * (1.0 - near);
         let tint = Color32::from_gray((255.0 * dim) as u8);
-        if box3d {
-            // caixa em 3D: sem o cartão retangular atrás, só a caixa com sombra e brilho
-            if let Some((t, sz)) = self.tex(&id) {
-                let b = crate::box3d::draw(p, t, sz, r, tint);
-                if near > 0.5 {
-                    crate::box3d::highlight(p, &b, Color32::from_rgb(accent[0], accent[1], accent[2]));
+        if let Some((t, sz)) = art3d {
+            let ar = sz.x / sz.y;
+            let fit = if ar > r.width() / (r.height() * 0.94) {
+                Vec2::new(r.width(), r.width() / ar)
+            } else {
+                Vec2::new(r.height() * 0.94 * ar, r.height() * 0.94)
+            };
+            let img = Rect::from_center_size(r.center(), fit);
+            if near > 0.5 {
+                // brilho redondo e suave da cor do tema atrás da caixa (a silhueta da caixa não é um retângulo)
+                let c = img.center();
+                let base = img.width().max(img.height()) * 0.5;
+                for k in 0..10 {
+                    let f = 1.25 - k as f32 * 0.055;
+                    p.circle_filled(
+                        c,
+                        base * f,
+                        Color32::from_rgba_unmultiplied(accent[0], accent[1], accent[2], 5 + k as u8),
+                    );
                 }
             }
+            // sombra no chão
+            let floor = Rect::from_center_size(
+                Pos2::new(img.center().x, img.bottom() + r.height() * 0.006),
+                Vec2::new(img.width() * 0.8, r.height() * 0.02),
+            );
+            for k in 0..3 {
+                let g = k as f32 * 2.5;
+                p.rect_filled(
+                    floor.expand(g),
+                    cr(floor.height()),
+                    Color32::from_black_alpha(70 - k as u8 * 22),
+                );
+            }
+            p.image(t, img, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), tint);
             if fav {
                 star(
                     p,
@@ -631,6 +660,7 @@ impl App {
             }
             return;
         }
+        shadow(p, r, rad, if near > 0.5 { 150 } else { 90 });
         p.rect_filled(r, cr(rad), Color32::from_rgb(22, 22, 34));
         match self.tex(&id) {
             Some((t, sz)) => {

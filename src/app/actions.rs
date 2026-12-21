@@ -414,6 +414,7 @@ impl App {
                     Item::Cover3d => {
                         self.cfg.cover_3d = !self.cfg.cover_3d;
                         self.cfg.save();
+                        self.queue_covers_3d();
                     }
                     Item::GfxScale => {
                         self.cfg.gfx_global.cycle_scale(d);

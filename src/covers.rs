@@ -37,13 +37,13 @@ pub struct CoverEvent {
     pub ok: bool,
 }
 
-struct Entry {
-    name: String,
+pub(crate) struct Entry {
+    pub(crate) name: String,
     norm: String,
     tokens: Vec<String>,
     region: i32,
 }
-type Index = Vec<Entry>;
+pub(crate) type Index = Vec<Entry>;
 
 fn normalize(s: &str) -> String {
     let mut out = String::new();
@@ -79,7 +79,7 @@ fn region_score(name: &str) -> i32 {
     }
 }
 
-fn build_index(names: Vec<String>) -> Index {
+pub(crate) fn build_index(names: Vec<String>) -> Index {
     names
         .into_iter()
         .map(|n| {
@@ -98,7 +98,7 @@ fn build_index(names: Vec<String>) -> Index {
         .collect()
 }
 
-fn best_match<'a>(queries: &[&str], idx: &'a Index) -> Option<&'a Entry> {
+pub(crate) fn best_match<'a>(queries: &[&str], idx: &'a Index) -> Option<&'a Entry> {
     for q in queries {
         let nq = normalize(q);
         if nq.is_empty() {
@@ -165,7 +165,7 @@ fn is_roman(t: &str) -> bool {
     !t.is_empty() && t.len() <= 5 && t.chars().all(|c| "ivxlc".contains(c)) && t != "i" && t != "mix"
 }
 
-fn pct(s: &str) -> String {
+pub(crate) fn pct(s: &str) -> String {
     let mut o = String::new();
     for b in s.bytes() {
         if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
@@ -598,7 +598,12 @@ impl Loader {
             let (rx, otx, ctx) = (rx.clone(), otx.clone(), ctx.clone());
             std::thread::spawn(move || {
                 while let Ok(id) = rx.recv() {
-                    if let Ok(img) = image::open(paths::cover_file(&id)) {
+                    // "<id>.3d" é a capa em 3D (PNG com transparência); o resto é a capa plana
+                    let path = match id.strip_suffix(".3d") {
+                        Some(game) => crate::covers3d::file(game),
+                        None => paths::cover_file(&id),
+                    };
+                    if let Ok(img) = image::open(path) {
                         let rgba = img.to_rgba8();
                         let size = [rgba.width() as usize, rgba.height() as usize];
                         let ci = egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
