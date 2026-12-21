@@ -16,7 +16,7 @@ A console-style game launcher written in Rust (egui + gilrs). You just press **J
   PS3/PS4 games stored as folders use the game's own `ICON0.PNG`/`icon0.png` and the title from `PARAM.SFO`.
 - Detects on its own: Nintendo Switch (Eden), PPSSPP, RPCS3, PCSX2,
   Xenia (Xbox 360), shadPS4 and SharpEmu (PS5, experimental). Also Dolphin, DuckStation, Azahar, melonDS, mGBA, Flycast
-  and RetroArch (only for the SNES, NES, N64 and Mega Drive). One emulator per console.
+  One emulator per console.
 - Controllers: Xbox and any other SDL/HID gamepad (PlayStation, Switch Pro, generic), up to 8 at once, each with its own player profile.
 - Identifies ISOs (PSP/PS2/PS3/Xbox 360/GC/Wii) by their contents, even when they share one folder.
 - Favorites, "recently played" and play time.
@@ -118,7 +118,7 @@ On start, Aurora shows an animation with the logo and plays the startup sound (a
 
 Under **Settings → Emulator store** Aurora lists the supported emulators (Eden, Dolphin, RPCS3, PCSX2, DuckStation, PPSSPP, shadPS4, Xenia Canary, SharpEmu, Azahar, melonDS, mGBA and Flycast), each with its icon. With **A** it downloads the latest version from the official repository (Dolphin from its official site), checks the SHA-256 hash (when the project publishes one), extracts it into `%LOCALAPPDATA%\aurora\Aurora\data\emulators` and sets the path for you. Emulators you already have installed are not touched. Updating overwrites only the emulator's files, without deleting data.
 
-Eden (Switch) is downloaded from the project's own site (git.eden-emu.dev). Not included: RetroArch (it needs cores).
+Eden (Switch) is downloaded from the project's own site (git.eden-emu.dev).
 
 ## Performance
 
@@ -142,7 +142,7 @@ If RPCS3 does not have firmware yet, Aurora downloads the official package from 
 
 ## Graphics and performance
 
-In **Settings** (or in each game's options) choose the emulator's default, the console's native resolution, 720p, 1080p, 2K or 4K. Each emulator has its own steps, so the value applied is the closest one; on Xbox 360, 2K uses the same as 1080p. shadPS4, mGBA and RetroArch have no such setting through Aurora.
+In **Settings** (or in each game's options) choose the emulator's default, the console's native resolution, 720p, 1080p, 2K or 4K. Each emulator has its own steps, so the value applied is the closest one; on Xbox 360, 2K uses the same as 1080p. shadPS4 and mGBA have no such setting through Aurora.
 
 **Show FPS, CPU, GPU and memory in game** puts a panel in the corner of the screen. FPS is the number of frames delivered to the screen (limited to the monitor's refresh rate).
 

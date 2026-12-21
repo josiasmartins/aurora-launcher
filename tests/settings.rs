@@ -184,7 +184,7 @@ fn e2e_the_store_shows_the_icon_of_every_emulator() {
     let log = std::fs::read_to_string(r.data.join("debug.log")).unwrap_or_default();
     // o número de emuladores da Loja está em src/store.rs (PKGS)
     assert!(
-        log.contains("store icons 15/15"),
+        log.contains("store icons 14/14"),
         "a Loja ficou sem ícones de emulador\n{log}"
     );
 }

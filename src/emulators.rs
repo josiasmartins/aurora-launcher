@@ -9,7 +9,7 @@ pub struct Emu {
     pub name: &'static str,
     /// Prefixos (minúsculos) do nome do executável.
     pub prefixes: &'static [&'static str],
-    /// Argumentos; {rom} e {core} são substituídos. `{fs}` marca args só de tela cheia.
+    /// Argumentos; {rom} é substituído. `{fs}` marca args só de tela cheia.
     pub args: &'static [&'static str],
     pub fs_args: &'static [&'static str],
 }
@@ -129,13 +129,6 @@ pub static EMUS: &[Emu] = &[
         prefixes: &["flycast"],
         args: &["{rom}"],
         fs_args: &[],
-    },
-    Emu {
-        id: "retroarch",
-        name: "RetroArch",
-        prefixes: &["retroarch"],
-        args: &["{fs}", "-L", "{core}", "{rom}"],
-        fs_args: &["-f"],
     },
 ];
 
@@ -258,18 +251,13 @@ pub fn detect(extra: &[PathBuf]) -> HashMap<String, String> {
 }
 
 /// Monta o comando para abrir `rom_arg` em `exe`.
-pub fn build_command(exe: &Path, emu: &Emu, sys: &System, rom_arg: &Path, fullscreen: bool) -> Result<Command, String> {
-    let mut core_path = String::new();
-    if emu.id == "retroarch" {
-        let dir = exe.parent().unwrap_or(Path::new(".")).join("cores");
-        let core = sys
-            .cores
-            .iter()
-            .map(|c| dir.join(format!("{c}_libretro.dll")))
-            .find(|p| p.exists())
-            .ok_or_else(|| format!("Nenhum core do RetroArch para {} em {}", sys.name, dir.display()))?;
-        core_path = core.to_string_lossy().to_string();
-    }
+pub fn build_command(
+    exe: &Path,
+    emu: &Emu,
+    _sys: &System,
+    rom_arg: &Path,
+    fullscreen: bool,
+) -> Result<Command, String> {
     let mut cmd = Command::new(exe);
     if emu.id == "vita3k" {
         cmd.args(crate::vita::launch_args(exe, rom_arg, fullscreen));
@@ -278,9 +266,6 @@ pub fn build_command(exe: &Path, emu: &Emu, sys: &System, rom_arg: &Path, fullsc
         match *a {
             "{rom}" => {
                 cmd.arg(rom_arg);
-            }
-            "{core}" => {
-                cmd.arg(&core_path);
             }
             "{fs}" => {
                 if fullscreen {

@@ -4,11 +4,7 @@ use super::*;
 impl App {
     /// Cria as texturas dos ícones embutidos dos emuladores (usadas na Loja e nas Configurações).
     pub(crate) fn load_store_icons(&mut self, ctx: &Context) {
-        let all: Vec<(&'static str, &'static [u8])> = crate::store::PKGS
-            .iter()
-            .map(|p| (p.id, p.icon))
-            .chain(crate::store::EXTRA_ICONS.iter().copied())
-            .collect();
+        let all: Vec<(&'static str, &'static [u8])> = crate::store::PKGS.iter().map(|p| (p.id, p.icon)).collect();
         let before = self.store_icons.len();
         for (id, bytes) in &all {
             if !self.store_icons.contains_key(id) {

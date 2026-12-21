@@ -907,7 +907,6 @@ mod tests {
             }
             assert!(scale_for(emu, 0).is_none(), "{emu}: 0 = padrão do emulador, não altera");
         }
-        assert!(scale_for("retroarch", 1080).is_none());
     }
 
     #[test]
@@ -926,7 +925,6 @@ mod tests {
             "yuzu",
             "ryujinx",
             "dolphin",
-            "retroarch",
             "desconhecido",
         ] {
             for res in [0u16, 1, 720, 1080, 1440, 2160] {

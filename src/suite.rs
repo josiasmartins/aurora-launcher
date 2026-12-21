@@ -85,9 +85,6 @@ fn systems_table_is_consistent() {
         for e in s.emus {
             assert!(emulators::by_id(e).is_some(), "{}: emulador {e} não existe", s.id);
         }
-        if s.emus.contains(&"retroarch") {
-            assert!(!s.cores.is_empty(), "{} usa RetroArch sem cores", s.id);
-        }
         assert_eq!(systems::by_id(s.id).unwrap().id, s.id);
     }
     assert!(systems::by_id("nao-existe").is_none());
@@ -96,8 +93,7 @@ fn systems_table_is_consistent() {
 #[test]
 fn every_console_the_product_promises_is_there() {
     for id in [
-        "switch", "ps5", "ps4", "ps3", "ps2", "psp", "psvita", "x360", "ps1", "gc", "wii", "3ds", "nds", "gba", "snes",
-        "nes", "n64", "genesis", "dc",
+        "switch", "ps5", "ps4", "ps3", "ps2", "psp", "psvita", "x360", "ps1", "gc", "wii", "3ds", "nds", "gba", "dc",
     ] {
         assert!(systems::by_id(id).is_some(), "console {id} sumiu");
     }
@@ -160,12 +156,10 @@ fn every_store_emulator_is_a_known_emulator() {
             assert_eq!(*w, w.to_lowercase(), "{}: filtro precisa ser minúsculo", p.id);
         }
     }
-    // todo console precisa ter ao menos um emulador instalável (loja) ou o RetroArch
+    // todo console precisa de um emulador instalável pela Loja
     for s in SYSTEMS {
         assert!(
-            s.emus
-                .iter()
-                .any(|e| *e == "retroarch" || PKGS.iter().any(|p| p.id == *e)),
+            s.emus.iter().any(|e| PKGS.iter().any(|p| p.id == *e)),
             "{} sem como instalar",
             s.id
         );
@@ -206,8 +200,8 @@ fn args_of(emu: &str, sys: &str, fullscreen: bool) -> Vec<String> {
 fn every_launch_passes_the_game_and_never_panics() {
     for s in SYSTEMS {
         for id in s.emus {
-            if *id == "retroarch" || *id == "vita3k" {
-                continue; // RetroArch precisa de core instalado; Vita3K abre por título (testado no vita.rs)
+            if *id == "vita3k" {
+                continue; // Vita3K abre por título (testado no vita.rs)
             }
             for fs in [true, false] {
                 let a = args_of(id, s.id, fs);
@@ -232,7 +226,7 @@ fn the_window_opens_fullscreen_by_default() {
 #[test]
 fn fullscreen_flag_is_only_sent_when_wanted() {
     for e in EMUS {
-        if e.fs_args.is_empty() || e.id == "retroarch" || e.id == "vita3k" {
+        if e.fs_args.is_empty() || e.id == "vita3k" {
             continue;
         }
         let sys = SYSTEMS.iter().find(|s| s.emus.contains(&e.id)).unwrap().id;
@@ -308,35 +302,6 @@ fn every_console_has_exactly_one_emulator() {
 }
 
 #[test]
-fn retroarch_without_a_core_explains_what_is_missing() {
-    let e = emulators::by_id("retroarch").unwrap();
-    let s = systems::by_id("snes").unwrap();
-    let err = emulators::build_command(
-        Path::new("C:/nao/existe/retroarch.exe"),
-        e,
-        s,
-        Path::new("C:/x.sfc"),
-        true,
-    )
-    .expect_err("deveria falhar");
-    assert!(err.contains("core") && err.contains("Super Nintendo"), "{err}");
-}
-
-#[test]
-fn retroarch_launches_with_the_core_that_is_installed() {
-    let t = Tmp::new("ra");
-    t.file("cores/bsnes_libretro.dll", b"x");
-    let e = emulators::by_id("retroarch").unwrap();
-    let s = systems::by_id("snes").unwrap();
-    let cmd = emulators::build_command(&t.0.join("retroarch.exe"), e, s, Path::new("C:/x.sfc"), true).unwrap();
-    let a: Vec<String> = cmd.get_args().map(|a| a.to_string_lossy().to_string()).collect();
-    assert!(a.iter().any(|x| x.ends_with("bsnes_libretro.dll")), "{a:?}");
-    assert!(a.contains(&"-f".to_string()) && a.contains(&"-L".to_string()));
-}
-
-// ───────────────────────── detecção de sistema por pasta/extensão ─────────────────────────
-
-#[test]
 fn system_is_guessed_from_the_folder_names() {
     let id = |p: &str| systems::hint_from_path(Path::new(p)).map(|s| s.id);
     assert_eq!(id("D:\\PSVITA\\GRAVITY RUSH\\jogo.vpk"), Some("psvita"));
@@ -407,19 +372,15 @@ fn sfo_reader_handles_good_and_bad_files() {
 fn scan_finds_every_kind_of_game_and_ignores_the_rest() {
     let t = Tmp::new("scan");
     t.file("GBA/Pokemon (USA).gba", b"rom");
-    t.file("SNES/Super Mario World.sfc", b"rom");
+    t.file("GBA/Super Mario World.gba", b"rom");
     t.file("Switch/Zelda [0100000000000000].nsp", b"x");
     t.file("Switch/Zelda Update [0100000000000800].nsp", b"x"); // atualização não é jogo
     t.file("Switch/Zelda (DLC).nsp", b"x");
-    t.file("N64/Mario 64.z64", b"rom");
+    t.file("NDS/Mario 64.nds", b"rom");
     t.file("PS1/Crash.cue", b"cue");
     t.file("readme.txt", b"oi");
-    t.file("README.md", b"# oi"); // .md não pode virar Mega Drive
-    t.file("Genesis/Sonic.md", &vec![0u8; 0x300]); // sem "SEGA" no cabeçalho: não é ROM
-    let mut sonic = vec![0u8; 0x300];
-    sonic[0x100..0x104].copy_from_slice(b"SEGA");
-    t.file("Genesis/Sonic 2.md", &sonic);
-    // pasta de PS Vita (dump decifrado) com título e código PCS...
+    t.file("README.md", b"# oi"); // .md não é jogo
+                                  // pasta de PS Vita (dump decifrado) com título e código PCS...
     t.file("PSVITA/PCSA11111/eboot.bin", b"SCE\0");
     t.file(
         "PSVITA/PCSA11111/sce_sys/param.sfo",
@@ -458,11 +419,10 @@ fn scan_finds_every_kind_of_game_and_ignores_the_rest() {
         })
     };
     assert_eq!(by("Pokemon").system, "gba");
-    assert_eq!(by("Super Mario World").system, "snes");
+    assert_eq!(by("Super Mario World").system, "gba");
     assert_eq!(by("Zelda").system, "switch");
-    assert_eq!(by("Mario 64").system, "n64");
+    assert_eq!(by("Mario 64").system, "nds");
     assert_eq!(by("Crash").system, "ps1");
-    assert_eq!(by("Sonic 2").system, "genesis");
     assert_eq!(by("Jogo de Vita").system, "psvita");
     assert_eq!(by("Jogo de PS3").system, "ps3");
     assert_eq!(by("Jogo de PS4").system, "ps4");
@@ -473,16 +433,13 @@ fn scan_finds_every_kind_of_game_and_ignores_the_rest() {
             .any(|g| g.title.contains("Update") || g.title.contains("DLC")),
         "update/DLC viraram jogo"
     );
-    assert!(
-        !games.iter().any(|g| g.title == "Sonic"),
-        "arquivo .md sem SEGA virou jogo"
-    );
+    assert!(!games.iter().any(|g| g.title == "README"), "arquivo .md virou jogo");
     assert!(!games
         .iter()
         .any(|g| g.path.to_string_lossy().contains("emulators") || g.path.to_string_lossy().contains("dev_hdd0")));
     assert_eq!(
         games.len(),
-        10,
+        9,
         "{:?}",
         games.iter().map(|g| &g.title).collect::<Vec<_>>()
     );
@@ -505,13 +462,13 @@ fn rescan_keeps_favorites_history_and_manual_choices() {
     g.play_secs = 456;
     g.hidden = true;
     g.sys_locked = true;
-    g.system = "nes".into();
+    g.system = "gc".into();
     let again = library::scan(std::slice::from_ref(&t.0), &[g]);
     assert_eq!(again.len(), 1);
     assert_eq!(again[0].path, rom);
     assert!(again[0].favorite && again[0].hidden && again[0].sys_locked);
     assert_eq!((again[0].last_played, again[0].play_secs), (123, 456));
-    assert_eq!(again[0].system, "nes", "sistema escolhido pelo usuário foi desfeito");
+    assert_eq!(again[0].system, "gc", "sistema escolhido pelo usuário foi desfeito");
 }
 
 #[test]

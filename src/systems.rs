@@ -13,8 +13,6 @@ pub struct System {
     pub color: [u8; 3],
     /// Emuladores em ordem de preferência.
     pub emus: &'static [&'static str],
-    /// Cores do RetroArch (quando aplicável).
-    pub cores: &'static [&'static str],
 }
 
 pub static SYSTEMS: &[System] = &[
@@ -27,7 +25,6 @@ pub static SYSTEMS: &[System] = &[
         thumbs: &["Nintendo - Nintendo Switch", "Nintendo - Switch"],
         color: [230, 40, 60],
         emus: &["eden"],
-        cores: &[],
     },
     System {
         id: "ps5",
@@ -38,7 +35,6 @@ pub static SYSTEMS: &[System] = &[
         thumbs: &["Sony - PlayStation 5"],
         color: [235, 235, 245],
         emus: &["sharpemu"],
-        cores: &[],
     },
     System {
         id: "ps4",
@@ -49,7 +45,6 @@ pub static SYSTEMS: &[System] = &[
         thumbs: &["Sony - PlayStation 4"],
         color: [30, 110, 240],
         emus: &["shadps4"],
-        cores: &[],
     },
     System {
         id: "ps3",
@@ -60,7 +55,6 @@ pub static SYSTEMS: &[System] = &[
         thumbs: &["Sony - PlayStation 3"],
         color: [90, 100, 230],
         emus: &["rpcs3"],
-        cores: &[],
     },
     System {
         id: "ps2",
@@ -71,7 +65,6 @@ pub static SYSTEMS: &[System] = &[
         thumbs: &["Sony - PlayStation 2"],
         color: [50, 90, 200],
         emus: &["pcsx2"],
-        cores: &[],
     },
     System {
         id: "psp",
@@ -82,7 +75,6 @@ pub static SYSTEMS: &[System] = &[
         thumbs: &["Sony - PlayStation Portable"],
         color: [40, 170, 230],
         emus: &["ppsspp"],
-        cores: &[],
     },
     System {
         id: "psvita",
@@ -93,7 +85,6 @@ pub static SYSTEMS: &[System] = &[
         thumbs: &["Sony - PlayStation Vita"],
         color: [30, 90, 180],
         emus: &["vita3k"],
-        cores: &[],
     },
     System {
         id: "x360",
@@ -104,7 +95,6 @@ pub static SYSTEMS: &[System] = &[
         thumbs: &["Microsoft - Xbox 360"],
         color: [60, 200, 70],
         emus: &["xenia"],
-        cores: &[],
     },
     System {
         id: "ps1",
@@ -115,7 +105,6 @@ pub static SYSTEMS: &[System] = &[
         thumbs: &["Sony - PlayStation"],
         color: [150, 150, 170],
         emus: &["duckstation"],
-        cores: &["pcsx_rearmed", "swanstation", "mednafen_psx_hw"],
     },
     System {
         id: "gc",
@@ -126,7 +115,6 @@ pub static SYSTEMS: &[System] = &[
         thumbs: &["Nintendo - GameCube"],
         color: [120, 90, 220],
         emus: &["dolphin"],
-        cores: &[],
     },
     System {
         id: "wii",
@@ -137,7 +125,6 @@ pub static SYSTEMS: &[System] = &[
         thumbs: &["Nintendo - Wii"],
         color: [90, 190, 230],
         emus: &["dolphin"],
-        cores: &[],
     },
     System {
         id: "3ds",
@@ -148,7 +135,6 @@ pub static SYSTEMS: &[System] = &[
         thumbs: &["Nintendo - Nintendo 3DS"],
         color: [220, 60, 70],
         emus: &["azahar"],
-        cores: &[],
     },
     System {
         id: "nds",
@@ -159,7 +145,6 @@ pub static SYSTEMS: &[System] = &[
         thumbs: &["Nintendo - Nintendo DS"],
         color: [170, 170, 190],
         emus: &["melonds"],
-        cores: &["melonds", "desmume"],
     },
     System {
         id: "gba",
@@ -170,51 +155,6 @@ pub static SYSTEMS: &[System] = &[
         thumbs: &["Nintendo - Game Boy Advance"],
         color: [130, 90, 200],
         emus: &["mgba"],
-        cores: &["mgba", "vba_next"],
-    },
-    System {
-        id: "snes",
-        name: "Super Nintendo",
-        short: "SNES",
-        exts: &["sfc", "smc"],
-        aliases: &["snes", "super nintendo", "super famicom"],
-        thumbs: &["Nintendo - Super Nintendo Entertainment System"],
-        color: [160, 140, 200],
-        emus: &["retroarch"],
-        cores: &["snes9x", "bsnes"],
-    },
-    System {
-        id: "nes",
-        name: "Nintendo 8-bit",
-        short: "NES",
-        exts: &["nes"],
-        aliases: &["nes", "famicom"],
-        thumbs: &["Nintendo - Nintendo Entertainment System"],
-        color: [200, 70, 70],
-        emus: &["retroarch"],
-        cores: &["nestopia", "fceumm", "mesen"],
-    },
-    System {
-        id: "n64",
-        name: "Nintendo 64",
-        short: "N64",
-        exts: &["n64", "z64", "v64"],
-        aliases: &["n64", "nintendo 64"],
-        thumbs: &["Nintendo - Nintendo 64"],
-        color: [60, 170, 120],
-        emus: &["retroarch"],
-        cores: &["mupen64plus_next", "parallel_n64"],
-    },
-    System {
-        id: "genesis",
-        name: "Mega Drive",
-        short: "MD",
-        exts: &["md", "gen", "smd"],
-        aliases: &["genesis", "mega drive", "megadrive"],
-        thumbs: &["Sega - Mega Drive - Genesis"],
-        color: [40, 60, 160],
-        emus: &["retroarch"],
-        cores: &["genesis_plus_gx", "picodrive"],
     },
     System {
         id: "dc",
@@ -225,7 +165,6 @@ pub static SYSTEMS: &[System] = &[
         thumbs: &["Sega - Dreamcast"],
         color: [240, 140, 40],
         emus: &["flycast"],
-        cores: &[],
     },
 ];
 
