@@ -21,6 +21,7 @@ mod emulators;
 mod input;
 mod library;
 mod paths;
+mod pcsx2;
 mod systems;
 mod ui;
 #[cfg(test)]

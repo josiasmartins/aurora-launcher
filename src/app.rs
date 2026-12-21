@@ -510,6 +510,9 @@ impl App {
             self.toast("Ainda preparando o console… o jogo abre em seguida".to_string());
             return;
         }
+        if emu.id == "pcsx2" {
+            crate::pcsx2::prepare(&exe, &self.cfg.rom_dirs);
+        }
         // o que falta além do jogo é baixado sozinho; o jogo abre quando terminar
         if emu.id == "duckstation" {
             if let Err(bios) = crate::duck::prepare(&exe, &self.cfg.rom_dirs) {
