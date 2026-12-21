@@ -1024,7 +1024,7 @@ impl eframe::App for App {
                 }
             }
             if self.running.is_none() || self.screen == Screen::Pause {
-                crate::sound::play(crate::sound::sfx_for(a));
+                crate::sound::play(crate::sound::sfx_for(a, closes_screen(self.screen, a)));
             }
             self.apply(ctx, a);
         }
@@ -1461,5 +1461,40 @@ impl App {
                 self.apply_settings(ui.ctx(), Act::Accept);
             }
         }
+    }
+}
+
+/// A ação fecha a tela atual (START na Configuração, X nas Opções do jogo...)? Fechar toca o som de voltar, não o de abrir.
+pub(crate) fn closes_screen(screen: Screen, a: Act) -> bool {
+    matches!(
+        (screen, a),
+        (Screen::Settings, Act::Settings)
+            | (Screen::Store, Act::Settings)
+            | (Screen::Browser, Act::Settings)
+            | (Screen::GameMenu, Act::Menu | Act::Settings)
+            | (Screen::Osk, Act::Settings | Act::Search)
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn leaving_a_screen_with_the_same_button_that_opens_it_sounds_like_going_back() {
+        use crate::sound::{sfx_for, Sfx};
+        let is = |s: Sfx, n: &str| format!("{s:?}") == n;
+        // START abre a Configuração (som de abrir) e START dentro dela fecha (som de voltar)
+        assert!(!closes_screen(Screen::Home, Act::Settings));
+        assert!(is(sfx_for(Act::Settings, closes_screen(Screen::Home, Act::Settings)), "Open"));
+        assert!(closes_screen(Screen::Settings, Act::Settings));
+        assert!(is(sfx_for(Act::Settings, closes_screen(Screen::Settings, Act::Settings)), "Back"));
+        // X abre as Opções do jogo e fecha de novo
+        assert!(!closes_screen(Screen::Home, Act::Menu));
+        assert!(closes_screen(Screen::GameMenu, Act::Menu));
+        // dentro de Configurações, X/SELECT não fecham nada
+        assert!(!closes_screen(Screen::Settings, Act::Menu) && !closes_screen(Screen::Settings, Act::Search));
+        // B é sempre "voltar" por si só
+        assert!(is(sfx_for(Act::Back, false), "Back"));
     }
 }

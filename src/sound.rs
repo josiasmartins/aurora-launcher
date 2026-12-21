@@ -369,8 +369,11 @@ pub fn start_startup() {
 }
 
 /// Efeito de cada ação do menu (vale para todas as telas, inclusive Configurações).
-pub fn sfx_for(a: crate::input::Act) -> Sfx {
+pub fn sfx_for(a: crate::input::Act, closes_screen: bool) -> Sfx {
     use crate::input::Act;
+    if closes_screen && matches!(a, Act::Settings | Act::Menu | Act::Search) {
+        return Sfx::Back; // o mesmo botão que abre a tela, usado para sair dela
+    }
     match a {
         Act::Up | Act::Down | Act::Left | Act::Right | Act::PageUp | Act::PageDown | Act::Letter => Sfx::Move,
         Act::Accept => Sfx::Select,
@@ -487,16 +490,16 @@ mod tests {
         let name = |s: super::Sfx| format!("{s:?}");
         // navegação (inclui ◄► e cima/baixo da tela de Configurações) = tique aprovado
         for a in [Act::Up, Act::Down, Act::Left, Act::Right, Act::PageUp, Act::PageDown, Act::Letter] {
-            assert_eq!(name(super::sfx_for(a)), "Move", "{a:?}");
+            assert_eq!(name(super::sfx_for(a, false)), "Move", "{a:?}");
         }
-        assert_eq!(name(super::sfx_for(Act::Accept)), "Select");
-        assert_eq!(name(super::sfx_for(Act::Back)), "Back");
-        assert_eq!(name(super::sfx_for(Act::TabPrev)), "Tab");
-        assert_eq!(name(super::sfx_for(Act::TabNext)), "Tab");
+        assert_eq!(name(super::sfx_for(Act::Accept, false)), "Select");
+        assert_eq!(name(super::sfx_for(Act::Back, false)), "Back");
+        assert_eq!(name(super::sfx_for(Act::TabPrev, false)), "Tab");
+        assert_eq!(name(super::sfx_for(Act::TabNext, false)), "Tab");
         for a in [Act::Settings, Act::Menu, Act::Search] {
-            assert_eq!(name(super::sfx_for(a)), "Open", "{a:?}");
+            assert_eq!(name(super::sfx_for(a, false)), "Open", "{a:?}");
         }
-        assert_eq!(name(super::sfx_for(Act::Fav)), "Fav");
+        assert_eq!(name(super::sfx_for(Act::Fav, false)), "Fav");
     }
 
     #[test]
