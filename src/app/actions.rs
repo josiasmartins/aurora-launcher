@@ -286,6 +286,7 @@ impl App {
             "Mostrar FPS, CPU, GPU e memória no jogo".into(),
             on(self.cfg.show_stats),
         ));
+        v.push((Item::Cover3d, "Capas em 3D".into(), on(self.cfg.cover_3d)));
         v.push((
             Item::GfxScale,
             "Gráficos (todos os jogos): resolução".into(),
@@ -408,6 +409,10 @@ impl App {
                 match item.clone() {
                     Item::Stats => {
                         self.cfg.show_stats = !self.cfg.show_stats;
+                        self.cfg.save();
+                    }
+                    Item::Cover3d => {
+                        self.cfg.cover_3d = !self.cfg.cover_3d;
                         self.cfg.save();
                     }
                     Item::GfxScale => {
@@ -536,9 +541,13 @@ pub(crate) fn section_of(i: &Item) -> &'static str {
         Item::Store | Item::Detect => "Emuladores",
         Item::Player(_) => "Jogadores",
         Item::AddFolder | Item::RemoveFolder(_) | Item::Rescan | Item::Unhide => "Biblioteca de jogos",
-        Item::GameFs | Item::WinFs | Item::Stats | Item::GfxScale | Item::GfxBackend | Item::GfxVsync => {
-            "Tela e desempenho"
-        }
+        Item::GameFs
+        | Item::WinFs
+        | Item::Stats
+        | Item::Cover3d
+        | Item::GfxScale
+        | Item::GfxBackend
+        | Item::GfxVsync => "Tela e desempenho",
         Item::CloudProvider | Item::CloudPick | Item::CloudAuto | Item::CloudBackup | Item::CloudRestore => {
             "Saves na nuvem"
         }
@@ -561,6 +570,7 @@ pub(crate) fn icon_of(i: &Item) -> char {
         Item::GameFs => '\u{E7FC}',
         Item::WinFs => '\u{E740}',
         Item::Stats => '\u{E9D9}',
+        Item::Cover3d => '\u{E7C5}',
         Item::GfxScale => '\u{E7F4}',
         Item::GfxBackend => '\u{E713}',
         Item::GfxVsync => '\u{E916}',

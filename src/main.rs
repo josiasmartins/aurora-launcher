@@ -2,6 +2,7 @@
 mod app;
 mod archives;
 mod blastem;
+mod box3d;
 mod bsnes;
 mod cloud;
 mod config;

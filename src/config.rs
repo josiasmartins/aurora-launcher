@@ -13,6 +13,8 @@ pub struct Config {
     pub fullscreen_games: bool,
     /// Painel de FPS, CPU, GPU e memória por cima do jogo.
     pub show_stats: bool,
+    /// Capas dos jogos desenhadas como caixas em 3D.
+    pub cover_3d: bool,
     pub window_fullscreen: bool,
     pub first_run_done: bool,
     pub gfx_global: crate::gfx::Gfx,
@@ -39,6 +41,7 @@ impl Default for Config {
             emu_manual: HashMap::new(),
             fullscreen_games: true,
             show_stats: false,
+            cover_3d: false,
             window_fullscreen: true,
             first_run_done: false,
             gfx_global: Default::default(),

@@ -86,6 +86,27 @@ fn e2e_settings_toggles_are_saved() {
     assert!(cfg.contains("cloud_auto = false"), "sincronização desligada\n{cfg}");
 }
 
+/// "Capas em 3D": começa desligada, liga e desliga com o botão A e fica guardada.
+#[test]
+fn e2e_settings_cover_3d_toggles_and_is_saved() {
+    if skip() {
+        return;
+    }
+    let (r, s) = run_script("cover3d", "settings,to:Capas em 3D,accept,back");
+    assert!(
+        s.iter().any(|x| x.act == "Accept" && x.item.contains("Capas em 3D")),
+        "{s:#?}"
+    );
+    let cfg = std::fs::read_to_string(r.data.join("config.toml")).unwrap();
+    assert!(cfg.contains("cover_3d = true"), "capa em 3D ligada\n{cfg}");
+    let (r2, _) = run_script("cover3d-twice", "settings,to:Capas em 3D,accept,accept,back");
+    let cfg2 = std::fs::read_to_string(r2.data.join("config.toml")).unwrap();
+    assert!(
+        cfg2.contains("cover_3d = false"),
+        "ligar e desligar volta ao começo\n{cfg2}"
+    );
+}
+
 #[test]
 fn e2e_search_and_game_options_open_and_close() {
     if skip() {

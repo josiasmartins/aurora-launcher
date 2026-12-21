@@ -57,6 +57,7 @@ pub(crate) enum Screen {
 #[derive(Clone, PartialEq)]
 pub(crate) enum Item {
     Stats,
+    Cover3d,
     GfxScale,
     GfxBackend,
     GfxVsync,

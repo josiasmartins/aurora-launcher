@@ -599,9 +599,38 @@ impl App {
             (g.id.clone(), g.title.clone(), g.sys(), g.favorite)
         };
         let rad = 18.0 * r.height() / 480.0;
-        shadow(p, r, rad, if near > 0.5 { 150 } else { 90 });
+        let box3d = self.cfg.cover_3d && self.tex(&id).is_some_and(|(_, sz)| is_box_art(sz));
+        if !box3d {
+            shadow(p, r, rad, if near > 0.5 { 150 } else { 90 });
+        }
         let dim = 1.0 - 0.38 * (1.0 - near);
         let tint = Color32::from_gray((255.0 * dim) as u8);
+        if box3d {
+            // caixa em 3D: sem o cartão retangular atrás, só a caixa com sombra e brilho
+            if let Some((t, sz)) = self.tex(&id) {
+                let b = crate::box3d::draw(p, t, sz, r, tint);
+                if near > 0.5 {
+                    crate::box3d::highlight(p, &b, Color32::from_rgb(accent[0], accent[1], accent[2]));
+                }
+            }
+            if fav {
+                star(
+                    p,
+                    Pos2::new(r.right() - r.height() * 0.06, r.top() + r.height() * 0.06),
+                    r.height() * 0.035,
+                    Color32::from_rgb(255, 205, 60),
+                );
+            }
+            let resp = ui.interact(r, egui::Id::new(("card", vi)), Sense::click());
+            if resp.clicked() && self.screen == Screen::Home {
+                if self.sel == vi {
+                    self.launch(ui.ctx(), gi);
+                } else {
+                    self.sel = vi;
+                }
+            }
+            return;
+        }
         p.rect_filled(r, cr(rad), Color32::from_rgb(22, 22, 34));
         match self.tex(&id) {
             Some((t, sz)) => {

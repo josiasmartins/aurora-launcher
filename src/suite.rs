@@ -590,6 +590,7 @@ fn config_survives_a_save_and_load_roundtrip() {
     c.rom_dirs.push(PathBuf::from("D:\\PS3"));
     c.emu_manual.insert("rpcs3".into(), "C:\\x\\rpcs3.exe".into());
     c.show_stats = true;
+    c.cover_3d = true;
     c.set_player(0, "Josias");
     c.known_versions.insert("eden".into(), "v0.1".into());
     c.gfx_global.res = 1080;
@@ -598,6 +599,7 @@ fn config_survives_a_save_and_load_roundtrip() {
     assert_eq!(back.rom_dirs, c.rom_dirs);
     assert_eq!(back.emu_manual, c.emu_manual);
     assert!(back.show_stats);
+    assert!(back.cover_3d, "a capa em 3D é guardada");
     assert_eq!(back.player(0), Some("Josias"));
     assert_eq!(back.known_versions["eden"], "v0.1");
     assert_eq!(back.gfx_global.height(), 1080);
@@ -619,6 +621,7 @@ fn defaults_match_the_product_rules() {
     assert!(c.fullscreen_games, "jogos abrem em tela cheia por padrão");
     assert!(c.cloud_auto, "saves na nuvem são automáticos");
     assert!(!c.show_stats, "o painel de FPS começa desligado");
+    assert!(!c.cover_3d, "a capa em 3D começa desligada");
     assert!(c.gfx_global.is_default());
 }
 
