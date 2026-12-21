@@ -1030,7 +1030,11 @@ impl eframe::App for App {
             acts.clear();
         }
         if self.splash_t0.is_none() && self.running.is_none() && self.frame % 8 == 0 && (!self.games.is_empty() || std::env::var_os("AURORA_SCRIPT_NOWAIT").is_some()) {
-            let at = if self.screen == Screen::Settings { self.items().get(self.set_sel).map(|(_, l, _)| l.clone()) } else { None };
+            let at = match self.screen {
+                Screen::Settings => self.items().get(self.set_sel).map(|(_, l, _)| l.clone()),
+                Screen::GameMenu if self.menu_game < self.games.len() => self.menu_items().get(self.menu_sel).map(|(_, l, _)| l.clone()),
+                _ => None,
+            };
             if let Some(a) = script_next(at.as_deref()) {
                 acts.push(a);
             }

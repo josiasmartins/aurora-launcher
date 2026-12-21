@@ -74,6 +74,9 @@ pub fn prepare(exe: &Path) -> bool {
             }
         }
     }
+    if std::env::var_os("AURORA_DATA").is_some() {
+        return false; // instância de teste: nunca mexe no registro do usuário
+    }
     const KEY: &str = r"HKCU\Software\Xenia";
     if reg(&["query", KEY, "/v", "XEFLAGS"]) {
         return false;
@@ -296,8 +299,8 @@ fn drive_dialog(exe: &Path, name: &str, content: &Path) -> Option<String> {
             if let Some(h) = window_of(pid) {
                 break h;
             }
-            if t0.elapsed() > Duration::from_secs(25) {
-                return false;
+            if t0.elapsed() > Duration::from_secs(25) || child.try_wait().ok().flatten().is_some() {
+                return false; // sem janela (ou o emulador já fechou): desiste
             }
             wait(2);
         };
