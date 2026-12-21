@@ -1024,15 +1024,7 @@ impl eframe::App for App {
                 }
             }
             if self.running.is_none() || self.screen == Screen::Pause {
-                use crate::sound::{play, Sfx};
-                match a {
-                    Act::Up | Act::Down | Act::Left | Act::Right | Act::PageUp | Act::PageDown | Act::Letter => play(Sfx::Move),
-                    Act::Accept => play(Sfx::Select),
-                    Act::Back => play(Sfx::Back),
-                    Act::TabPrev | Act::TabNext => play(Sfx::Tab),
-                    Act::Settings | Act::Menu | Act::Search => play(Sfx::Open),
-                    Act::Fav => play(Sfx::Fav),
-                }
+                crate::sound::play(crate::sound::sfx_for(a));
             }
             self.apply(ctx, a);
         }

@@ -258,3 +258,23 @@ mod tests {
         println!("xinput ok, botões vistos: {seen:#06x}");
     }
 }
+
+#[cfg(test)]
+mod xinput_cost {
+    /// Medição: custo de consultar os 4 slots do XInput (a tela de configuração fazia isso a cada quadro).
+    #[test]
+    #[ignore]
+    fn probe_rescan_cost() {
+        let t = std::time::Instant::now();
+        for _ in 0..50 {
+            super::xinput_poll(&mut [true; 4], true);
+        }
+        println!("xinput_poll com rescan: {:?} por chamada", t.elapsed() / 50);
+        let mut known = [true, false, false, false];
+        let t = std::time::Instant::now();
+        for _ in 0..50 {
+            super::xinput_poll(&mut known, false);
+        }
+        println!("xinput_poll sem rescan: {:?} por chamada", t.elapsed() / 50);
+    }
+}

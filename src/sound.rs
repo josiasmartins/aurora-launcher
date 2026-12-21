@@ -368,6 +368,19 @@ pub fn start_startup() {
     }
 }
 
+/// Efeito de cada ação do menu (vale para todas as telas, inclusive Configurações).
+pub fn sfx_for(a: crate::input::Act) -> Sfx {
+    use crate::input::Act;
+    match a {
+        Act::Up | Act::Down | Act::Left | Act::Right | Act::PageUp | Act::PageDown | Act::Letter => Sfx::Move,
+        Act::Accept => Sfx::Select,
+        Act::Back => Sfx::Back,
+        Act::TabPrev | Act::TabNext => Sfx::Tab,
+        Act::Settings | Act::Menu | Act::Search => Sfx::Open,
+        Act::Fav => Sfx::Fav,
+    }
+}
+
 /// Toca um efeito (não bloqueia). Nos primeiros segundos fica quieto para não cortar a música de abertura.
 pub fn play(s: Sfx) {
     if BORN.get().map_or(true, |b| b.elapsed() < Duration::from_millis(3200)) {
@@ -466,6 +479,24 @@ mod tests {
         let x = samples(&w);
         let peak = x.iter().map(|&v| (v as i32).abs()).max().unwrap();
         assert!((17500..=18300).contains(&peak), "volume do tique mudou: {peak}");
+    }
+
+    #[test]
+    fn each_menu_action_has_its_own_sound_in_every_screen() {
+        use crate::input::Act;
+        let name = |s: super::Sfx| format!("{s:?}");
+        // navegação (inclui ◄► e cima/baixo da tela de Configurações) = tique aprovado
+        for a in [Act::Up, Act::Down, Act::Left, Act::Right, Act::PageUp, Act::PageDown, Act::Letter] {
+            assert_eq!(name(super::sfx_for(a)), "Move", "{a:?}");
+        }
+        assert_eq!(name(super::sfx_for(Act::Accept)), "Select");
+        assert_eq!(name(super::sfx_for(Act::Back)), "Back");
+        assert_eq!(name(super::sfx_for(Act::TabPrev)), "Tab");
+        assert_eq!(name(super::sfx_for(Act::TabNext)), "Tab");
+        for a in [Act::Settings, Act::Menu, Act::Search] {
+            assert_eq!(name(super::sfx_for(a)), "Open", "{a:?}");
+        }
+        assert_eq!(name(super::sfx_for(Act::Fav)), "Fav");
     }
 
     #[test]
