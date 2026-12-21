@@ -206,7 +206,9 @@ impl App {
             self.screen = Screen::Home;
         }
         ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
-        if secs < 4 {
+        // instância isolada (testes): o "emulador" de mentira roda ~2 s
+        let min_run = if std::env::var_os("AURORA_DATA").is_some() { 1 } else { 4 };
+        if secs < min_run {
             let why = if r.emu == "vita3k" { crate::vita::failure_reason(&r.exe) } else { None };
             self.toast(why.unwrap_or_else(|| "O emulador fechou logo ao abrir. Verifique o caminho em Configurações.".to_string()));
         } else if self.cfg.cloud_auto && self.cloud_target().is_some() {

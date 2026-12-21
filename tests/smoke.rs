@@ -32,16 +32,20 @@ fn start_with(name: &str, script: &str, setup: impl FnOnce(&PathBuf, &PathBuf)) 
     std::fs::create_dir_all(&data).unwrap();
     std::fs::create_dir_all(&roms).unwrap();
     setup(&data, &roms);
-    let child = Command::new(env!("CARGO_BIN_EXE_aurora"))
-        .env("AURORA_DATA", &data)
+    let child = spawn(&data, script);
+    Run { child, data }
+}
+
+fn spawn(data: &PathBuf, script: &str) -> Child {
+    Command::new(env!("CARGO_BIN_EXE_aurora"))
+        .env("AURORA_DATA", data)
         .env("AURORA_MUTE", "1")
         .envs(if script.is_empty() { vec![] } else { vec![("AURORA_SCRIPT", script), ("AURORA_NOSPLASH", "1"), ("AURORA_LOG", "1")] })
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .expect("não abriu o Aurora.exe");
-    Run { child, data }
+        .expect("não abriu o Aurora.exe")
 }
 
 fn alive_for(r: &mut Run, secs: u64) -> bool {
@@ -143,4 +147,70 @@ fn the_whole_app_walks_through_screens_and_launches_a_game() {
     assert!(log.contains("launch Jogo de Teste (USA) (gba)") || log.contains("launch Jogo de Teste"), "o jogo não foi lançado:\n{log}");
     assert!(!log.contains("no emulator"), "emulador não encontrado:\n{log}");
     assert!(!run.data.join("crash.log").exists(), "crash.log: {}", std::fs::read_to_string(run.data.join("crash.log")).unwrap_or_default());
+}
+
+fn wait_until(secs: u64, what: &str, mut ok: impl FnMut() -> bool) {
+    let end = Instant::now() + Duration::from_secs(secs);
+    while Instant::now() < end {
+        if ok() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(80));
+    }
+    panic!("{what}: não aconteceu em {secs} s");
+}
+
+/// Ponta a ponta do SAVE com o exe real: abre o jogo (emulador de mentira grava um save ao lado da ROM),
+/// confere que o save subiu sozinho para a pasta da nuvem; depois simula um PC novo (apaga o save local),
+/// abre o Aurora de novo e confere que o save volta sozinho.
+#[test]
+fn a_game_save_goes_to_the_cloud_by_itself_and_comes_back_on_a_new_pc() {
+    if skip() {
+        return;
+    }
+    let script = "settings,back,settings,back,tabnext,tabprev,settings,back,accept";
+    let mut cloud = PathBuf::new();
+    let mut rom = PathBuf::new();
+    let mut run = start_with("save", script, |data, roms| {
+        cloud = data.parent().unwrap().join("OneDrive");
+        std::fs::create_dir_all(&cloud).unwrap();
+        std::fs::create_dir_all(roms.join("GBA")).unwrap();
+        rom = roms.join("GBA").join("Jogo de Teste (USA).gba");
+        std::fs::write(&rom, b"rom").unwrap();
+        let fake = data.join("fakeemu.exe");
+        std::fs::copy(env!("CARGO_BIN_EXE_fakeemu"), &fake).unwrap();
+        let toml = format!(
+            "first_run_done = true\naccount_asked = true\ncloud_dir = {:?}\nrom_dirs = [{:?}]\n[emu_manual]\nmgba = {:?}\n",
+            cloud.to_string_lossy(), roms.to_string_lossy(), fake.to_string_lossy()
+        );
+        std::fs::write(data.join("config.toml"), toml).unwrap();
+    });
+    let sav = rom.with_extension("sav");
+    let in_cloud = |c: &PathBuf| {
+        walkdir_find(c, "Jogo de Teste (USA).sav").map(|p| std::fs::read(p).unwrap_or_default())
+    };
+    // 1) o jogo roda, grava o save, e o Aurora o envia para a nuvem sem ninguém pedir
+    wait_until(30, "o save chegar na pasta da nuvem", || in_cloud(&cloud).as_deref() == Some(b"SAVE".as_slice()));
+    assert!(sav.exists());
+    // 2) PC novo: some o save local, o Aurora é reaberto (sem roteiro) e baixa da nuvem sozinho
+    let _ = run.child.kill();
+    let _ = run.child.wait();
+    std::fs::remove_file(&sav).unwrap();
+    run.child = spawn(&run.data, "");
+    wait_until(30, "o save voltar da nuvem", || std::fs::read(&sav).map_or(false, |b| b == b"SAVE"));
+    assert!(!run.data.join("crash.log").exists());
+}
+
+fn walkdir_find(root: &PathBuf, name: &str) -> Option<PathBuf> {
+    for e in std::fs::read_dir(root).ok()?.flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            if let Some(f) = walkdir_find(&p, name) {
+                return Some(f);
+            }
+        } else if p.file_name().map_or(false, |n| n == name) {
+            return Some(p);
+        }
+    }
+    None
 }
