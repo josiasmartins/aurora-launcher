@@ -1,0 +1,118 @@
+//! Configurações, pastas de jogos, jogos ocultos, conta e Loja.
+#![allow(unused_imports)]
+mod common;
+use common::*;
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+// ---- Configurações, pastas, jogos ocultos, conta, Loja, PCSX2 ----
+
+fn cfg_of(r: &Run) -> String {
+    std::fs::read_to_string(r.data.join("config.toml")).unwrap_or_default()
+}
+
+#[test]
+fn e2e_graphics_settings_are_saved() {
+    if skip() {
+        return;
+    }
+    let (r, st) = run_script("gfx", "settings,to:resolução,right,right,to:renderizador,right,to:vsync,right,back");
+    let c = cfg_of(&r);
+    let g = c.split("[gfx_global]").nth(1).expect(&c);
+    let v = |k: &str| g.lines().find(|l| l.trim_start().starts_with(k)).map(|l| l.split('=').nth(1).unwrap().trim().to_string()).unwrap_or_default();
+    assert_ne!(v("res"), "0", "resolução mudou ao apertar → duas vezes\n{c}\n{st:#?}");
+    assert_ne!(v("backend"), "0", "renderizador mudou\n{c}");
+    assert_ne!(v("vsync"), "0", "vsync mudou\n{c}");
+}
+
+#[test]
+fn e2e_the_window_fullscreen_toggle_is_saved() {
+    if skip() {
+        return;
+    }
+    let (r, _) = run_script("winfs", "settings,to:Aurora em tela cheia,accept,back");
+    assert!(cfg_of(&r).contains("window_fullscreen = true"), "{}", cfg_of(&r));
+}
+
+#[test]
+fn e2e_removing_a_games_folder_empties_the_library() {
+    if skip() {
+        return;
+    }
+    // (sem jogos o roteiro para de andar: por isso se espera o resultado, não o fim do roteiro)
+    let r = start_with("rmfolder", "settings,to:Pasta:,accept", library_setup);
+    wait_until(20, "a pasta sair da configuração", || cfg_of(&r).contains("rom_dirs = []"));
+    wait_until(20, "a biblioteca ficar vazia", || {
+        let lib = std::fs::read_to_string(r.data.join("library.json")).unwrap_or_default();
+        !lib.contains("Alpha")
+    });
+}
+
+#[test]
+fn e2e_adding_a_folder_opens_the_file_browser_and_back_returns() {
+    if skip() {
+        return;
+    }
+    let (_r, s) = run_script("addfolder", "settings,to:Adicionar pasta,accept,back,back");
+    let screens: Vec<&str> = s.iter().map(|x| x.screen.as_str()).collect();
+    let b = screens.iter().position(|x| *x == "browser").expect(&format!("{s:#?}"));
+    assert_eq!(screens[b + 1], "settings", "B no seletor de pastas volta para Configurações");
+    assert_eq!(*screens.last().unwrap(), "home");
+}
+
+#[test]
+fn e2e_hiding_a_game_and_showing_it_again() {
+    if skip() {
+        return;
+    }
+    // X abre as opções, "Ocultar da biblioteca" tira o jogo; em Configurações "Mostrar jogos ocultos" traz de volta
+    let (r, s) = run_script("hide", "menu,to:Ocultar,accept,settings,to:ocultos,accept,back");
+    let hide = s.iter().find(|x| x.act == "Accept" && x.screen == "home").expect(&format!("{s:#?}"));
+    assert_eq!(hide.n, 3, "um jogo a menos na lista: {s:#?}");
+    let lib = std::fs::read_to_string(r.data.join("library.json")).unwrap();
+    assert!(!lib.contains("\"hidden\": true") && !lib.contains("\"hidden\":true"), "voltou a aparecer: {lib}");
+}
+
+#[test]
+fn e2e_the_player_account_row_opens_the_name_keyboard() {
+    if skip() {
+        return;
+    }
+    let (_r, s) = run_script("player", "settings,to:Jogador 1,accept,back");
+    assert!(s.iter().any(|x| x.screen == "osk"), "{s:#?}");
+}
+
+#[test]
+fn e2e_the_store_opens_and_closes() {
+    if skip() {
+        return;
+    }
+    let (_r, s) = run_script("store", "settings,to:Loja,accept,back,back");
+    assert!(s.iter().any(|x| x.screen == "store"), "{s:#?}");
+    assert_eq!(s.last().unwrap().screen, "home");
+}
+
+#[test]
+fn e2e_ps2_game_opens_with_the_bios_found_on_the_drive() {
+    if skip() {
+        return;
+    }
+    let mut r = start_with("ps2bios", "accept", |data, roms| {
+        let emu = data.join("emulators").join("pcsx2");
+        std::fs::create_dir_all(emu.join("inis")).unwrap();
+        std::fs::copy(env!("CARGO_BIN_EXE_fakeemu"), emu.join("pcsx2-qt.exe")).unwrap();
+        std::fs::write(emu.join("portable.ini"), "").unwrap();
+        std::fs::write(emu.join("inis/PCSX2.ini"), "[UI]\nSetupWizardIncomplete = true\n").unwrap();
+        // a BIOS fica numa subpasta do "disco" (como D:\PS2\BIOS), a pasta de jogos é a raiz
+        std::fs::create_dir_all(roms.join("PS2/BIOS")).unwrap();
+        std::fs::write(roms.join("PS2/BIOS/scph77001-us.bin"), vec![0u8; 4 * 1024 * 1024]).unwrap();
+        std::fs::write(roms.join("PS2/Dragon Ball.iso"), b"x").unwrap();
+        let toml = format!("first_run_done = true\naccount_asked = true\nrom_dirs = [{:?}]\n\n[emu_manual]\npcsx2 = {:?}\n", roms.to_string_lossy(), emu.join("pcsx2-qt.exe").to_string_lossy());
+        std::fs::write(data.join("config.toml"), toml).unwrap();
+    });
+    wait_log(&mut r, "exited after", 40);
+    let ini = std::fs::read_to_string(r.data.join("emulators/pcsx2/inis/PCSX2.ini")).unwrap();
+    assert!(ini.contains("SetupWizardIncomplete = false"), "o assistente ia aparecer\n{ini}");
+    assert!(ini.contains("BIOS = scph77001-us.bin") && ini.contains("PS2"), "sem BIOS: o PCSX2 mostraria o erro\n{ini}");
+}
