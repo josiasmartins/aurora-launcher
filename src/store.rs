@@ -138,6 +138,25 @@ pub static PKGS: &[Pkg] = &[
         deny: &["installer"],
     },
     Pkg {
+        id: "bsnes",
+        name: "bsnes",
+        desc: "Super Nintendo (SNES)",
+        icon: include_bytes!("../assets/emu/bsnes.png"),
+        repo: "bsnes-emu/bsnes",
+        want: &["windows"],
+        deny: &[],
+    },
+    Pkg {
+        id: "blastem",
+        name: "BlastEm",
+        desc: "Mega Drive / Genesis",
+        icon: include_bytes!("../assets/emu/blastem.png"),
+        // não fica no GitHub: o site oficial publica o zip (o campo só marca a origem)
+        repo: "retrodev.com/blastem",
+        want: &["win64"],
+        deny: &[],
+    },
+    Pkg {
         id: "flycast",
         name: "Flycast",
         desc: "Dreamcast / Naomi",
@@ -311,9 +330,57 @@ fn fetch_dolphin() -> Result<Release, String> {
     Err("nenhum pacote para Windows".into())
 }
 
+const BLASTEM_SITE: &str = "https://www.retrodev.com/blastem/";
+
+/// Acha na página de downloads o zip estável do Windows 64 bits: ("1.0.0", "blastem-win64-1.0.0.zip").
+fn parse_blastem(html: &str) -> Option<(String, String)> {
+    let mut best: Option<(Vec<u64>, String, String)> = None;
+    for part in html.split("href=\"").skip(1) {
+        let file = part.split('"').next()?;
+        let Some(ver) = file.strip_prefix("blastem-win64-").and_then(|r| r.strip_suffix(".zip")) else {
+            continue;
+        };
+        if file.contains('/') || ver.is_empty() || !ver.chars().all(|c| c.is_ascii_digit() || c == '.') {
+            continue;
+        }
+        let key: Vec<u64> = ver.split('.').filter_map(|n| n.parse().ok()).collect();
+        if best.as_ref().is_none_or(|(k, _, _)| key > *k) {
+            best = Some((key, ver.to_string(), file.to_string()));
+        }
+    }
+    best.map(|(_, v, f)| (v, f))
+}
+
+fn fetch_blastem() -> Result<Release, String> {
+    // o BlastEm não usa o GitHub: o site oficial lista o zip estável (sem hash publicado; o endereço é fixo e HTTPS)
+    let html = agent()
+        .get(&format!("{BLASTEM_SITE}downloads.html"))
+        .call()
+        .map_err(|_| "sem conexão com o site do BlastEm".to_string())?
+        .into_string()
+        .map_err(|e| e.to_string())?;
+    let (tag, file) = parse_blastem(&html).ok_or("nenhum pacote para Windows")?;
+    let url = format!("{BLASTEM_SITE}{file}");
+    let size = agent()
+        .head(&url)
+        .call()
+        .ok()
+        .and_then(|r| r.header("Content-Length").and_then(|s| s.parse().ok()))
+        .unwrap_or(0);
+    Ok(Release {
+        tag,
+        url,
+        size,
+        sha256: None,
+    })
+}
+
 pub fn fetch_release(p: &Pkg) -> Result<Release, String> {
     if p.id == "dolphin" {
         return fetch_dolphin();
+    }
+    if p.id == "blastem" {
+        return fetch_blastem();
     }
     // GitHub: primeiro a página pública do projeto (sem limite); a API só se a página falhar
     if p.id != "eden" {
@@ -527,7 +594,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&tmp);
         std::env::set_var("AURORA_DATA", &tmp);
         {
-            let id = "eden";
+            let id = std::env::var("AURORA_TEST_PKG").unwrap_or_else(|_| "eden".into());
+            let id = id.as_str();
             let p = PKGS.iter().find(|p| p.id == id).unwrap();
             let rel = fetch_release(p).unwrap();
             println!("{id}: {} {} bytes sha={:?}", rel.tag, rel.size, rel.sha256.is_some());
@@ -606,5 +674,28 @@ mod web_tests {
             assert!(r.url.starts_with("https://github.com/"));
             assert!(r.size > 100_000, "{}: tamanho {}", p.id, r.size);
         }
+    }
+}
+
+#[cfg(test)]
+mod blastem_tests {
+    use super::*;
+
+    #[test]
+    fn the_blastem_page_gives_the_newest_stable_windows_zip() {
+        let html = r#"<a href="blastem32-1.0.0.tar.gz">x</a><a href="blastem-win32-1.0.0.zip">x</a>
+            <a href="blastem-win64-0.6.2.zip">old</a><a href="blastem-win64-1.0.0.zip">64</a>
+            <a href="./nightlies/">n</a><a href="blastem-win64-1.10.zip">newer</a>"#;
+        assert_eq!(
+            parse_blastem(html),
+            Some(("1.10".to_string(), "blastem-win64-1.10.zip".to_string()))
+        );
+        // sem pacote do Windows 64 bits: nada
+        assert_eq!(parse_blastem(r#"<a href="blastem-win32-1.0.0.zip">x</a>"#), None);
+        // endereço de outro lugar nunca é aceito
+        assert_eq!(
+            parse_blastem(r#"<a href="https://x.com/blastem-win64-9.9.zip">x</a>"#),
+            None
+        );
     }
 }

@@ -148,7 +148,7 @@ fn every_store_emulator_is_a_known_emulator() {
             "{}",
             p.id
         );
-        if p.id != "dolphin" {
+        if p.id != "dolphin" && p.id != "blastem" {
             assert!(p.repo.contains('/'), "{}: repositório inválido", p.id);
             assert!(!p.want.is_empty(), "{}: sem filtro do arquivo", p.id);
         }
@@ -312,6 +312,31 @@ fn system_is_guessed_from_the_folder_names() {
     assert_eq!(id("D:\\Games\\jogo.iso"), None);
     // o arquivo em si não conta como pista (só as pastas)
     assert_eq!(id("D:\\Jogos\\ps3.iso"), None);
+}
+
+#[test]
+fn mega_drive_roms_are_recognised_by_extension_and_folder() {
+    for e in ["md", "gen", "smd", "32x"] {
+        assert_eq!(systems::candidates(e)[0].id, "megadrive", ".{e}");
+    }
+    let id = |p: &str| systems::hint_from_path(Path::new(p)).map(|s| s.id);
+    assert_eq!(id("D:\\Roms\\Mega Drive\\Sonic.bin"), Some("megadrive"));
+    assert_eq!(id("D:\\Roms\\Genesis\\Sonic.bin"), Some("megadrive"));
+    assert_eq!(id("D:\\Roms\\MD\\Sonic.bin"), Some("megadrive"));
+    assert_eq!(systems::by_id("megadrive").unwrap().emus, ["blastem"]);
+    assert!(emulators::by_id("blastem").is_some());
+}
+
+#[test]
+fn snes_roms_are_recognised_by_extension_and_folder() {
+    for e in ["sfc", "smc", "swc", "fig"] {
+        assert_eq!(systems::candidates(e)[0].id, "snes", ".{e}");
+    }
+    let id = |p: &str| systems::hint_from_path(Path::new(p)).map(|s| s.id);
+    assert_eq!(id("D:\\Roms\\SNES\\Jogo.zip"), Some("snes"));
+    assert_eq!(id("D:\\Roms\\Super Nintendo\\Jogo.zip"), Some("snes"));
+    assert_eq!(systems::by_id("snes").unwrap().emus, ["bsnes"]);
+    assert!(emulators::by_id("bsnes").is_some());
 }
 
 #[test]

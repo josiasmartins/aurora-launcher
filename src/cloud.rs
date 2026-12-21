@@ -227,6 +227,8 @@ pub fn save_dirs_all(emu: &str, exe: &Path) -> Vec<(String, PathBuf)> {
             ));
         }
         "xenia" => v.push(("content".into(), dir.join("content"))),
+        // o BlastEm guarda save e savestate de cada jogo em %LOCALAPPDATA%\blastem\<jogo>
+        "blastem" => v.push(("blastem".into(), crate::blastem::data_dir())),
         "vita3k" => v.push((
             "savedata".into(),
             crate::vita::pref_dir(exe).join("ux0/user/00/savedata"),
@@ -374,7 +376,7 @@ pub fn restore(cloud: &Path, emu: &str, exe: &Path, g: &GameRef) -> usize {
 
 /// Saves que o mGBA grava ao lado do jogo ("Jogo.sav", "Jogo.ss1"...). `up`: do jogo para a nuvem; senão da nuvem para o jogo.
 fn rom_saves(emu: &str, g: &GameRef, copy: impl Fn(&Path, &Path) -> bool, cloud: &Path, restoring: bool) -> usize {
-    let (true, Some(rom)) = (emu == "mgba", g.rom.as_ref()) else {
+    let (true, Some(rom)) = (matches!(emu, "mgba" | "bsnes"), g.rom.as_ref()) else {
         return 0;
     };
     let (Some(dir), Some(stem)) = (rom.parent(), rom.file_stem().map(|s| s.to_string_lossy().to_string())) else {
@@ -389,7 +391,13 @@ fn rom_saves(emu: &str, g: &GameRef, copy: impl Fn(&Path, &Path) -> bool, cloud:
             .extension()
             .map(|x| x.to_string_lossy().to_lowercase())
             .unwrap_or_default();
-        let is_save = name.starts_with(&format!("{stem}.")) && (ext == "sav" || ext.starts_with("ss"));
+        // mGBA: Jogo.sav e Jogo.ss1…; bsnes: Jogo.srm (bateria), .rtc (relógio) e os savestates (.bsz/.bst/.bsa)
+        let kind = if emu == "bsnes" {
+            matches!(ext.as_str(), "srm" | "rtc" | "bsz" | "bst" | "bsa")
+        } else {
+            ext == "sav" || ext.starts_with("ss")
+        };
+        let is_save = name.starts_with(&format!("{stem}.")) && kind;
         if is_save && copy(&e.path(), &to_dir.join(&name)) {
             n += 1;
         }
@@ -717,6 +725,38 @@ mod tests {
         };
         survives_a_fresh_install("mgba", &exe, &[(sav, b"mario")], &g);
         assert!(!cloud_has(&t.join("OneDrive"), "Outro Jogo.sav"));
+        let _ = std::fs::remove_dir_all(&t);
+    }
+
+    #[test]
+    fn snes_srm_and_states_next_to_the_rom_come_back_and_other_games_are_left_alone() {
+        let t = tmp("bsnes");
+        let exe = t.join("bsnes/bsnes.exe");
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        let rom = t.join("SNES/Super Metroid.sfc");
+        write(&rom, b"rom");
+        write(&t.join("SNES/Outro Jogo.srm"), b"outro");
+        let srm = t.join("SNES/Super Metroid.srm");
+        let state = t.join("SNES/Super Metroid.bsz");
+        let g = GameRef {
+            system: "Super Nintendo".into(),
+            title: "Super Metroid".into(),
+            code: None,
+            rom: Some(rom),
+        };
+        survives_a_fresh_install("bsnes", &exe, &[(srm, b"metroid"), (state, b"estado")], &g);
+        assert!(!cloud_has(&t.join("OneDrive"), "Outro Jogo.srm"));
+        let _ = std::fs::remove_dir_all(&t);
+    }
+
+    #[test]
+    fn mega_drive_saves_of_every_game_live_in_the_blastem_data_folder() {
+        let t = tmp("blastem");
+        let exe = t.join("blastem/blastem.exe");
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        let dirs = save_dirs_all("blastem", &exe);
+        assert_eq!(dirs.len(), 1);
+        assert!(dirs[0].1.ends_with("blastem"), "{:?}", dirs[0].1);
         let _ = std::fs::remove_dir_all(&t);
     }
 

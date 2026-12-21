@@ -125,6 +125,21 @@ pub static EMUS: &[Emu] = &[
         fs_args: &["-f"],
     },
     Emu {
+        id: "bsnes",
+        name: "bsnes (Super Nintendo)",
+        prefixes: &["bsnes"],
+        args: &["{rom}"],
+        fs_args: &["--fullscreen"],
+    },
+    Emu {
+        id: "blastem",
+        name: "BlastEm (Mega Drive)",
+        prefixes: &["blastem"],
+        args: &["{rom}"],
+        // -f alterna a tela cheia (o Aurora deixa "fullscreen off" no arquivo de configuração)
+        fs_args: &["-f"],
+    },
+    Emu {
         id: "flycast",
         name: "Flycast",
         prefixes: &["flycast"],

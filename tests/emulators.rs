@@ -43,6 +43,88 @@ plain_emu!(
     ["-f", "Jogo.gba"]
 );
 
+/// ROM de Mega Drive de mentira: o cabeçalho tem "SEGA" em 0x100 (é assim que o Aurora a distingue de um README.md).
+fn sega_rom(roms: &std::path::Path, folder: &str, name: &str) {
+    let mut b = vec![0u8; 0x200];
+    b[0x100..0x104].copy_from_slice(b"SEGA");
+    std::fs::write(roms.join(folder).join(name), b).unwrap();
+}
+
+#[test]
+fn e2e_emu_blastem_opens_the_game_fullscreen() {
+    if skip() {
+        return;
+    }
+    static C: Case = Case {
+        emu: "blastem",
+        exe: "blastem.exe",
+        folder: "Mega Drive",
+        rom: "Jogo.md",
+    };
+    let (_r, args, _) = launch_case("emu-blastem", &C, |_, roms, _| sega_rom(roms, "Mega Drive", "Jogo.md"));
+    has(&args, &["-f", "Jogo.md"]);
+}
+
+/// O BlastEm abre sem o menu dele: o Aurora cria a configuração sem os atalhos que o chamam (Guide e Esc),
+/// e o controle continua mapeado.
+#[test]
+fn e2e_emu_blastem_has_no_emulator_menu_shortcuts() {
+    if skip() {
+        return;
+    }
+    static C: Case = Case {
+        emu: "blastem",
+        exe: "blastem.exe",
+        folder: "Mega Drive",
+        rom: "Sonic (USA).gen",
+    };
+    let (r, _, _) = launch_case("emu-blastem-cfg", &C, |_, roms, emu| {
+        sega_rom(roms, "Mega Drive", "Sonic (USA).gen");
+        std::fs::write(
+            emu.join("default.cfg"),
+            "bindings {\n\tkeys {\n\t\tesc ui.menu\n\t\ta gamepads.1.a\n\t}\n\tpads {\n\t\tbuttons {\n\t\t\tguide ui.menu\n\t\t\ta gamepads.n.a\n\t\t}\n\t}\n}\nvideo {\n\tvsync off\n\tfullscreen off\n}\n",
+        )
+        .unwrap();
+    });
+    let cfg = std::fs::read_to_string(r.data.join("blastem-userdata/blastem.cfg"))
+        .expect("o Aurora não criou a configuração");
+    assert!(!cfg.contains("ui.menu"), "{cfg}");
+    assert!(cfg.contains("gamepads.n.a") && cfg.contains("fullscreen off"), "{cfg}");
+    let log = std::fs::read_to_string(r.data.join("debug.log")).unwrap_or_default();
+    assert!(
+        log.contains("(megadrive)"),
+        "o jogo não foi reconhecido como Mega Drive\n{log}"
+    );
+}
+
+/// bsnes: abre em tela cheia e o Aurora liga o controle Xbox no arquivo de configuração dele, sem tocar no teclado.
+#[test]
+fn e2e_emu_bsnes_opens_the_game_fullscreen_with_the_xbox_pad_wired() {
+    if skip() {
+        return;
+    }
+    static C: Case = Case {
+        emu: "bsnes",
+        exe: "bsnes.exe",
+        folder: "SNES",
+        rom: "Jogo.sfc",
+    };
+    let bml = "SuperFamicom\n  ControllerPort1: Gamepad\n    Gamepad\n      Up: 0x1/0/86\n      B: 0x1/0/60\n      Start: 0x1/0/91\n";
+    let (r, args, emu) = launch_case("emu-bsnes", &C, move |_, _, emu| {
+        std::fs::write(emu.join("settings.bml"), bml).unwrap();
+    });
+    has(&args, &["--fullscreen", "Jogo.sfc"]);
+    let got = std::fs::read_to_string(emu.join("settings.bml")).unwrap();
+    assert!(got.contains("Up: 0x1/0/86;0x45e028e/1/1/Lo"), "{got}");
+    assert!(got.contains("B: 0x1/0/60;0x45e028e/3/0"), "{got}");
+    assert!(got.contains("Start: 0x1/0/91;0x45e028e/3/5"), "{got}");
+    let log = std::fs::read_to_string(r.data.join("debug.log")).unwrap_or_default();
+    assert!(
+        log.contains("(snes)"),
+        "o jogo não foi reconhecido como Super Nintendo\n{log}"
+    );
+}
+
 plain_emu!(
     e2e_emu_ppsspp_opens_the_game_fullscreen,
     "ppsspp",

@@ -182,11 +182,14 @@ fn e2e_the_store_shows_the_icon_of_every_emulator() {
     }
     let (r, _) = run_script("storeicons", "settings,to:Loja,accept,wait,wait,back,back");
     let log = std::fs::read_to_string(r.data.join("debug.log")).unwrap_or_default();
-    // o número de emuladores da Loja está em src/store.rs (PKGS)
-    assert!(
-        log.contains("store icons 14/14"),
-        "a Loja ficou sem ícones de emulador\n{log}"
-    );
+    // todos os emuladores da Loja (src/store.rs, PKGS) precisam ter o ícone carregado: "store icons N/N"
+    let line = log
+        .lines()
+        .find_map(|l| l.strip_prefix("store icons "))
+        .unwrap_or_else(|| panic!("a Loja não carregou os ícones\n{log}"));
+    let (ok, all) = line.trim().split_once('/').expect("formato N/N");
+    assert_eq!(ok, all, "a Loja ficou sem ícones de emulador\n{log}");
+    assert!(all.parse::<usize>().unwrap() >= 16, "faltam emuladores na Loja: {line}");
 }
 
 #[test]

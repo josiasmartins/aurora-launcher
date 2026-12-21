@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod app;
 mod archives;
+mod blastem;
+mod bsnes;
 mod cloud;
 mod config;
 mod controllers;
