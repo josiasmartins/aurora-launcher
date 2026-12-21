@@ -36,6 +36,8 @@ Dados (config, biblioteca, capas) ficam em `%LOCALAPPDATA%\aurora\Aurora\data`.
 
 ## Testes
 
+O teste `the_whole_app_walks_through_screens_and_launches_a_game` abre o exe real, aperta os botões por um roteiro (`AURORA_SCRIPT`) e abre um jogo com um emulador de mentira.
+
 O Aurora tem uma suíte de testes automáticos para que nada que já funciona quebre sem aviso:
 
 ```powershell

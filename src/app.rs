@@ -1019,6 +1019,11 @@ impl eframe::App for App {
             }
             acts.clear();
         }
+        if self.splash_t0.is_none() && self.running.is_none() && self.frame % 10 == 0 {
+            if let Some(a) = script_next() {
+                acts.push(a);
+            }
+        }
         for a in acts {
             if std::env::var_os("AURORA_LOG").is_some() {
                 use std::io::Write;
@@ -1030,6 +1035,7 @@ impl eframe::App for App {
                 crate::sound::play(crate::sound::sfx_for(a, closes_screen(self.screen, a)));
             }
             self.apply(ctx, a);
+            paths::dbg(&format!("act {a:?} -> {}", screen_name(self.screen)));
         }
         if self.want_quit {
             ctx.send_viewport_cmd(ViewportCommand::Close);
@@ -1484,6 +1490,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn script_names_map_to_every_button() {
+        for n in ["up","down","left","right","accept","back","fav","letter","tabprev","tabnext","pageup","pagedown","settings","menu","search"] {
+            assert!(parse_act(n).is_some(), "{n}");
+        }
+        assert!(parse_act("xyz").is_none());
+    }
+
+    #[test]
     fn leaving_a_screen_with_the_same_button_that_opens_it_sounds_like_going_back() {
         use crate::sound::{sfx_for, Sfx};
         let is = |s: Sfx, n: &str| format!("{s:?}") == n;
@@ -1500,4 +1514,43 @@ mod tests {
         // B é sempre "voltar" por si só
         assert!(is(sfx_for(Act::Back, false), "Back"));
     }
+}
+
+fn screen_name(s: Screen) -> &'static str {
+    match s {
+        Screen::Home => "home",
+        Screen::Settings => "settings",
+        Screen::Browser => "browser",
+        Screen::Osk => "osk",
+        Screen::GameMenu => "gamemenu",
+        Screen::Pause => "pause",
+        Screen::Store => "store",
+    }
+}
+
+fn parse_act(n: &str) -> Option<Act> {
+    Some(match n.trim().to_lowercase().as_str() {
+        "up" => Act::Up, "down" => Act::Down, "left" => Act::Left, "right" => Act::Right, "accept" => Act::Accept,
+        "back" => Act::Back, "fav" => Act::Fav, "letter" => Act::Letter, "tabprev" => Act::TabPrev, "tabnext" => Act::TabNext,
+        "pageup" => Act::PageUp, "pagedown" => Act::PageDown, "settings" => Act::Settings, "menu" => Act::Menu, "search" => Act::Search,
+        _ => return None,
+    })
+}
+
+/// Roteiro de botões para testes de ponta a ponta: AURORA_SCRIPT="right,down,settings,back,accept".
+/// Uma ação a cada 10 quadros; ao terminar registra "script done" no debug.log.
+fn script_next() -> Option<Act> {
+    use std::sync::Mutex;
+    static Q: Mutex<Option<(std::collections::VecDeque<Act>, bool)>> = Mutex::new(None);
+    let mut g = Q.lock().ok()?;
+    let q = g.get_or_insert_with(|| {
+        let list = std::env::var("AURORA_SCRIPT").unwrap_or_default();
+        (list.split(',').filter_map(parse_act).collect(), std::env::var_os("AURORA_SCRIPT").is_none())
+    });
+    let a = q.0.pop_front();
+    if a.is_none() && !q.1 {
+        q.1 = true;
+        paths::dbg("script done");
+    }
+    a
 }
