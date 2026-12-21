@@ -893,6 +893,7 @@ fn e2e_pad_mgba_buttons_are_mapped_for_the_xbox_controller() {
     let (_r, _, emu) = launch_case("pad-mgba", &C, |_, _, emu| std::fs::write(emu.join("portable.ini"), "").unwrap());
     let ini = std::fs::read_to_string(emu.join("config.ini")).unwrap();
     assert!(ini.contains("[gba.input.SDLB]") && ini.contains("keyA=0") && ini.contains("keyStart=7"), "botões sem função no mGBA\n{ini}");
+    assert!(ini.contains("hat0Up=6") && ini.contains("hat0Left=5"), "o direcional ficaria sem função\n{ini}");
 }
 
 #[test]
