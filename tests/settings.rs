@@ -39,8 +39,27 @@ fn e2e_the_window_fullscreen_toggle_is_saved() {
     if skip() {
         return;
     }
+    // abre em tela cheia por padrão; o botão da Configuração tira e a escolha fica guardada
     let (r, _) = run_script("winfs", "settings,to:Aurora em tela cheia,accept,back");
+    assert!(cfg_of(&r).contains("window_fullscreen = false"), "{}", cfg_of(&r));
+    let (r, _) = run_script(
+        "winfs2",
+        "settings,to:Aurora em tela cheia,accept,to:Aurora em tela cheia,accept,back",
+    );
     assert!(cfg_of(&r).contains("window_fullscreen = true"), "{}", cfg_of(&r));
+}
+
+#[test]
+fn e2e_the_window_starts_fullscreen_by_default() {
+    if skip() {
+        return;
+    }
+    let (r, _) = run_script("fsdefault", "settings,back");
+    let log = std::fs::read_to_string(r.data.join("debug.log")).unwrap_or_default();
+    assert!(
+        log.contains("fullscreen on start"),
+        "a janela não pediu tela cheia ao abrir\n{log}"
+    );
 }
 
 #[test]

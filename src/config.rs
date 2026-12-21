@@ -39,7 +39,7 @@ impl Default for Config {
             emu_manual: HashMap::new(),
             fullscreen_games: true,
             show_stats: false,
-            window_fullscreen: false,
+            window_fullscreen: true,
             first_run_done: false,
             gfx_global: Default::default(),
             gfx_saved: HashMap::new(),

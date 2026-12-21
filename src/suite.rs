@@ -223,6 +223,14 @@ fn every_launch_passes_the_game_and_never_panics() {
 }
 
 #[test]
+fn the_window_opens_fullscreen_by_default() {
+    assert!(Config::default().window_fullscreen);
+    // quem já escolheu janela continua com janela
+    let c: Config = toml::from_str("window_fullscreen = false\nrom_dirs = []\n").unwrap();
+    assert!(!c.window_fullscreen);
+}
+
+#[test]
 fn fullscreen_flag_is_only_sent_when_wanted() {
     for e in EMUS {
         if e.fs_args.is_empty() || e.id == "retroarch" || e.id == "vita3k" {

@@ -47,7 +47,9 @@ fn main() -> eframe::Result<()> {
     let mut vp = egui::ViewportBuilder::default()
         .with_title("Aurora")
         .with_inner_size([1600.0, 900.0])
-        .with_min_inner_size([960.0, 540.0]);
+        .with_min_inner_size([960.0, 540.0])
+        // já abre em tela cheia (pedir só depois da janela aberta pode ser ignorado)
+        .with_fullscreen(config::Config::load().window_fullscreen);
     if let Some(i) = icon {
         vp = vp.with_icon(std::sync::Arc::new(i));
     }

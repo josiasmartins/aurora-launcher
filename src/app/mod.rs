@@ -372,6 +372,7 @@ impl App {
         app.rebuild_view(None);
         if app.cfg.window_fullscreen {
             ctx.send_viewport_cmd(ViewportCommand::Fullscreen(true));
+            paths::dbg("fullscreen on start");
         }
         app.start_scan(&ctx);
         if first_run || app.cfg.emu_found.is_empty() {
