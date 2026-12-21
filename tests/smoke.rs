@@ -933,3 +933,42 @@ fn e2e_pad_rpcs3_player_one_is_moved_to_the_xbox_controller() {
     let y = std::fs::read_to_string(emu.join("config/input_configs/global/Default.yml")).unwrap();
     assert!(y.contains("Handler: XInput") && y.contains("Device: 'XInput Pad #1'"), "o controle do PS3 ficaria sem resposta\n{y}");
 }
+
+#[test]
+fn e2e_pad_rpcs3_fresh_install_gets_the_xbox_controller_config() {
+    if skip() {
+        return;
+    }
+    if !xbox_pad_connected() {
+        eprintln!("PULADO: ligue um controle Xbox para este teste");
+        return;
+    }
+    static C: Case = Case { emu: "rpcs3", exe: "rpcs3.exe", folder: "PS3", rom: "Jogo.iso" };
+    // RPCS3 recém-instalado: só existe o gamecontrollerdb.txt, nenhum Default.yml (foi o que deixou o PS3 sem controle)
+    let (_r, _, emu) = launch_case("pad-rpcs3-new", &C, |d, r, emu| {
+        rpcs3_with_firmware(d, r, emu);
+        std::fs::create_dir_all(emu.join("config/input_configs")).unwrap();
+        std::fs::write(emu.join("config/input_configs/gamecontrollerdb.txt"), "x").unwrap();
+    });
+    let y = std::fs::read_to_string(emu.join("config/input_configs/global/Default.yml")).expect("o Aurora não criou a configuração do controle");
+    assert!(y.contains("Handler: XInput") && y.contains("Cross: A"), "{y}");
+}
+
+#[test]
+fn e2e_pad_pcsx2_player_one_leaves_the_keyboard_for_the_xbox_controller() {
+    if skip() {
+        return;
+    }
+    if !xbox_pad_connected() {
+        eprintln!("PULADO: ligue um controle Xbox para este teste");
+        return;
+    }
+    static C: Case = Case { emu: "pcsx2", exe: "pcsx2-qt.exe", folder: "PS2", rom: "Jogo.iso" };
+    let (_r, _, emu) = launch_case("pad-pcsx2", &C, |_, _, emu| {
+        std::fs::create_dir_all(emu.join("inis")).unwrap();
+        std::fs::write(emu.join("portable.ini"), "").unwrap();
+        std::fs::write(emu.join("inis/PCSX2.ini"), "[Pad1]\nType = DualShock2\nUp = Keyboard/Up\nCross = Keyboard/K\n").unwrap();
+    });
+    let ini = std::fs::read_to_string(emu.join("inis/PCSX2.ini")).unwrap();
+    assert!(ini.contains("Cross = SDL-0/A") && ini.contains("Up = SDL-0/DPadUp") && !ini.contains("Keyboard/"), "o controle do PS2 ficaria sem resposta\n{ini}");
+}

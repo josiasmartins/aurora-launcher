@@ -457,6 +457,18 @@ pub fn apply(emu: &str, exe: &Path, g: &Gfx, saved: &mut Saved) -> Result<usize,
 }
 
 #[cfg(test)]
+mod rpcs3_default_tests {
+    use super::*;
+
+    #[test]
+    fn the_new_default_is_already_xinput_for_player_one() {
+        assert!(RPCS3_XINPUT_DEFAULT.starts_with("Player 1 Input:\n  Handler: XInput\n  Device: 'XInput Pad #1'"));
+        assert!(RPCS3_XINPUT_DEFAULT.contains("Cross: A") && RPCS3_XINPUT_DEFAULT.contains("Circle: B"));
+        assert!(rpcs3_pad_text(RPCS3_XINPUT_DEFAULT).is_none(), "já está certo: não precisa mexer de novo");
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -615,7 +627,14 @@ pub fn fix_rpcs3_pad(exe: &Path) -> bool {
     }
     let Some(dir) = exe.parent() else { return false };
     let path = dir.join("config").join("input_configs").join("global").join("Default.yml");
-    let Ok(text) = std::fs::read_to_string(&path) else { return false };
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        // RPCS3 recém-instalado: o arquivo só nasce quando alguém abre as configurações de controle,
+        // e sem ele o Jogador 1 fica sem controle nenhum. Cria já com o controle Xbox.
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        return std::fs::write(&path, RPCS3_XINPUT_DEFAULT).is_ok();
+    };
     let Some(fixed) = rpcs3_pad_text(&text) else { return false };
     let bak = path.with_extension("yml.aurora.bak");
     if !bak.exists() {
@@ -623,6 +642,39 @@ pub fn fix_rpcs3_pad(exe: &Path) -> bool {
     }
     std::fs::write(&path, fixed).is_ok()
 }
+
+/// Configuração de controle do RPCS3 para o Jogador 1 no controle Xbox (o que ele mesmo grava ao escolher XInput).
+pub(crate) const RPCS3_XINPUT_DEFAULT: &str = "Player 1 Input:
+  Handler: XInput
+  Device: 'XInput Pad #1'
+  Config:
+    Left Stick Left: LS X-
+    Left Stick Down: LS Y-
+    Left Stick Right: LS X+
+    Left Stick Up: LS Y+
+    Right Stick Left: RS X-
+    Right Stick Down: RS Y-
+    Right Stick Right: RS X+
+    Right Stick Up: RS Y+
+    Start: Start
+    Select: Back
+    PS Button: Guide
+    Square: X
+    Cross: A
+    Circle: B
+    Triangle: Y
+    Left: Left
+    Down: Down
+    Right: Right
+    Up: Up
+    R1: RB
+    R2: RT
+    R3: RS
+    L1: LB
+    L2: LT
+    L3: LS
+  Buddy Device: \"\"
+";
 
 /// Novo texto do Default.yml com o Jogador 1 no XInput; None se já estava certo.
 pub(crate) fn rpcs3_pad_text(text: &str) -> Option<String> {

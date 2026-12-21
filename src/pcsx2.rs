@@ -58,6 +58,41 @@ pub(crate) fn configure(text: &str, bios: Option<(&Path, &str)>) -> String {
     l.join("\n") + "\n"
 }
 
+/// Botões do DualShock 2 -> controle Xbox (primeiro controle SDL), do mesmo jeito que o PCSX2 faz no "mapeamento automático".
+const PAD: [(&str, &str); 28] = [
+    ("Up", "SDL-0/DPadUp"), ("Right", "SDL-0/DPadRight"), ("Down", "SDL-0/DPadDown"), ("Left", "SDL-0/DPadLeft"),
+    ("Triangle", "SDL-0/Y"), ("Circle", "SDL-0/B"), ("Cross", "SDL-0/A"), ("Square", "SDL-0/X"),
+    ("Select", "SDL-0/Back"), ("Start", "SDL-0/Start"),
+    ("L1", "SDL-0/LeftShoulder"), ("L2", "+SDL-0/LeftTrigger"), ("R1", "SDL-0/RightShoulder"), ("R2", "+SDL-0/RightTrigger"),
+    ("L3", "SDL-0/LeftStick"), ("R3", "SDL-0/RightStick"),
+    ("LUp", "-SDL-0/LeftY"), ("LRight", "+SDL-0/LeftX"), ("LDown", "+SDL-0/LeftY"), ("LLeft", "-SDL-0/LeftX"),
+    ("RUp", "-SDL-0/RightY"), ("RRight", "+SDL-0/RightX"), ("RDown", "+SDL-0/RightY"), ("RLeft", "-SDL-0/RightX"),
+    ("Type", "DualShock2"), ("Analog", "SDL-0/Guide"), ("LargeMotor", "SDL-0/LargeMotor"), ("SmallMotor", "SDL-0/SmallMotor"),
+];
+
+/// De fábrica o Jogador 1 do PCSX2 só responde ao teclado. Liga ao controle Xbox, a menos que o usuário já tenha
+/// mapeado um controle (então nada muda). None = não precisa mexer.
+pub(crate) fn bind_pad(text: &str) -> Option<String> {
+    let mut l: Vec<String> = text.lines().map(str::to_string).collect();
+    let mut in_pad = false;
+    let mut up = None;
+    for x in &l {
+        if x.starts_with('[') {
+            in_pad = x.trim() == "[Pad1]";
+        } else if in_pad && x.split('=').next().map(str::trim) == Some("Up") {
+            up = x.split_once('=').map(|(_, v)| v.trim().to_string());
+        }
+    }
+    if up.as_deref().map_or(false, |v| !v.starts_with("Keyboard/")) {
+        return None; // já tem controle (ou outro mapeamento do usuário)
+    }
+    for (k, v) in PAD {
+        crate::duck::set(&mut l, "Pad1", k, v);
+    }
+    crate::duck::set(&mut l, "InputSources", "SDL", "true");
+    Some(l.join("\n") + "\n")
+}
+
 /// Antes de abrir um jogo de PS2. Devolve true se mexeu no arquivo.
 pub(crate) fn prepare(exe: &Path, rom_dirs: &[PathBuf]) -> bool {
     let Some(ini) = crate::gfx::config_path("pcsx2", exe).or_else(|| {
@@ -69,7 +104,12 @@ pub(crate) fn prepare(exe: &Path, rom_dirs: &[PathBuf]) -> bool {
     let old = std::fs::read_to_string(&ini).unwrap_or_default();
     let bios = bios_dirs(rom_dirs).into_iter().find_map(|d| find_bios(&d).map(|f| (d, f)));
     let bios_ref = bios.as_ref().map(|(d, f)| (d.as_path(), f.file_name().unwrap_or_default().to_string_lossy().to_string()));
-    let new = configure(&old, bios_ref.as_ref().map(|(d, f)| (*d, f.as_str())));
+    let mut new = configure(&old, bios_ref.as_ref().map(|(d, f)| (*d, f.as_str())));
+    if crate::gfx::xinput_connected() {
+        if let Some(n) = bind_pad(&new) {
+            new = n;
+        }
+    }
     if new.trim() == old.trim() {
         return false;
     }
@@ -121,6 +161,17 @@ mod tests {
         let ini = std::fs::read_to_string(t.join("emu/inis/PCSX2.ini")).unwrap();
         assert!(ini.contains("scph77001-us.bin") && ini.contains("PS2") && ini.contains("SetupWizardIncomplete = false"), "{ini}");
         let _ = std::fs::remove_dir_all(&t);
+    }
+
+    #[test]
+    fn the_keyboard_only_player_one_is_bound_to_the_xbox_controller() {
+        let ini = "[Pad1]\nType = DualShock2\nUp = Keyboard/Up\nCross = Keyboard/K\n\n[InputSources]\nSDL = false\n";
+        let out = bind_pad(ini).unwrap();
+        assert!(out.contains("Up = SDL-0/DPadUp") && out.contains("Cross = SDL-0/A") && out.contains("R2 = +SDL-0/RightTrigger"), "{out}");
+        assert!(out.contains("SDL = true") && !out.contains("Keyboard/"), "{out}");
+        assert!(bind_pad(&out).is_none(), "aplicar de novo não muda nada");
+        assert!(bind_pad("[Pad1]\nUp = SDL-1/DPadUp\n").is_none(), "mapeamento do usuário fica como está");
+        assert!(bind_pad("").is_some(), "ini novo, sem [Pad1]: também recebe o controle");
     }
 
     #[test]
