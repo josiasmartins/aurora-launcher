@@ -20,6 +20,7 @@ pub struct Job {
 
 impl Job {
     pub fn from_game(g: &Game) -> Job {
+        // (a capa de caixa vale para qualquer console; ver queue_covers)
         Job { id: g.id.clone(), title: g.title.clone(), stem: g.stem(), thumbs: g.sys().thumbs, local: g.local_cover.clone(), ps3: (g.system == "ps3").then(|| g.clone()) }
     }
 }
@@ -358,12 +359,32 @@ fn process_ps3(ag: &ureq::Agent, indexes: &Indexes, job: &Job) -> bool {
     paths::cover_file(&job.id).is_file() || process(ag, indexes, job)
 }
 
+/// Marca de que esta capa já tentou ser a da caixa e não existe online (não tenta de novo a cada abertura).
+pub fn nobox_marker(id: &str) -> PathBuf {
+    paths::covers_dir().join(format!("{id}.nobox"))
+}
+
 fn process(ag: &ureq::Agent, indexes: &Indexes, job: &Job) -> bool {
+    let mut had_index = false;
     for thumb in job.thumbs {
         let idx = {
             let mut g = indexes.lock().unwrap();
-            g.entry(thumb.to_string()).or_insert_with(|| fetch_index(ag, thumb).map(Arc::new)).clone()
+            // lista que falhou (limite da API do GitHub, sem rede...): tenta de novo depois de 2 minutos
+            static FAILED_AT: Mutex<Option<HashMap<String, std::time::Instant>>> = Mutex::new(None);
+            let mut fails = FAILED_AT.lock().unwrap();
+            let fails = fails.get_or_insert_with(HashMap::new);
+            if g.get(*thumb).map_or(false, |v| v.is_none()) && fails.get(*thumb).map_or(true, |t| t.elapsed() > Duration::from_secs(120)) {
+                g.remove(*thumb);
+            }
+            let entry = g.entry(thumb.to_string()).or_insert_with(|| fetch_index(ag, thumb).map(Arc::new)).clone();
+            if entry.is_none() {
+                fails.entry(thumb.to_string()).or_insert_with(std::time::Instant::now);
+            } else {
+                fails.remove(*thumb);
+            }
+            entry
         };
+        had_index |= idx.is_some();
         let mut names: Vec<String> = vec![];
         if let Some(idx) = &idx {
             if let Some(e) = best_match(&[&job.stem, &job.title], idx) {
@@ -379,14 +400,20 @@ fn process(ag: &ureq::Agent, indexes: &Indexes, job: &Job) -> bool {
         for n in names {
             if let Some(bytes) = download(ag, thumb, &n) {
                 if save_resized(&bytes, &job.id) {
+                    let _ = std::fs::write(box_marker(&job.id), n);
                     return true;
                 }
             }
         }
     }
+    // com a lista em mãos e sem capa de caixa online: não insiste a cada abertura
+    if had_index && !job.thumbs.contains(&"Microsoft - Xbox 360") {
+        let _ = std::fs::write(nobox_marker(&job.id), "");
+    }
     if job.thumbs.contains(&"Microsoft - Xbox 360") {
         if let Some(bytes) = x360_cover(ag, job) {
             if save_resized(&bytes, &job.id) {
+                let _ = std::fs::write(box_marker(&job.id), "x360");
                 return true;
             }
         }

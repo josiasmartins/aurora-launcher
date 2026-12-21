@@ -1,6 +1,6 @@
 [package]
 name = "aurora"
-version = "1.4.15"
+version = "1.4.16"
 edition = "2021"
 description = "Aurora - launcher de jogos e emuladores estilo console"
 build = "build.rs"

@@ -307,7 +307,9 @@ impl App {
         for i in 0..self.games.len() {
             let g = &self.games[i];
             // PS3 com a capa antiga (ícone do jogo) é trocada sozinha pela capa da caixa
-            let upgrade = g.system == "ps3" && !crate::covers::box_marker(&g.id).is_file();
+            let has_box = crate::covers::box_marker(&g.id).is_file();
+            // as outras consoles: a capa que veio do ícone do jogo (faixa larga) é trocada pela da caixa quando ela existir online
+            let upgrade = !has_box && (g.system == "ps3" || (!g.sys().thumbs.is_empty() && self.ready.contains(&g.id) && !crate::covers::nobox_marker(&g.id).is_file()));
             if (upgrade || !self.ready.contains(&g.id)) && !self.queued.contains(&g.id) {
                 self.queued.insert(g.id.clone());
                 self.downloader.enqueue(Job::from_game(g));
