@@ -1,151 +1,161 @@
 # Aurora
 
-Launcher de jogos estilo console, escrito em Rust (egui + gilrs). Você só clica em **JOGAR**.
+A console-style game launcher written in Rust (egui + gilrs). You just press **JOGAR** (Play).
 
-## Recursos
-- Interface em carrossel de capas, navegável 100% por controle (Xbox/PlayStation via XInput) ou teclado.
-- Capas baixadas automaticamente (libretro-thumbnails) com casamento aproximado de nomes e cache em disco.
-  Jogos de PS3/PS4 em pasta usam o `ICON0.PNG`/`icon0.png` do próprio jogo e o título do `PARAM.SFO`.
-- Detecta sozinho: Nintendo Switch (Ryujinx, Eden, Yuzu, Suyu, Citron, Sudachi), PPSSPP, RPCS3, PCSX2,
-  Xenia (Xbox 360), shadPS4. Também Dolphin, DuckStation, Azahar, melonDS, mGBA, Flycast e RetroArch.
-- Identifica ISOs (PSP/PS2/PS3/Xbox 360/GC/Wii) pelo conteúdo, mesmo na mesma pasta.
-- Favoritos, "jogados recentemente" e tempo de jogo.
+> The on-screen text is currently in Brazilian Portuguese.
 
-## Controles
-| Controle | Teclado | Ação |
+## Why "Aurora"?
+
+*Aurora* is the Latin word for **dawn**, the first light of the day, and it is also the name of the polar lights. A launcher is the first thing you see before a game starts, and this one is meant to feel like turning on a console.
+
+> Author's note: this section only explains the word. The author's own reason for choosing the name is not recorded in the project; add it here.
+
+## Features
+- Cover-carousel interface, fully navigable with a gamepad (Xbox/PlayStation through XInput) or the keyboard.
+- Cover art downloaded automatically (libretro-thumbnails) with fuzzy name matching and a disk cache.
+  PS3/PS4 games stored as folders use the game's own `ICON0.PNG`/`icon0.png` and the title from `PARAM.SFO`.
+- Detects on its own: Nintendo Switch (Ryujinx, Eden, Yuzu, Suyu, Citron, Sudachi), PPSSPP, RPCS3, PCSX2,
+  Xenia (Xbox 360), shadPS4. Also Dolphin, DuckStation, Azahar, melonDS, mGBA, Flycast and RetroArch.
+- Identifies ISOs (PSP/PS2/PS3/Xbox 360/GC/Wii) by their contents, even when they share one folder.
+- Favorites, "recently played" and play time.
+
+## Controls
+| Gamepad | Keyboard | Action |
 |---|---|---|
-| D-pad / analógico | Setas | Navegar |
-| A | Enter | Jogar |
-| B | Esc | Voltar |
-| Y | F2 | Favoritar |
-| X | F4 | Opções do jogo (gráficos, sistema, capa, ocultar) |
-| Select | F5 | Busca com teclado virtual |
-| LB / RB | Shift+Tab / Tab | Trocar de sistema |
-| LT / RT | PageUp / PageDown | Pular 8 jogos |
-| Start | F1 | Configurações |
-| — | F11 | Tela cheia |
-| — | digitar | Buscar |
+| D-pad / analog stick | Arrow keys | Navigate |
+| A | Enter | Play |
+| B | Esc | Back |
+| Y | F2 | Favorite |
+| X | F4 | Game options (graphics, system, cover, hide) |
+| Select | F5 | Search with the on-screen keyboard |
+| LB / RB | Shift+Tab / Tab | Switch system |
+| LT / RT | PageUp / PageDown | Skip 8 games |
+| Start | F1 | Settings |
+| — | F11 | Fullscreen |
+| — | typing | Search |
 
-## Compilar
+## Building
 ```
 cargo build --release
 ```
-Se o caminho do projeto for longo, defina `CARGO_TARGET_DIR` para uma pasta curta (limite de 260 caracteres do linker).
+If the project path is long, set `CARGO_TARGET_DIR` to a short folder (the linker has a 260-character path limit).
 
-Dados (config, biblioteca, capas) ficam em `%LOCALAPPDATA%\aurora\Aurora\data`.
+Data (config, library, covers) lives in `%LOCALAPPDATA%\aurora\Aurora\data`.
 
-## Testes
+## Tests
 
-Os testes de ponta a ponta (`tests/` (um arquivo por área, com o apoio em `tests/common/mod.rs`)) abrem o `Aurora.exe` real com dados isolados e apertam os botões por um roteiro (`AURORA_SCRIPT`, ex.: `settings,to:FPS,accept,back`; `to:texto` desce até a linha da Configuração). Conferem o que o programa registra (`AURORA_LOG`), grava (`config.toml`, `library.json`) ou faz. Cobrem: abrir, navegar entre jogos e consoles, favoritos (e depois de reabrir), configurações, busca, opções do jogo, sair, primeira abertura, abrir um jogo (emulador de mentira `fakeemu`), tempo de jogo, e o ciclo do save (sobe para a nuvem sozinho e volta num PC novo). Rodam em ~7 s. A instância de teste nunca toca no OneDrive de verdade.
+The end-to-end tests (`tests/`, one file per area, with shared helpers in `tests/common/mod.rs`) open the real `Aurora.exe` with isolated data and press the buttons from a script (`AURORA_SCRIPT`, e.g. `settings,to:FPS,accept,back`; `to:text` moves down to the Settings row with that text). They check what the program logs (`AURORA_LOG`), writes (`config.toml`, `library.json`) or does. They cover: starting up, navigating games and systems, favorites (also after a restart), settings, search, game options, quitting, first run, launching a game (with a fake emulator, `fakeemu`), play time, the save cycle (goes to the cloud by itself and comes back on a new PC), the command line and setup of each emulator, the in-game menu, and the controller mapping of each emulator. The test instance never touches the real OneDrive.
 
-O Aurora tem uma suíte de testes automáticos para que nada que já funciona quebre sem aviso:
+Aurora has an automatic test suite so that nothing that already works breaks without warning:
 
 ```powershell
 cargo test --release
 ```
 
-O que ela cobre:
+What it covers:
 
-- **Controle**: cada botão do controle (gilrs e XInput) faz a ação certa no menu, zona morta do analógico, repetição ao segurar e o ajuste do controle no RPCS3.
-- **Som**: abertura e efeitos são WAVs válidos para o Windows, audíveis, sem estourar e com a duração certa.
-- **Emuladores**: a tabela de consoles e emuladores é coerente; a linha de comando de cada emulador passa o jogo e não abre janelas (Dolphin, RPCS3, PCSX2, DuckStation).
-- **Biblioteca**: a varredura acha jogos de todos os consoles (arquivo e pasta), ignora atualizações, DLC e pastas de sistema, e mantém favoritos e escolhas ao revarrer.
-- **Configuração, resoluções, atualizações, saves na nuvem, extração de arquivos, firmware e Vita**.
-- **Instalador**: versão igual à do programa, acentos (UTF-8 com BOM) e a mensagem de antivírus.
-- **Execução real**: abre o `Aurora.exe` com dados isolados e confere que ele não cai, monta a biblioteca e aguenta arquivos corrompidos.
+- **Controller**: every button (gilrs and XInput) does the right action in the menu, analog dead zone, repeat while held, and the controller setup in RPCS3, PCSX2, Dolphin and mGBA (a mapping the user made is never overwritten).
+- **Sound**: the intro and effects are valid WAV files for Windows, audible, not clipping and with the right length.
+- **Emulators**: the console/emulator table is consistent; each emulator's command line passes the game and opens no windows (Dolphin, RPCS3, PCSX2, DuckStation).
+- **Library**: the scan finds games of every console (file and folder), ignores updates, DLC and system folders, and keeps favorites and choices when rescanning.
+- **Configuration, resolutions, updates, cloud saves, archive extraction, firmware and Vita**.
+- **Installer**: version matches the program, accents (UTF-8 with BOM) and the antivirus message.
+- **Real execution**: opens `Aurora.exe` with isolated data and checks that it does not crash, builds the library and survives corrupted files.
 
-A cada `git push` o GitHub roda tudo de novo (aba *Actions*) e avisa por e-mail se algo falhar. Na CI, os testes que abrem a janela são pulados (`AURORA_SKIP_GUI_TESTS=1`); no seu computador eles rodam.
+On every `git push`, GitHub runs everything again (the *Actions* tab) and emails you if something fails. On CI, the tests that open a window are skipped (`AURORA_SKIP_GUI_TESTS=1`); on your computer they run. The controller tests only run with an Xbox controller connected, and print "PULADO" (skipped) otherwise.
 
-## O Windows disse que é vírus?
+Code style follows the Rust defaults: `cargo fmt` (see `rustfmt.toml`) and `cargo clippy`.
 
-O Windows Defender pode marcar o `Aurora.exe` com um nome como `Trojan:Win32/Bearfoos.A!ml` e removê-lo. O sufixo `!ml` indica uma suspeita **automática** (aprendizado de máquina) sobre programas novos e sem assinatura digital, e esse tipo de alerta erra com frequência. O Aurora é um projeto de código aberto, e o que ele faz está todo neste repositório: abrir emuladores, baixar emuladores e firmware dos sites oficiais, copiar saves para a pasta do OneDrive e mostrar o painel de desempenho. Nenhuma parte envia dados seus para servidores do projeto.
+## Did Windows say it is a virus?
 
-Você não precisa acreditar em mim. Confira:
+Windows Defender may flag `Aurora.exe` with a name such as `Trojan:Win32/Bearfoos.A!ml` and remove it. The `!ml` suffix marks an **automatic** suspicion (machine learning) about new programs without a digital signature, and this kind of alert is often wrong. Aurora is an open-source project, and everything it does is in this repository: it opens emulators, downloads emulators and firmware from their official sites, copies saves to the OneDrive folder and shows the performance panel. No part of it sends your data to the project's servers.
 
-1. **Código:** leia o código em `src/` ou compile você mesmo (seção "Compilar"). O programa que você compilar é equivalente ao do release.
-2. **Arquivo:** na página do release, o GitHub mostra o SHA-256 de cada arquivo. Compare com o do arquivo baixado:
+You do not have to take my word for it. Check:
+
+1. **Code:** read the code in `src/` or build it yourself (see "Building"). What you build is equivalent to the release.
+2. **File:** on the release page, GitHub shows the SHA-256 of each file. Compare it with the file you downloaded:
    ```powershell
    Get-FileHash .\Aurora-Setup.exe -Algorithm SHA256
    ```
-3. **Outros antivírus:** envie o arquivo em https://www.virustotal.com e veja o que cada um diz.
+3. **Other antivirus engines:** upload the file to https://www.virustotal.com and see what each one says.
 
-**Se o Defender apagou o programa e você decidiu confiar nele:**
-1. Abra **Segurança do Windows → Proteção contra vírus e ameaças → Histórico de proteção**, ache o item do Aurora e escolha **Restaurar** (ou **Permitir**).
-2. Para não acontecer de novo, em **Gerenciar configurações → Exclusões → Adicionar uma exclusão → Pasta**, escolha `%LOCALAPPDATA%\Programs\Aurora`.
+**If Defender deleted the program and you decided to trust it:**
+1. Open **Windows Security → Virus & threat protection → Protection history**, find the Aurora item and choose **Restore** (or **Allow**).
+2. To keep it from happening again, under **Manage settings → Exclusions → Add or remove exclusions → Add an exclusion → Folder**, choose `%LOCALAPPDATA%\Programs\Aurora`.
 
-Isso muda uma proteção do seu Windows, então a decisão é sua.
+This changes a protection of your Windows, so the decision is yours.
 
-**Ajude a corrigir o alerta:** envie o arquivo como falso positivo em https://www.microsoft.com/wdsi/filesubmission (escolha "Software developer"). Quando a Microsoft liberar, o aviso some para todos. O Aurora ainda não tem assinatura digital, porque o certificado é pago.
+**Help fix the alert:** submit the file as a false positive at https://www.microsoft.com/wdsi/filesubmission (choose "Software developer"). Once Microsoft clears it, the warning goes away for everyone. Aurora is not digitally signed yet, because the certificate is paid.
 
-## Menu em jogo
-Durante o jogo, segure **Select + Start** (ou o botão Guide) no controle, ou **Ctrl+Alt+Q** no teclado.
-O Aurora vem para a frente com: voltar ao jogo, fechar o jogo e voltar, backup dos saves.
+## In-game menu
+While playing, hold **Select + Start** (or the Guide button) on the gamepad, or **Ctrl+Alt+Q** on the keyboard.
+Aurora comes to the front with: back to the game, close the game and return, save backup.
 
-## Gráficos
-Em Configurações define-se o perfil global (resolução, renderizador, VSync). Em cada jogo (X) dá para usar um perfil próprio.
-O Aurora grava o perfil na configuração do emulador antes de abrir o jogo (com cópia `.aurora.bak`) e restaura os valores originais
-quando o perfil volta a "Padrão". Suportados: PCSX2, RPCS3, PPSSPP, Xenia, Ryujinx e Eden/Yuzu (renderizador e VSync).
+## Graphics
+In Settings you set the global profile (resolution, renderer, VSync). Each game (X) can use its own profile.
+Aurora writes the profile into the emulator's configuration before opening the game (keeping an `.aurora.bak` copy) and restores the original values
+when the profile goes back to "Default". Supported: PCSX2, RPCS3, PPSSPP, Xenia, Ryujinx and Eden/Yuzu (renderer and VSync).
 
-## Saves na nuvem (OneDrive, automático)
+## Cloud saves (OneDrive, automatic)
 
-O Aurora usa a pasta do **OneDrive** que já vem no Windows: sem login, sem conta extra e sem configuração.
-Tudo é automático: ao abrir, ele baixa da nuvem o que estiver mais novo e envia o que só existe no PC;
-antes de cada jogo traz os saves mais novos e, ao fechar, envia os novos.
+Aurora uses the **OneDrive** folder that already comes with Windows: no sign-in, no extra account and no setup.
+Everything is automatic: on start it downloads whatever is newer from the cloud and uploads what only exists on the PC;
+before each game it brings the newest saves and, when the game closes, it uploads the new ones.
 
-Organização: `OneDrive\Aurora\Saves\<Console>\<Jogo>\` (com um `aurora.json` por jogo). Cartões de memória que não separam por jogo
-(PS2) ficam em `_Compartilhado` do console. Save states não vão para a nuvem. Só copia arquivos mais novos e nunca apaga nada.
+Layout: `OneDrive\Aurora\Saves\<Console>\<Game>\` (with one `aurora.json` per game). Memory cards that are not split per game
+(PS2) go in the console's `_Compartilhado` (shared) folder. Save states do not go to the cloud. It only copies newer files and never deletes anything.
 
-No menu de um jogo (X) dá para desligar a sincronização daquele jogo ou enviar/baixar na hora. Em Configurações:
-"Baixar da nuvem os saves de todos os jogos" (útil num PC novo) e "Pasta da nuvem" para escolher outra pasta.
+In a game's menu (X) you can turn syncing off for that game or upload/download right away. In Settings:
+"Download the saves of all games from the cloud" (useful on a new PC) and "Cloud folder" to choose another folder.
 
-## Abertura
+## Startup
 
-Ao abrir, o Aurora mostra uma animação com a logo e toca o som de abertura (qualquer botão de ação pula). Para desativar: variável `AURORA_NOSPLASH`; para silenciar todos os sons: `AURORA_MUTE`.
+On start, Aurora shows an animation with the logo and plays the startup sound (any action button skips it). To turn it off: the `AURORA_NOSPLASH` variable; to mute all sounds: `AURORA_MUTE`.
 
-## Loja de emuladores
+## Emulator store
 
-Em **Configurações → Loja de emuladores** o Aurora lista os emuladores compatíveis (Eden, Dolphin, RPCS3, PCSX2, DuckStation, PPSSPP, shadPS4, Xenia Canary, Azahar, melonDS, mGBA e Flycast), cada um com seu ícone. Com **A** ele baixa a versão mais recente do repositório oficial (o Dolphin, do site oficial dele), confere o hash SHA-256 (quando o projeto publica), extrai em `%LOCALAPPDATA%\aurora\Aurora\data\emulators` e já configura o caminho. Emuladores que você já tem instalados não são tocados. Atualizar sobrescreve só os arquivos do emulador, sem apagar dados.
+Under **Settings → Emulator store** Aurora lists the supported emulators (Eden, Dolphin, RPCS3, PCSX2, DuckStation, PPSSPP, shadPS4, Xenia Canary, Azahar, melonDS, mGBA and Flycast), each with its icon. With **A** it downloads the latest version from the official repository (Dolphin from its official site), checks the SHA-256 hash (when the project publishes one), extracts it into `%LOCALAPPDATA%\aurora\Aurora\data\emulators` and sets the path for you. Emulators you already have installed are not touched. Updating overwrites only the emulator's files, without deleting data.
 
-O Eden (Switch) é baixado do site do próprio projeto (git.eden-emu.dev). Não incluído: RetroArch (precisa de núcleos).
+Eden (Switch) is downloaded from the project's own site (git.eden-emu.dev). Not included: RetroArch (it needs cores).
 
-## Desempenho
+## Performance
 
-Parado, o Aurora redesenha só 4 vezes por segundo e acorda sozinho quando o controle se mexe: cerca de 0,2% de CPU e 100 MB de memória.
+When idle, Aurora redraws only 4 times per second and wakes up by itself when the gamepad moves: about 0.2% CPU and 100 MB of memory.
 
-## Usuário e perfis
+## User and profiles
 
-Na primeira abertura o Aurora pede o nome do seu usuário e configura sozinho, em segundo plano e sem janelas, os emuladores que precisam de conta (perfil no Xenia; nome no RPCS3 e no PPSSPP). Em **Configurações**, cada controle ligado (jogador 1 a 4) escolhe seu perfil: ◄► troca e **A** cria outro. No Xenia o aviso inicial é marcado como visto. Use apenas jogos que você possui.
+On first run Aurora asks for your user name and sets up, by itself, in the background and without windows, the emulators that need an account (a profile in Xenia; a name in RPCS3 and PPSSPP). In **Settings**, each connected controller (player 1 to 4) picks its profile: ◄► switches and **A** creates another. In Xenia the first-run notice is marked as seen. Use only games you own.
 
-## Jogos compactados
+## Compressed games
 
-Um `.zip` ou `.7z` dentro da pasta de um console (ex.: `D:\PS1`) é descompactado sozinho, numa pasta ao lado; o original é mantido. Arquivos com senha ou que tragam programas são ignorados.
+A `.zip` or `.7z` inside a console's folder (e.g. `D:\PS1`) is unpacked automatically into a folder beside it; the original is kept. Password-protected archives, or ones that contain programs, are ignored.
 
 ## PS1
 
-O Aurora abre o DuckStation já configurado, sem assistente e com o controle mapeado. Se houver a BIOS do seu console na pasta `PS1` (ex.: `scph5501.bin`), ela é usada; se não houver, o Aurora baixa a [OpenBIOS](https://github.com/grumpycoders/pcsx-redux/tree/main/src/mips/openbios), livre e gratuita, com compatibilidade menor que a original.
+Aurora opens DuckStation already configured, with no wizard and with the controller mapped. If your console's BIOS is in the `PS1` folder (e.g. `scph5501.bin`), it is used; if not, Aurora downloads [OpenBIOS](https://github.com/grumpycoders/pcsx-redux/tree/main/src/mips/openbios), which is free and open, with lower compatibility than the original.
 
 ## PS3
 
-Se o RPCS3 ainda não tiver firmware, o Aurora baixa o pacote oficial do servidor da Sony e o instala sem mostrar janelas.
+If RPCS3 does not have firmware yet, Aurora downloads the official package from Sony's server and installs it without showing windows.
 
-## Gráficos e desempenho
+## Graphics and performance
 
-Em **Configurações** (ou nas opções de cada jogo) escolha o padrão do emulador, a resolução nativa do console, 720p, 1080p, 2K ou 4K. Cada emulador tem degraus próprios, então o valor aplicado é o mais próximo; no Xbox 360, 2K usa o mesmo de 1080p. shadPS4, mGBA e RetroArch não têm esse ajuste pelo Aurora.
+In **Settings** (or in each game's options) choose the emulator's default, the console's native resolution, 720p, 1080p, 2K or 4K. Each emulator has its own steps, so the value applied is the closest one; on Xbox 360, 2K uses the same as 1080p. shadPS4, mGBA and RetroArch have no such setting through Aurora.
 
-**Mostrar FPS, CPU, GPU e memória no jogo** coloca um painel no canto da tela. O FPS é o de quadros entregues à tela (limitado à taxa do monitor).
+**Show FPS, CPU, GPU and memory in game** puts a panel in the corner of the screen. FPS is the number of frames delivered to the screen (limited to the monitor's refresh rate).
 
 ## PS Vita
 
-Com o Vita3K (na Loja de emuladores), o Aurora lista os jogos que você extraiu do seu console: `.vpk`, `.zip` (dentro de uma pasta `PSVITA`) ou a pasta do jogo. O firmware oficial é baixado da Sony na primeira vez. Pacotes `.pkg` da loja são criptografados e não são compatíveis.
+With Vita3K (in the Emulator store), Aurora lists the games you extracted from your console: `.vpk`, `.zip` (inside a `PSVITA` folder) or the game folder. The official firmware is downloaded from Sony the first time. Store `.pkg` packages are encrypted and not supported.
 
-## Capas
+## Covers
 
-Baixadas sozinhas e mostradas inteiras, no formato da caixa de cada console (o Switch ainda não tem fonte automática). No PS3 é usada a capa da caixa (base pública [GameTDB](https://www.gametdb.com)), achada pelo código gravado no jogo; o ícone interno só aparece enquanto ela não for baixada.
+Downloaded automatically and shown whole, in each console's box shape (Switch has no automatic source yet). On PS3 the box cover is used (public [GameTDB](https://www.gametdb.com) database), found by the code stored in the game; the internal icon only shows until the cover is downloaded.
 
-## Como um console
+## Like a console
 
-Enquanto você usa o controle em tela cheia, o ponteiro do mouse fica escondido no canto da tela. Se o Xenia abrir em janela com "Jogos em tela cheia" ligado, o Aurora muda para tela cheia. Para sair do jogo: **Select + Start**.
+While you use the gamepad in fullscreen, the mouse pointer is hidden in the corner of the screen. If Xenia opens in a window with "Fullscreen games" on, Aurora switches to fullscreen. To leave a game: **Select + Start**.
 
-## Avisos de atualização
+## Update notices
 
-Ao abrir, o Aurora verifica se saiu versão estável nova do próprio Aurora ou de um emulador instalado. O aviso aparece no topo da tela e em Configurações. Emuladores instalados pela Loja são atualizados com **A**. RPCS3, Xenia e DuckStation publicam compilações contínuas e não geram aviso.
+On start, Aurora checks whether a new stable version of Aurora itself, or of an installed emulator, has been released. The notice appears at the top of the screen and in Settings. Emulators installed from the Store are updated with **A**. RPCS3, Xenia and DuckStation publish continuous builds and do not raise a notice.
