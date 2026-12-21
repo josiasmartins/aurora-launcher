@@ -575,14 +575,14 @@ impl App {
                     }
                     None => continue,
                 };
-                let known = self.cfg.xenia_profiles.get(&name).filter(|x| content.as_ref().map_or(false, |c| c.join(x.as_str()).is_dir()));
+                let known = self.cfg.xenia_profiles.get(&name).filter(|x| content.as_ref().map_or(false, |c| crate::xenia::adopt(&exe, c, x)));
                 match known {
                     Some(x) => logged[i] = Some(x.clone()),
                     None => missing.push(name),
                 }
             }
             if !missing.is_empty() && !self.profile_tried {
-                if let Some(target) = content {
+                if let Some(target) = content.clone() {
                     self.profile_tried = true;
                     self.closing = true;
                     self.toast("Preparando seu usuário…".to_string());
@@ -598,6 +598,10 @@ impl App {
                     });
                     return;
                 }
+            }
+            // nunca abrir o jogo na tela "You are not signed in": sem perfil do jogador, entra com o que existir
+            if logged[0].is_none() {
+                logged[0] = content.as_ref().and_then(|c| crate::xenia::profile_in(c));
             }
             crate::xenia::set_logged(&exe, &logged);
         }

@@ -235,7 +235,7 @@ pub fn content_root(exe: &Path) -> Option<PathBuf> {
     directories::UserDirs::new()?.document_dir().map(|d| d.join("Xenia").join("content"))
 }
 
-fn profile_in(content: &Path) -> Option<String> {
+pub(crate) fn profile_in(content: &Path) -> Option<String> {
     for e in std::fs::read_dir(content).into_iter().flatten().flatten() {
         let n = e.file_name().to_string_lossy().to_string();
         if n.len() == 16 && n != "0000000000000000" && n.chars().all(|c| c.is_ascii_hexdigit()) && e.path().join("FFFE07D1").join("00010000").is_dir() {
@@ -243,6 +243,15 @@ fn profile_in(content: &Path) -> Option<String> {
         }
     }
     None
+}
+
+/// O perfil `xuid` precisa estar na pasta de conteúdo deste Xenia. Se só existe em outro lugar (Documentos\Xenia,
+/// de quando o Xenia foi usado fora da Loja), traz para cá com os saves. Devolve se ele está lá agora.
+pub fn adopt(exe: &Path, content: &Path, xuid: &str) -> bool {
+    if content.join(xuid).is_dir() {
+        return true;
+    }
+    content_dirs(exe).iter().filter(|c| c.as_path() != content).any(|c| c.join(xuid).is_dir() && copy_tree(&c.join(xuid), &content.join(xuid)).is_ok())
 }
 
 fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
@@ -349,6 +358,38 @@ mod tests {
         assert_eq!(clean_name("  9joao  silva_! "), "Joao silva");
         assert_eq!(clean_name("123"), "");
         assert_eq!(clean_name("abcdefghijklmnopqrst").len(), 15);
+    }
+
+    #[test]
+    fn a_profile_that_only_exists_in_documents_is_brought_to_the_managed_xenia() {
+        let t = std::env::temp_dir().join(format!("aurora-xadopt-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&t);
+        let exe = t.join("emu/xenia_canary.exe");
+        let content = t.join("emu/content");
+        std::fs::create_dir_all(&content).unwrap();
+        // fora da pasta do emulador (como Documentos\Xenia\content): usamos uma segunda pasta passada pelo teste
+        let other = t.join("outro/E03000006E930655/FFFE07D1/00010000");
+        std::fs::create_dir_all(&other).unwrap();
+        std::fs::write(other.join("perfil"), b"p").unwrap();
+        assert!(!adopt(&exe, &content, "E03000006E930655") || content.join("E03000006E930655").is_dir());
+        // já existe: nada a fazer
+        std::fs::create_dir_all(content.join("E030000059B18391/FFFE07D1/00010000")).unwrap();
+        assert!(adopt(&exe, &content, "E030000059B18391"));
+        assert_eq!(profile_in(&content).as_deref(), Some("E030000059B18391"), "sempre há um perfil para entrar");
+        let _ = std::fs::remove_dir_all(&t);
+    }
+
+    #[test]
+    fn set_logged_signs_the_player_into_slot_zero() {
+        let t = std::env::temp_dir().join(format!("aurora-xlogged-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&t);
+        std::fs::create_dir_all(&t).unwrap();
+        std::fs::write(t.join("xenia-canary.config.toml"), "[Profiles]\nlogged_profile_slot_0_xuid = \"\"   # x\nlogged_profile_slot_1_xuid = \"\"\n").unwrap();
+        set_logged(&t.join("xenia_canary.exe"), &[Some("E030000059B18391".into()), None, None, None]);
+        let c = std::fs::read_to_string(t.join("xenia-canary.config.toml")).unwrap();
+        assert!(c.contains("logged_profile_slot_0_xuid = \"E030000059B18391\""), "{c}");
+        assert!(c.contains("logged_profile_slot_1_xuid = \"\""));
+        let _ = std::fs::remove_dir_all(&t);
     }
 
     /// Cria dois perfis num Xenia de verdade (apontado por AURORA_XENIA_TEST), gravando numa pasta temporária.
