@@ -116,6 +116,7 @@ impl App {
         while let Ok(m) = self.cloud_rx.try_recv() {
             self.toast(m);
         }
+        self.cloud_live_tick();
         // ao abrir: puxa da nuvem o que for mais novo e envia o que só existe aqui (tudo automático)
         if !self.cloud_boot && self.cfg.cloud_auto && self.cloud_target().is_some() && self.running.is_none() {
             self.cloud_boot = true;

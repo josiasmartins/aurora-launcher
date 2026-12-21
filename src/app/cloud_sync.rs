@@ -102,6 +102,40 @@ impl App {
         });
     }
 
+    /// Com o jogo aberto: a cada poucos segundos copia para a pasta da nuvem o save que o emulador acabou de gravar.
+    /// Assim o OneDrive/Dropbox já enxerga o arquivo na hora, sem esperar o jogo fechar.
+    pub(crate) fn cloud_live_tick(&mut self) {
+        let Some(r) = self.running.as_ref() else { return };
+        let every = if std::env::var_os("AURORA_DATA").is_some() {
+            1
+        } else {
+            15
+        };
+        if !self.cfg.cloud_auto
+            || self.cloud_live_last.elapsed() < Duration::from_secs(every)
+            || self.cloud_live_busy.load(Ordering::Relaxed)
+            || !self.games.get(r.game).is_some_and(|g| g.cloud_on())
+        {
+            return;
+        }
+        let Some(t) = self.cloud_target() else { return };
+        self.cloud_live_last = Instant::now();
+        self.cloud_live_busy.store(true, Ordering::Relaxed);
+        let (emu, exe, gr) = (r.emu.to_string(), r.exe.clone(), self.game_ref(r.game));
+        let (tx, ctx, busy) = (self.cloud_tx.clone(), self.ctx.clone(), self.cloud_live_busy.clone());
+        std::thread::spawn(move || {
+            let cloud::Target::Folder(dir) = &t;
+            cloud::ensure_sync_running(dir);
+            let n = cloud::backup_game(&t, &emu, &exe, &gr).unwrap_or(0);
+            if n > 0 {
+                crate::paths::dbg(&format!("cloud live: {n} arquivo(s) enviados com o jogo aberto"));
+                let _ = tx.send("Save enviado para a nuvem".into());
+                ctx.request_repaint();
+            }
+            busy.store(false, Ordering::Relaxed);
+        });
+    }
+
     /// Baixa da nuvem os saves de TODOS os jogos guardados lá (serve para um PC novo).
     pub(crate) fn cloud_restore_all(&mut self) {
         let Some(t) = self.cloud_target() else {

@@ -104,6 +104,8 @@ Aurora uses the **OneDrive** folder that already comes with Windows, or your **D
 Everything is automatic: on start it downloads whatever is newer from the cloud and uploads what only exists on the PC;
 before each game it brings the newest saves and, when the game closes, it uploads the new ones.
 
+While a game is open, Aurora copies the save into the synced folder every few seconds as soon as the emulator writes it (and once more when the emulator closes), so the OneDrive or Dropbox app sees it right away. The upload itself is done by that app: Aurora starts it if it is closed, but cannot force it if it is paused or offline.
+
 Layout: `OneDrive\Aurora\Saves\<Console>\<Game>\` (with one `aurora.json` per game). Memory cards that are not split per game
 (PS2) go in the console's `_Compartilhado` (shared) folder. Save states do not go to the cloud. It only copies newer files and never deletes anything.
 

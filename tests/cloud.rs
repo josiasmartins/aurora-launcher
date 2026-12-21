@@ -291,3 +291,41 @@ fn e2e_cloud_nothing_installed_says_so_without_asking_for_login() {
     assert!(log.contains("cloud row: Nenhum encontrado"), "{log}");
     assert!(!log.contains("cloud login needed"), "{log}");
 }
+
+/// O save chega na pasta da nuvem ENQUANTO o jogo ainda está aberto (não só quando ele fecha),
+/// para o OneDrive/Dropbox já enxergar o arquivo na hora.
+#[test]
+fn e2e_cloud_save_reaches_the_folder_while_the_game_is_still_open() {
+    if skip() {
+        return;
+    }
+    let mut cloud = PathBuf::new();
+    let mut r = start_with("cloud-live", "accept", |data, roms| {
+        cloud = data.parent().unwrap().join("OneDrive");
+        std::fs::create_dir_all(&cloud).unwrap();
+        std::fs::create_dir_all(roms.join("GBA")).unwrap();
+        std::fs::write(roms.join("GBA").join("Jogo (USA).gba"), b"rom").unwrap();
+        let fake = data.join("fakeemu.exe");
+        std::fs::copy(env!("CARGO_BIN_EXE_fakeemu"), &fake).unwrap();
+        // o "jogo" fica aberto 25 s
+        std::fs::write(data.join("sleep_ms.txt"), "25000").unwrap();
+        let toml = format!(
+            "first_run_done = true\naccount_asked = true\ncloud_dir = {:?}\nrom_dirs = [{:?}]\n[emu_manual]\nmgba = {:?}\n",
+            cloud.to_string_lossy(), roms.to_string_lossy(), fake.to_string_lossy()
+        );
+        std::fs::write(data.join("config.toml"), toml).unwrap();
+    });
+    wait_until(15, "o save chegar na nuvem com o jogo aberto", || {
+        walkdir_find(&cloud, "Jogo (USA).sav").is_some()
+    });
+    let log = std::fs::read_to_string(r.data.join("debug.log")).unwrap_or_default();
+    assert!(
+        !log.contains("exited after"),
+        "o jogo já tinha fechado: não prova nada\n{log}"
+    );
+    assert!(
+        log.contains("cloud live:"),
+        "o envio não veio do envio durante o jogo\n{log}"
+    );
+    let _ = r.child.kill();
+}
