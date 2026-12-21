@@ -528,7 +528,7 @@ impl App {
             };
             let h = ctx.load_texture(format!("cover-{id}"), img, TextureOptions::LINEAR);
             self.tex_pending.remove(&id);
-            if id.ends_with(".3d") {
+            if id.ends_with(".3d2") {
                 paths::dbg(&format!("capa 3D: textura carregada {id}"));
             }
             self.textures.insert(id, (h, self.frame));

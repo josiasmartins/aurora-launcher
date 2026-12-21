@@ -45,7 +45,7 @@ fn setup(s: &'static Setup) -> impl FnOnce(&PathBuf, &PathBuf) {
         let id = game_id(&rom);
         std::fs::create_dir_all(data.join("covers")).unwrap();
         if s.seed_3d {
-            std::fs::write(data.join("covers").join(format!("{id}.3d.png")), png_with_alpha()).unwrap();
+            std::fs::write(data.join("covers").join(format!("{id}.3d2.png")), png_with_alpha()).unwrap();
         }
         // a capa plana já existe e a lista de capas está em cache: sem rede nenhuma para o que não é 3D
         let mut flat = image::RgbImage::new(60, 80);

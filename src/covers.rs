@@ -614,7 +614,7 @@ impl Loader {
             std::thread::spawn(move || {
                 while let Ok(id) = rx.recv() {
                     // "<id>.3d" é a capa em 3D (PNG com transparência); o resto é a capa plana
-                    let path = match id.strip_suffix(".3d") {
+                    let path = match id.strip_suffix(".3d2") {
                         Some(game) => crate::covers3d::file(game),
                         None => paths::cover_file(&id),
                     };

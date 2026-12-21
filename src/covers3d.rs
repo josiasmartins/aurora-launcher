@@ -52,11 +52,11 @@ fn vgs_source(system: &str) -> Option<(&'static str, &'static str)> {
 
 /// Chave da textura/fila da capa 3D de um jogo.
 pub fn key(id: &str) -> String {
-    format!("{id}.3d")
+    format!("{id}.3d2")
 }
 
 pub fn file(id: &str) -> PathBuf {
-    paths::covers_dir().join(format!("{id}.3d.png"))
+    paths::covers_dir().join(format!("{id}.3d2.png"))
 }
 
 /// Marca de que o jogo não tem capa 3D online (não insiste a cada abertura; vale por duas semanas).
@@ -233,10 +233,21 @@ fn fetch_png(ag: &ureq::Agent, url: &str) -> Fetch {
 }
 
 /// Guarda o PNG (com transparência) em tamanho de cartão. Escreve num arquivo temporário e renomeia.
+/// Caixa 3D de verdade tem fundo transparente em volta; imagem toda opaca é capa plana com nome de "box3d"
+/// (acontece em algumas fontes, ex.: God of War: Chains of Olympus no VGS) e não serve.
+fn looks_3d(img: &image::DynamicImage) -> bool {
+    let rgba = img.to_rgba8();
+    let clear = rgba.pixels().filter(|p| p[3] < 16).count();
+    clear * 100 >= rgba.pixels().len()
+}
+
 fn save_png(bytes: &[u8], id: &str) -> bool {
     let Ok(mut img) = image::load_from_memory(bytes) else {
         return false;
     };
+    if !looks_3d(&img) {
+        return false;
+    }
     if img.width() > 560 || img.height() > 560 {
         img = img.thumbnail(560, 560);
     }
@@ -833,6 +844,18 @@ mod tests {
             name_url("Nintendo - Game Boy Advance", "Advance Wars (USA)"),
             "https://raw.githubusercontent.com/Justme488/3-D-Box-Art/master/Nintendo%20-%20Game%20Boy%20Advance/Named_Boxarts/Advance%20Wars%20%28USA%29.png"
         );
+    }
+
+    #[test]
+    fn a_fully_opaque_picture_is_not_a_3d_box() {
+        let flat = image::RgbaImage::from_pixel(40, 60, image::Rgba([200, 30, 30, 255]));
+        let mut png = vec![];
+        image::DynamicImage::ImageRgba8(flat)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        let id = format!("teste-plana-{}", std::process::id());
+        assert!(!save_png(&png, &id), "capa plana não vira capa 3D");
+        assert!(!file(&id).exists());
     }
 
     #[test]
