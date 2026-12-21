@@ -37,7 +37,11 @@ pub struct Run {
 impl Drop for Run {
     fn drop(&mut self) {
         // fecha o Aurora e o "jogo" que ele abriu
-        let _ = Command::new("taskkill").args(["/PID", &self.child.id().to_string(), "/T", "/F"]).stdout(Stdio::null()).stderr(Stdio::null()).status();
+        let _ = Command::new("taskkill")
+            .args(["/PID", &self.child.id().to_string(), "/T", "/F"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
         let _ = self.child.kill();
         let _ = self.child.wait();
         let _ = std::fs::remove_dir_all(self.data.parent().unwrap());
@@ -61,14 +65,22 @@ pub fn start_with(name: &str, script: &str, setup: impl FnOnce(&PathBuf, &PathBu
     std::fs::create_dir_all(&roms).unwrap();
     setup(&data, &roms);
     let child = spawn(&data, script);
-    Run { child, data, _slot: slot }
+    Run {
+        child,
+        data,
+        _slot: slot,
+    }
 }
 
 pub fn spawn(data: &PathBuf, script: &str) -> Child {
     Command::new(env!("CARGO_BIN_EXE_aurora"))
         .env("AURORA_DATA", data)
         .env("AURORA_MUTE", "1")
-        .envs(if script.is_empty() { vec![] } else { vec![("AURORA_SCRIPT", script), ("AURORA_NOSPLASH", "1"), ("AURORA_LOG", "1")] })
+        .envs(if script.is_empty() {
+            vec![]
+        } else {
+            vec![("AURORA_SCRIPT", script), ("AURORA_NOSPLASH", "1"), ("AURORA_LOG", "1")]
+        })
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -95,10 +107,16 @@ pub fn wait_log(r: &mut Run, needle: &str, secs: u64) -> String {
         if t.contains(needle) {
             return t;
         }
-        assert!(r.child.try_wait().unwrap().is_none(), "o Aurora fechou antes de '{needle}':\n{t}");
+        assert!(
+            r.child.try_wait().unwrap().is_none(),
+            "o Aurora fechou antes de '{needle}':\n{t}"
+        );
         std::thread::sleep(Duration::from_millis(200));
     }
-    panic!("'{needle}' não apareceu em {secs} s:\n{}", std::fs::read_to_string(&log).unwrap_or_default());
+    panic!(
+        "'{needle}' não apareceu em {secs} s:\n{}",
+        std::fs::read_to_string(&log).unwrap_or_default()
+    );
 }
 
 pub fn wait_until(secs: u64, what: &str, mut ok: impl FnMut() -> bool) {
@@ -119,7 +137,7 @@ pub fn walkdir_find(root: &PathBuf, name: &str) -> Option<PathBuf> {
             if let Some(f) = walkdir_find(&p, name) {
                 return Some(f);
             }
-        } else if p.file_name().map_or(false, |n| n == name) {
+        } else if p.file_name().is_some_and(|n| n == name) {
             return Some(p);
         }
     }
@@ -148,7 +166,11 @@ pub fn steps(log: &str) -> Vec<Step> {
             let (act, rest) = l.split_once(" -> ")?;
             let mut f = rest.split(" | ");
             let screen = f.next()?.to_string();
-            let mut s = Step { act: act.into(), screen, ..Default::default() };
+            let mut s = Step {
+                act: act.into(),
+                screen,
+                ..Default::default()
+            };
             for kv in f {
                 match kv.split_once('=') {
                     Some(("tab", v)) => s.tab = v.into(),
@@ -163,12 +185,22 @@ pub fn steps(log: &str) -> Vec<Step> {
         .collect()
 }
 
+/// Passada como `setup` do `start`, que entrega `&PathBuf`.
+#[allow(clippy::ptr_arg)]
 pub fn library_setup(data: &PathBuf, roms: &PathBuf) {
-    for (dir, name) in [("GBA", "Alpha (USA).gba"), ("GBA", "Beta (USA).gba"), ("GBA", "Gamma (USA).gba"), ("PS2", "Zeta.iso")] {
+    for (dir, name) in [
+        ("GBA", "Alpha (USA).gba"),
+        ("GBA", "Beta (USA).gba"),
+        ("GBA", "Gamma (USA).gba"),
+        ("PS2", "Zeta.iso"),
+    ] {
         std::fs::create_dir_all(roms.join(dir)).unwrap();
         std::fs::write(roms.join(dir).join(name), b"rom").unwrap();
     }
-    let toml = format!("first_run_done = true\naccount_asked = true\nrom_dirs = [{:?}]\n", roms.to_string_lossy());
+    let toml = format!(
+        "first_run_done = true\naccount_asked = true\nrom_dirs = [{:?}]\n",
+        roms.to_string_lossy()
+    );
     std::fs::write(data.join("config.toml"), toml).unwrap();
 }
 
@@ -189,7 +221,11 @@ pub struct Case {
 }
 
 /// Abre um jogo no emulador de mentira e devolve (execução, argumentos recebidos, pasta do emulador).
-pub fn launch_case(name: &str, c: &'static Case, extra: impl FnOnce(&PathBuf, &PathBuf, &PathBuf) + 'static) -> (Run, Vec<String>, PathBuf) {
+pub fn launch_case(
+    name: &str,
+    c: &'static Case,
+    extra: impl FnOnce(&PathBuf, &PathBuf, &PathBuf) + 'static,
+) -> (Run, Vec<String>, PathBuf) {
     // o Aurora fecha emuladores pelo nome do .exe: cada teste usa um nome só seu, para os testes paralelos não se atrapalharem
     let exe = format!("{}_{}", name.replace('-', "_"), c.exe);
     let mut r = start_with(name, "accept", move |data, roms| {
@@ -225,6 +261,7 @@ pub fn launch_case(name: &str, c: &'static Case, extra: impl FnOnce(&PathBuf, &P
 }
 
 /// Console "já pronto": firmware instalado, para o teste não baixar 200 MB.
+#[allow(clippy::ptr_arg)]
 pub fn rpcs3_with_firmware(_: &PathBuf, _: &PathBuf, emu: &PathBuf) {
     std::fs::create_dir_all(emu.join("dev_flash/vsh/module")).unwrap();
     std::fs::write(emu.join("dev_flash/vsh/module/vsh.self"), b"x").unwrap();

@@ -34,7 +34,12 @@ pub struct Browser {
 
 impl Browser {
     pub fn new() -> Browser {
-        Browser { mode: BrowseMode::Folder(FolderFor::Roms), cwd: None, entries: vec![], sel: 0 }
+        Browser {
+            mode: BrowseMode::Folder(FolderFor::Roms),
+            cwd: None,
+            entries: vec![],
+            sel: 0,
+        }
     }
 }
 
@@ -78,7 +83,7 @@ pub fn spawn_watcher(ctx: Context, tx: Sender<()>, running: Arc<AtomicBool>) {
             if winutil::xinput_active(&conn) {
                 pad_at = Some(Instant::now());
             }
-            if pad_at.map_or(false, |t| t.elapsed() < Duration::from_millis(600)) {
+            if pad_at.is_some_and(|t| t.elapsed() < Duration::from_millis(600)) {
                 winutil::park_pointer();
             }
             if running.load(Ordering::Relaxed) {
@@ -141,7 +146,7 @@ impl App {
                 Err(e) => self.toast(e),
             }
         }
-        if self.setup_rx.as_ref().map_or(false, |r| r.try_recv().is_ok()) {
+        if self.setup_rx.as_ref().is_some_and(|r| r.try_recv().is_ok()) {
             self.setup_rx = None;
             while let Ok((name, xuid)) = self.profile_rx.try_recv() {
                 self.cfg.xenia_profiles.insert(name, xuid);
@@ -159,7 +164,11 @@ impl App {
                 self.cfg.save();
             }
             if let Some(u) = ups.first() {
-                self.toast(if ups.len() == 1 { format!("Nova versão: {} {} — veja em Configurações", u.name, u.tag) } else { format!("{} atualizações disponíveis — veja em Configurações", ups.len()) });
+                self.toast(if ups.len() == 1 {
+                    format!("Nova versão: {} {} — veja em Configurações", u.name, u.tag)
+                } else {
+                    format!("{} atualizações disponíveis — veja em Configurações", ups.len())
+                });
             }
             self.updates = ups;
         }
@@ -177,7 +186,9 @@ impl App {
             self.cloud_sync_all();
         }
         // conecta sozinho assim que o OneDrive aparecer
-        if self.cfg.cloud_dir.as_ref().map_or(true, |p| !p.is_dir()) && self.cloud_check.elapsed() > Duration::from_secs(5) {
+        if self.cfg.cloud_dir.as_ref().is_none_or(|p| !p.is_dir())
+            && self.cloud_check.elapsed() > Duration::from_secs(5)
+        {
             self.cloud_check = Instant::now();
             if let Some(d) = cloud::detect_drive() {
                 self.cfg.cloud_dir = Some(d);
@@ -207,15 +218,26 @@ impl App {
         }
         ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         // instância isolada (testes): o "emulador" de mentira roda ~2 s
-        let min_run = if std::env::var_os("AURORA_DATA").is_some() { 1 } else { 4 };
+        let min_run = if std::env::var_os("AURORA_DATA").is_some() {
+            1
+        } else {
+            4
+        };
         if secs < min_run {
-            let why = if r.emu == "vita3k" { crate::vita::failure_reason(&r.exe) } else { None };
-            self.toast(why.unwrap_or_else(|| "O emulador fechou logo ao abrir. Verifique o caminho em Configurações.".to_string()));
-        } else if self.cfg.cloud_auto && self.cloud_target().is_some() {
-            if self.games.get(r.game).map_or(false, |g| g.cloud_on()) {
-                let gr = self.game_ref(r.game);
-                self.cloud_job(false, vec![(r.emu.to_string(), r.exe.clone(), gr)], false);
-            }
+            let why = if r.emu == "vita3k" {
+                crate::vita::failure_reason(&r.exe)
+            } else {
+                None
+            };
+            self.toast(why.unwrap_or_else(|| {
+                "O emulador fechou logo ao abrir. Verifique o caminho em Configurações.".to_string()
+            }));
+        } else if self.cfg.cloud_auto
+            && self.cloud_target().is_some()
+            && self.games.get(r.game).is_some_and(|g| g.cloud_on())
+        {
+            let gr = self.game_ref(r.game);
+            self.cloud_job(false, vec![(r.emu.to_string(), r.exe.clone(), gr)], false);
         }
     }
 
@@ -228,7 +250,12 @@ impl App {
                 self.store_info.insert(id, Ok(r));
             }
         }
-        let need: Vec<usize> = crate::store::PKGS.iter().enumerate().filter(|(_, p)| !matches!(self.store_info.get(p.id), Some(Ok(_)))).map(|(i, _)| i).collect();
+        let need: Vec<usize> = crate::store::PKGS
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| !matches!(self.store_info.get(p.id), Some(Ok(_))))
+            .map(|(i, _)| i)
+            .collect();
         if self.store_info_rx.is_none() && !need.is_empty() {
             let (tx, rx) = crossbeam_channel::unbounded();
             self.store_info_rx = Some(rx);
@@ -257,7 +284,10 @@ impl App {
                         self.store_info.insert(id, r);
                     }
                     Err(crossbeam_channel::TryRecvError::Empty) => break,
-                    Err(_) => { self.store_info_rx = None; break; }
+                    Err(_) => {
+                        self.store_info_rx = None;
+                        break;
+                    }
                 }
             }
         }
@@ -285,14 +315,19 @@ impl App {
         if let Some((id, r)) = done {
             self.store_rx = None;
             self.store_prog = None;
-            let name = crate::store::PKGS.iter().find(|p| p.id == id).map_or("Emulador", |p| p.name);
+            let name = crate::store::PKGS
+                .iter()
+                .find(|p| p.id == id)
+                .map_or("Emulador", |p| p.name);
             match r {
                 Ok(exe) => {
                     if let Some(Ok(rel)) = self.store_info.get(&id) {
                         self.cfg.known_versions.insert(id.clone(), rel.tag.clone());
                     }
                     self.updates.retain(|u| u.id != id);
-                    self.cfg.emu_manual.insert(id.clone(), exe.to_string_lossy().to_string());
+                    self.cfg
+                        .emu_manual
+                        .insert(id.clone(), exe.to_string_lossy().to_string());
                     self.cfg.save();
                     self.store_err.remove(&id);
                     self.toast(format!("{name} instalado ✓ — pronto para usar"));
@@ -319,28 +354,48 @@ impl App {
             return;
         };
         if !crate::store::is_managed(&exe) {
-            self.toast(format!("{name} foi instalado fora da Loja ({}): desinstale pelo Windows", exe.display()));
+            self.toast(format!(
+                "{name} foi instalado fora da Loja ({}): desinstale pelo Windows",
+                exe.display()
+            ));
             return;
         }
         if self.running.is_some() || self.store_prog.is_some() || self.uninstall_rx.is_some() {
             self.toast("Aguarde o jogo ou a instalação terminar");
             return;
         }
-        let confirmed = self.uninstall_ask.as_ref().map_or(false, |(a, t)| a == id && t.elapsed() < Duration::from_secs(8));
+        let confirmed = self
+            .uninstall_ask
+            .as_ref()
+            .is_some_and(|(a, t)| a == id && t.elapsed() < Duration::from_secs(8));
         if !confirmed {
             self.uninstall_ask = Some((id.to_string(), Instant::now()));
-            self.toast(format!("Desinstalar {name}? Aperte Y de novo para confirmar — os saves vão para a nuvem antes"));
+            self.toast(format!(
+                "Desinstalar {name}? Aperte Y de novo para confirmar — os saves vão para a nuvem antes"
+            ));
             return;
         }
         self.uninstall_ask = None;
-        let Some(root) = crate::store::managed_root(&exe) else { return };
+        let Some(root) = crate::store::managed_root(&exe) else {
+            return;
+        };
         // todos os jogos desse emulador: os saves que moram dentro da pasta precisam estar na nuvem
-        let jobs: Vec<(String, PathBuf, cloud::GameRef)> =
-            (0..self.games.len()).filter(|&i| self.emu_for(i).map_or(false, |(e, _)| e == id)).map(|i| (id.to_string(), exe.clone(), self.game_ref(i))).collect();
+        let jobs: Vec<(String, PathBuf, cloud::GameRef)> = (0..self.games.len())
+            .filter(|&i| self.emu_for(i).is_some_and(|(e, _)| e == id))
+            .map(|i| (id.to_string(), exe.clone(), self.game_ref(i)))
+            .collect();
         let target = self.cloud_target();
-        let has_saves = cloud::save_dirs(id, &exe).iter().any(|(_, p)| p.starts_with(&root) && walkdir::WalkDir::new(p).into_iter().flatten().any(|e| e.file_type().is_file()));
+        let has_saves = cloud::save_dirs(id, &exe).iter().any(|(_, p)| {
+            p.starts_with(&root)
+                && walkdir::WalkDir::new(p)
+                    .into_iter()
+                    .flatten()
+                    .any(|e| e.file_type().is_file())
+        });
         if has_saves && target.is_none() {
-            self.toast(format!("Conecte o OneDrive antes: há saves do {name} que só existem aqui"));
+            self.toast(format!(
+                "Conecte o OneDrive antes: há saves do {name} que só existem aqui"
+            ));
             return;
         }
         let (tx, rx) = crossbeam_channel::unbounded();
@@ -388,8 +443,16 @@ impl App {
                 }
                 let rel = match self.store_info.get(p.id) {
                     Some(Ok(r)) => r.clone(),
-                    Some(Err(_)) => { self.open_store(ctx); self.screen = Screen::Store; self.toast("Tentando conectar de novo…"); return; }
-                    None => { self.toast("Consultando a versão mais recente…"); return; }
+                    Some(Err(_)) => {
+                        self.open_store(ctx);
+                        self.screen = Screen::Store;
+                        self.toast("Tentando conectar de novo…");
+                        return;
+                    }
+                    None => {
+                        self.toast("Consultando a versão mais recente…");
+                        return;
+                    }
                 };
                 let prog = Arc::new(crate::store::Progress::default());
                 self.store_prog = Some((p.id.to_string(), prog.clone()));
@@ -412,9 +475,26 @@ impl App {
 
     pub(crate) fn draw_store(&mut self, ui: &mut egui::Ui, p: &egui::Painter, rect: Rect, u: f32, accent: [u8; 3]) {
         p.rect_filled(rect, 0.0, Color32::from_rgba_unmultiplied(6, 6, 12, 252));
-        let panel = Rect::from_center_size(Pos2::new(rect.center().x, rect.center().y - 10.0 * u), Vec2::new(1280.0 * u, 820.0 * u));
-        text(p, Pos2::new(panel.left(), panel.top() - 14.0 * u), Align2::LEFT_BOTTOM, "Loja de emuladores", bold(48.0 * u), Color32::WHITE);
-        text(p, Pos2::new(panel.right(), panel.top() - 22.0 * u), Align2::RIGHT_BOTTOM, "Versões oficiais, direto da fonte de cada projeto", reg(20.0 * u), Color32::from_gray(150));
+        let panel = Rect::from_center_size(
+            Pos2::new(rect.center().x, rect.center().y - 10.0 * u),
+            Vec2::new(1280.0 * u, 820.0 * u),
+        );
+        text(
+            p,
+            Pos2::new(panel.left(), panel.top() - 14.0 * u),
+            Align2::LEFT_BOTTOM,
+            "Loja de emuladores",
+            bold(48.0 * u),
+            Color32::WHITE,
+        );
+        text(
+            p,
+            Pos2::new(panel.right(), panel.top() - 22.0 * u),
+            Align2::RIGHT_BOTTOM,
+            "Versões oficiais, direto da fonte de cada projeto",
+            reg(20.0 * u),
+            Color32::from_gray(150),
+        );
         let row_h = 76.0 * u;
         let vis = ((panel.height() / row_h) as usize).max(3);
         let total = crate::store::PKGS.len();
@@ -424,17 +504,37 @@ impl App {
             if !self.store_icons.contains_key(pk.id) {
                 if let Ok(img) = image::load_from_memory(pk.icon) {
                     let rgba = img.to_rgba8();
-                    let ci = egui::ColorImage::from_rgba_unmultiplied([rgba.width() as usize, rgba.height() as usize], rgba.as_raw());
-                    let h = ui.ctx().load_texture(format!("emu_{}", pk.id), ci, egui::TextureOptions::LINEAR);
+                    let ci = egui::ColorImage::from_rgba_unmultiplied(
+                        [rgba.width() as usize, rgba.height() as usize],
+                        rgba.as_raw(),
+                    );
+                    let h = ui
+                        .ctx()
+                        .load_texture(format!("emu_{}", pk.id), ci, egui::TextureOptions::LINEAR);
                     self.store_icons.insert(pk.id, h);
                 }
             }
         }
         for (n, pk) in crate::store::PKGS.iter().enumerate().skip(first).take(vis) {
-            let r = Rect::from_min_size(Pos2::new(panel.left(), panel.top() + 10.0 * u + (n - first) as f32 * row_h), Vec2::new(panel.width(), row_h - 8.0 * u));
+            let r = Rect::from_min_size(
+                Pos2::new(panel.left(), panel.top() + 10.0 * u + (n - first) as f32 * row_h),
+                Vec2::new(panel.width(), row_h - 8.0 * u),
+            );
             let sel = n == self.store_sel;
-            clip.rect_filled(r, cr(16.0 * u), if sel { rgba(accent, 70) } else { Color32::from_white_alpha(12) });
-            let busy = self.store_prog.as_ref().filter(|(id, _)| id == pk.id).map(|(_, pr)| pr.clone());
+            clip.rect_filled(
+                r,
+                cr(16.0 * u),
+                if sel {
+                    rgba(accent, 70)
+                } else {
+                    Color32::from_white_alpha(12)
+                },
+            );
+            let busy = self
+                .store_prog
+                .as_ref()
+                .filter(|(id, _)| id == pk.id)
+                .map(|(_, pr)| pr.clone());
             let mut vcol = Color32::from_gray(175);
             let status = if let Some(pr) = &busy {
                 let d = pr.done.load(Ordering::Relaxed) as f32;
@@ -445,10 +545,21 @@ impl App {
                         let bar = Rect::from_min_size(r.min, Vec2::new(r.width() * f, r.height()));
                         clip.rect_filled(bar, cr(16.0 * u), rgba(accent, 90));
                         vcol = Color32::WHITE;
-                        format!("Baixando {:.0}%  ({:.0}/{:.0} MB)", f * 100.0, d / 1048576.0, t / 1048576.0)
+                        format!(
+                            "Baixando {:.0}%  ({:.0}/{:.0} MB)",
+                            f * 100.0,
+                            d / 1048576.0,
+                            t / 1048576.0
+                        )
                     }
-                    1 => { vcol = Color32::WHITE; "Verificando…".to_string() }
-                    _ => { vcol = Color32::WHITE; "Instalando…".to_string() }
+                    1 => {
+                        vcol = Color32::WHITE;
+                        "Verificando…".to_string()
+                    }
+                    _ => {
+                        vcol = Color32::WHITE;
+                        "Instalando…".to_string()
+                    }
                 }
             } else if let Some(e) = self.store_err.get(pk.id) {
                 vcol = Color32::from_rgb(255, 150, 90);
@@ -457,7 +568,10 @@ impl App {
                 vcol = Color32::from_rgb(120, 230, 150);
                 if crate::store::is_managed(&exe) {
                     match self.store_info.get(pk.id) {
-                        Some(Ok(rel)) => format!("Instalado ✓  •  A = atualizar ({})", rel.tag.chars().take(14).collect::<String>()),
+                        Some(Ok(rel)) => format!(
+                            "Instalado ✓  •  A = atualizar ({})",
+                            rel.tag.chars().take(14).collect::<String>()
+                        ),
                         _ => "Instalado ✓".to_string(),
                     }
                 } else {
@@ -466,24 +580,61 @@ impl App {
             } else {
                 match self.store_info.get(pk.id) {
                     Some(Ok(rel)) => format!("A = Baixar e instalar  •  {:.0} MB", rel.size as f32 / 1048576.0),
-                    Some(Err(e)) => { vcol = Color32::from_rgb(255, 150, 90); format!("{e}  •  A = tentar de novo") }
+                    Some(Err(e)) => {
+                        vcol = Color32::from_rgb(255, 150, 90);
+                        format!("{e}  •  A = tentar de novo")
+                    }
                     None => "Consultando…".to_string(),
                 }
             };
             if sel {
-                clip.rect_stroke(r, cr(16.0 * u), Stroke::new(2.5, rgba(accent, 255)), StrokeKind::Inside);
+                clip.rect_stroke(
+                    r,
+                    cr(16.0 * u),
+                    Stroke::new(2.5_f32, rgba(accent, 255)),
+                    StrokeKind::Inside,
+                );
             }
             let isz = 54.0 * u;
             if let Some(h) = self.store_icons.get(pk.id) {
-                let ir = Rect::from_center_size(Pos2::new(r.left() + 26.0 * u + isz / 2.0, r.center().y), Vec2::splat(isz));
-                clip.image(h.id(), ir, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+                let ir = Rect::from_center_size(
+                    Pos2::new(r.left() + 26.0 * u + isz / 2.0, r.center().y),
+                    Vec2::splat(isz),
+                );
+                clip.image(
+                    h.id(),
+                    ir,
+                    Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                    Color32::WHITE,
+                );
             }
             let tx = r.left() + 26.0 * u + isz + 22.0 * u;
-            text(&clip, Pos2::new(tx, r.center().y - 12.0 * u), Align2::LEFT_CENTER, pk.name, bold(27.0 * u), Color32::WHITE);
-            text(&clip, Pos2::new(tx, r.center().y + 17.0 * u), Align2::LEFT_CENTER, pk.desc, reg(19.0 * u), Color32::from_gray(150));
+            text(
+                &clip,
+                Pos2::new(tx, r.center().y - 12.0 * u),
+                Align2::LEFT_CENTER,
+                pk.name,
+                bold(27.0 * u),
+                Color32::WHITE,
+            );
+            text(
+                &clip,
+                Pos2::new(tx, r.center().y + 17.0 * u),
+                Align2::LEFT_CENTER,
+                pk.desc,
+                reg(19.0 * u),
+                Color32::from_gray(150),
+            );
             let vf = reg(21.0 * u);
             let v = ellipsize(p, &status, &vf, panel.width() * 0.62);
-            text(&clip, Pos2::new(r.right() - 26.0 * u, r.center().y), Align2::RIGHT_CENTER, &v, vf, vcol);
+            text(
+                &clip,
+                Pos2::new(r.right() - 26.0 * u, r.center().y),
+                Align2::RIGHT_CENTER,
+                &v,
+                vf,
+                vcol,
+            );
             if ui.interact(r, egui::Id::new(("store", n)), Sense::click()).clicked() {
                 self.store_sel = n;
                 self.apply_store(ui.ctx(), Act::Accept);
@@ -523,7 +674,13 @@ impl App {
         p.rect_filled(rect, 0.0, Color32::from_rgba_unmultiplied(6, 6, 12, al(a)));
 
         // faixas de aurora ondulando ao fundo
-        let pal: [[u8; 3]; 5] = [[124, 92, 255], [0, 200, 255], [60, 255, 180], [200, 90, 255], [0, 150, 255]];
+        let pal: [[u8; 3]; 5] = [
+            [124, 92, 255],
+            [0, 200, 255],
+            [60, 255, 180],
+            [200, 90, 255],
+            [0, 150, 255],
+        ];
         let reveal = sm(t / 1.2) * a;
         for (k, col) in pal.iter().enumerate() {
             let kf = k as f32;
@@ -532,13 +689,19 @@ impl App {
                 .map(|i| {
                     let x = rect.left() + rect.width() * i as f32 / n as f32;
                     let ph = x / rect.width();
-                    let y = c.y + (kf - 2.0) * 70.0 * u
-                        + ((ph * 5.0 + t * (0.8 + kf * 0.13) + kf * 1.7).sin() * 70.0 + (ph * 11.0 - t * 0.9 + kf).sin() * 22.0) * u;
+                    let y = c.y
+                        + (kf - 2.0) * 70.0 * u
+                        + ((ph * 5.0 + t * (0.8 + kf * 0.13) + kf * 1.7).sin() * 70.0
+                            + (ph * 11.0 - t * 0.9 + kf).sin() * 22.0)
+                            * u;
                     Pos2::new(x, y)
                 })
                 .collect();
             for (w, alpha) in [(130.0, 3.0), (80.0, 5.0), (34.0, 8.0)] {
-                p.add(Shape::line(pts.clone(), Stroke::new(w * u, rgba(*col, (alpha * reveal * 1.4).min(255.0) as u8))));
+                p.add(Shape::line(
+                    pts.clone(),
+                    Stroke::new(w * u, rgba(*col, (alpha * reveal * 1.4).min(255.0) as u8)),
+                ));
             }
         }
 
@@ -557,11 +720,23 @@ impl App {
             let q = (t - 1.1 - off) / 1.1;
             if (0.0..1.0).contains(&q) {
                 let r = half + q * size * 1.5;
-                p.circle_stroke(lc, r, Stroke::new((4.0 * (1.0 - q)).max(0.5) * u, rgba([255, 255, 255], al((1.0 - q) * 0.55 * a))));
+                p.circle_stroke(
+                    lc,
+                    r,
+                    Stroke::new(
+                        (4.0 * (1.0 - q)).max(0.5) * u,
+                        rgba([255, 255, 255], al((1.0 - q) * 0.55 * a)),
+                    ),
+                );
             }
         }
         let lr = Rect::from_center_size(lc, Vec2::splat(half * 2.0));
-        p.image(self.logo.id(), lr, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::from_white_alpha(al(la)));
+        p.image(
+            self.logo.id(),
+            lr,
+            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+            Color32::from_white_alpha(al(la)),
+        );
 
         // nome letra por letra
         let letters = ['A', 'U', 'R', 'O', 'R', 'A'];
@@ -571,22 +746,43 @@ impl App {
             let q = (t - 1.35 - i as f32 * 0.09) / 0.55;
             let e = sm(q);
             let y = c.y + 125.0 * u + (1.0 - e) * 18.0 * u;
-            text(p, Pos2::new(x0 + adv * i as f32, y), Align2::CENTER_CENTER, &ch.to_string(), bold(66.0 * u), Color32::from_white_alpha(al(e * a)));
+            text(
+                p,
+                Pos2::new(x0 + adv * i as f32, y),
+                Align2::CENTER_CENTER,
+                &ch.to_string(),
+                bold(66.0 * u),
+                Color32::from_white_alpha(al(e * a)),
+            );
         }
         let sa = sm((t - 2.2) / 0.7) * a;
-        text(p, Pos2::new(c.x, c.y + 195.0 * u), Align2::CENTER_CENTER, "SEU CONSOLE DE EMULADORES", reg(21.0 * u), Color32::from_white_alpha(al(sa * 0.55)));
+        text(
+            p,
+            Pos2::new(c.x, c.y + 195.0 * u),
+            Align2::CENTER_CENTER,
+            "SEU CONSOLE DE EMULADORES",
+            reg(21.0 * u),
+            Color32::from_white_alpha(al(sa * 0.55)),
+        );
     }
 
     // ---------------- nuvem ----------------
     pub(crate) fn game_ref(&self, gi: usize) -> cloud::GameRef {
         let g = &self.games[gi];
-        cloud::GameRef { system: g.sys().name.to_string(), title: g.title.clone(), code: library::game_code(g), rom: Some(g.path.clone()) }
+        cloud::GameRef {
+            system: g.sys().name.to_string(),
+            title: g.title.clone(),
+            code: library::game_code(g),
+            rom: Some(g.path.clone()),
+        }
     }
 
     /// Emulador que abre o jogo (preferido pelo sistema) com o caminho do exe.
     pub(crate) fn emu_for(&self, gi: usize) -> Option<(String, PathBuf)> {
         let sys = self.games[gi].sys();
-        sys.emus.iter().find_map(|id| self.cfg.emu_path(id).map(|p| (id.to_string(), p)))
+        sys.emus
+            .iter()
+            .find_map(|id| self.cfg.emu_path(id).map(|p| (id.to_string(), p)))
     }
 
     /// Jobs de todos os jogos marcados para a nuvem.
@@ -609,7 +805,11 @@ impl App {
             return;
         };
         if announce {
-            self.toast(if restore { "Baixando saves da nuvem…" } else { "Enviando saves para a nuvem…" });
+            self.toast(if restore {
+                "Baixando saves da nuvem…"
+            } else {
+                "Enviando saves para a nuvem…"
+            });
         }
         let tx = self.cloud_tx.clone();
         let ctx = self.ctx.clone();
@@ -619,7 +819,11 @@ impl App {
             let mut n = 0;
             let mut err = None;
             for (id, exe, g) in &emus {
-                match if restore { cloud::restore_game(&t, id, exe, g) } else { cloud::backup_game(&t, id, exe, g) } {
+                match if restore {
+                    cloud::restore_game(&t, id, exe, g)
+                } else {
+                    cloud::backup_game(&t, id, exe, g)
+                } {
                     Ok(k) => n += k,
                     Err(e) => err = Some(e),
                 }
@@ -636,7 +840,10 @@ impl App {
     /// Sincronização silenciosa: baixa o que está mais novo na nuvem e envia o que está mais novo aqui.
     pub(crate) fn cloud_sync_all(&mut self) {
         let Some(t) = self.cloud_target() else { return };
-        let emus: Vec<(String, PathBuf)> = emulators::EMUS.iter().filter_map(|e| self.cfg.emu_path(e.id).map(|p| (e.id.to_string(), p))).collect();
+        let emus: Vec<(String, PathBuf)> = emulators::EMUS
+            .iter()
+            .filter_map(|e| self.cfg.emu_path(e.id).map(|p| (e.id.to_string(), p)))
+            .collect();
         let jobs = self.cloud_jobs();
         let (tx, ctx) = (self.cloud_tx.clone(), self.ctx.clone());
         std::thread::spawn(move || {
@@ -644,8 +851,14 @@ impl App {
             cloud::ensure_onedrive_running(dir);
             let mut down = cloud::restore_everything(&t, &emus).map(|r| r.1).unwrap_or(0);
             // jogos que já estão na biblioteca: traz o save deles também (inclui os que ficam ao lado da ROM)
-            down += jobs.iter().map(|(id, exe, g)| cloud::restore_game(&t, id, exe, g).unwrap_or(0)).sum::<usize>();
-            let up: usize = jobs.iter().map(|(id, exe, g)| cloud::backup_game(&t, id, exe, g).unwrap_or(0)).sum();
+            down += jobs
+                .iter()
+                .map(|(id, exe, g)| cloud::restore_game(&t, id, exe, g).unwrap_or(0))
+                .sum::<usize>();
+            let up: usize = jobs
+                .iter()
+                .map(|(id, exe, g)| cloud::backup_game(&t, id, exe, g).unwrap_or(0))
+                .sum();
             if down + up > 0 {
                 let _ = tx.send(format!("Nuvem sincronizada: {down} baixado(s), {up} enviado(s)"));
                 ctx.request_repaint();
@@ -660,14 +873,20 @@ impl App {
             return;
         };
         self.toast("Baixando saves da nuvem…");
-        let emus: Vec<(String, PathBuf)> = emulators::EMUS.iter().filter_map(|e| self.cfg.emu_path(e.id).map(|p| (e.id.to_string(), p))).collect();
+        let emus: Vec<(String, PathBuf)> = emulators::EMUS
+            .iter()
+            .filter_map(|e| self.cfg.emu_path(e.id).map(|p| (e.id.to_string(), p)))
+            .collect();
         let jobs = self.cloud_jobs();
         let (tx, ctx) = (self.cloud_tx.clone(), self.ctx.clone());
         std::thread::spawn(move || {
             let cloud::Target::Folder(dir) = &t;
             cloud::ensure_onedrive_running(dir);
             // saves que ficam ao lado da ROM (GBA etc.) só se sabe onde pôr olhando o jogo da biblioteca
-            let by_game: usize = jobs.iter().map(|(id, exe, g)| cloud::restore_game(&t, id, exe, g).unwrap_or(0)).sum();
+            let by_game: usize = jobs
+                .iter()
+                .map(|(id, exe, g)| cloud::restore_game(&t, id, exe, g).unwrap_or(0))
+                .sum();
             let m = match cloud::restore_everything(&t, &emus) {
                 Ok((games, files, none)) => {
                     let files = files + by_game;
@@ -686,7 +905,12 @@ impl App {
 
     // ---------------- navegador de pastas ----------------
     pub(crate) fn open_browser(&mut self, mode: BrowseMode) {
-        self.browser = Browser { mode, cwd: None, entries: vec![], sel: 0 };
+        self.browser = Browser {
+            mode,
+            cwd: None,
+            entries: vec![],
+            sel: 0,
+        };
         if let BrowseMode::Exe(id) = mode {
             // começa perto do emulador já conhecido
             if let Some(p) = self.cfg.emu_path(id).and_then(|p| p.parent().map(|x| x.to_path_buf())) {
@@ -734,7 +958,11 @@ impl App {
             }
         }
         self.browser.entries = e;
-        self.browser.sel = if self.browser.cwd.is_some() && self.browser.entries.len() > 1 { 1 } else { 0 };
+        self.browser.sel = if self.browser.cwd.is_some() && self.browser.entries.len() > 1 {
+            1
+        } else {
+            0
+        };
     }
 
     fn browser_up(&mut self) {
@@ -781,12 +1009,16 @@ impl App {
                 }
             }
             Act::Menu => {
-                if let (BrowseMode::Folder(f), Some((_, Some(p), true))) = (self.browser.mode, self.browser.entries.get(self.browser.sel).cloned()) {
+                if let (BrowseMode::Folder(f), Some((_, Some(p), true))) =
+                    (self.browser.mode, self.browser.entries.get(self.browser.sel).cloned())
+                {
                     self.choose_folder(ctx, p, f);
                 }
             }
             Act::Accept | Act::Right => {
-                let Some((_, path, is_dir)) = self.browser.entries.get(self.browser.sel).cloned() else { return };
+                let Some((_, path, is_dir)) = self.browser.entries.get(self.browser.sel).cloned() else {
+                    return;
+                };
                 if is_dir {
                     match path {
                         None => self.browser_up(),
@@ -796,7 +1028,9 @@ impl App {
                         }
                     }
                 } else if let (Some(p), BrowseMode::Exe(id)) = (path, self.browser.mode) {
-                    self.cfg.emu_manual.insert(id.to_string(), p.to_string_lossy().to_string());
+                    self.cfg
+                        .emu_manual
+                        .insert(id.to_string(), p.to_string_lossy().to_string());
                     self.cfg.save();
                     self.toast("Emulador definido");
                     self.screen = Screen::Settings;
@@ -808,12 +1042,28 @@ impl App {
 
     pub(crate) fn draw_browser(&mut self, ui: &mut egui::Ui, p: &egui::Painter, rect: Rect, u: f32, accent: [u8; 3]) {
         let (title, sub) = match self.browser.mode {
-            BrowseMode::Folder(FolderFor::Roms) => ("Escolher pasta de jogos", "A abrir  ·  Y usar a pasta atual  ·  X usar a pasta destacada  ·  B voltar"),
-            BrowseMode::Folder(FolderFor::Cloud) => ("Escolher a pasta da nuvem", "A abrir  ·  Y usar a pasta atual  ·  X usar a pasta destacada  ·  B voltar"),
+            BrowseMode::Folder(FolderFor::Roms) => (
+                "Escolher pasta de jogos",
+                "A abrir  ·  Y usar a pasta atual  ·  X usar a pasta destacada  ·  B voltar",
+            ),
+            BrowseMode::Folder(FolderFor::Cloud) => (
+                "Escolher a pasta da nuvem",
+                "A abrir  ·  Y usar a pasta atual  ·  X usar a pasta destacada  ·  B voltar",
+            ),
             BrowseMode::Exe(_) => ("Escolher o executável do emulador", "A abrir/selecionar  ·  B voltar"),
         };
-        let path = self.browser.cwd.as_ref().map(|c| c.display().to_string()).unwrap_or_else(|| "Este computador".into());
-        let rows: Vec<(String, String, bool)> = self.browser.entries.iter().map(|(l, _, _)| (l.clone(), String::new(), false)).collect();
+        let path = self
+            .browser
+            .cwd
+            .as_ref()
+            .map(|c| c.display().to_string())
+            .unwrap_or_else(|| "Este computador".into());
+        let rows: Vec<(String, String, bool)> = self
+            .browser
+            .entries
+            .iter()
+            .map(|(l, _, _)| (l.clone(), String::new(), false))
+            .collect();
         let heading = format!("{sub}\n{path}");
         if let Some(i) = self.draw_list(ui, p, rect, u, accent, title, &heading, &rows, self.browser.sel) {
             self.browser.sel = i;
@@ -822,14 +1072,42 @@ impl App {
     }
 
     // ---------------- lista genérica ----------------
-    pub(crate) fn draw_list(&self, ui: &mut egui::Ui, p: &egui::Painter, rect: Rect, u: f32, accent: [u8; 3], title: &str, heading: &str, rows: &[(String, String, bool)], sel: usize) -> Option<usize> {
+    pub(crate) fn draw_list(
+        &self,
+        ui: &mut egui::Ui,
+        p: &egui::Painter,
+        rect: Rect,
+        u: f32,
+        accent: [u8; 3],
+        title: &str,
+        heading: &str,
+        rows: &[(String, String, bool)],
+        sel: usize,
+    ) -> Option<usize> {
         p.rect_filled(rect, 0.0, Color32::from_rgba_unmultiplied(6, 6, 12, 242));
-        let panel = Rect::from_center_size(Pos2::new(rect.center().x, rect.center().y + 20.0 * u), Vec2::new(1280.0 * u, 760.0 * u));
-        text(p, Pos2::new(panel.left(), panel.top() - 70.0 * u), Align2::LEFT_BOTTOM, title, bold(46.0 * u), Color32::WHITE);
+        let panel = Rect::from_center_size(
+            Pos2::new(rect.center().x, rect.center().y + 20.0 * u),
+            Vec2::new(1280.0 * u, 760.0 * u),
+        );
+        text(
+            p,
+            Pos2::new(panel.left(), panel.top() - 70.0 * u),
+            Align2::LEFT_BOTTOM,
+            title,
+            bold(46.0 * u),
+            Color32::WHITE,
+        );
         for (i, l) in heading.lines().enumerate() {
             let f = reg(20.0 * u);
             let t = ellipsize(p, l, &f, panel.width());
-            text(p, Pos2::new(panel.left(), panel.top() - 56.0 * u + i as f32 * 26.0 * u), Align2::LEFT_TOP, &t, f, Color32::from_gray(170));
+            text(
+                p,
+                Pos2::new(panel.left(), panel.top() - 56.0 * u + i as f32 * 26.0 * u),
+                Align2::LEFT_TOP,
+                &t,
+                f,
+                Color32::from_gray(170),
+            );
         }
         let row_h = 70.0 * u;
         let vis = ((panel.height() / row_h) as usize).max(3);
@@ -837,27 +1115,71 @@ impl App {
         let clip = p.with_clip_rect(panel.expand(30.0 * u));
         let mut clicked = None;
         for (n, (label, val, warn)) in rows.iter().enumerate().skip(first).take(vis) {
-            let r = Rect::from_min_size(Pos2::new(panel.left(), panel.top() + 20.0 * u + (n - first) as f32 * row_h), Vec2::new(panel.width(), row_h - 8.0 * u));
+            let r = Rect::from_min_size(
+                Pos2::new(panel.left(), panel.top() + 20.0 * u + (n - first) as f32 * row_h),
+                Vec2::new(panel.width(), row_h - 8.0 * u),
+            );
             let s = n == sel;
-            clip.rect_filled(r, cr(16.0 * u), if s { rgba(accent, 70) } else { Color32::from_white_alpha(12) });
+            clip.rect_filled(
+                r,
+                cr(16.0 * u),
+                if s {
+                    rgba(accent, 70)
+                } else {
+                    Color32::from_white_alpha(12)
+                },
+            );
             if s {
-                clip.rect_stroke(r, cr(16.0 * u), Stroke::new(2.5, rgba(accent, 255)), StrokeKind::Inside);
+                clip.rect_stroke(
+                    r,
+                    cr(16.0 * u),
+                    Stroke::new(2.5_f32, rgba(accent, 255)),
+                    StrokeKind::Inside,
+                );
             }
             let lf = bold(25.0 * u);
             let lab = ellipsize(p, label, &lf, panel.width() * if val.is_empty() { 0.92 } else { 0.5 });
-            text(&clip, Pos2::new(r.left() + 26.0 * u, r.center().y), Align2::LEFT_CENTER, &lab, lf, Color32::WHITE);
+            text(
+                &clip,
+                Pos2::new(r.left() + 26.0 * u, r.center().y),
+                Align2::LEFT_CENTER,
+                &lab,
+                lf,
+                Color32::WHITE,
+            );
             if !val.is_empty() {
                 let vf = reg(20.0 * u);
                 let v = ellipsize(p, val, &vf, panel.width() * 0.44);
-                let col = if *warn { Color32::from_rgb(255, 150, 90) } else { Color32::from_gray(175) };
-                text(&clip, Pos2::new(r.right() - 26.0 * u, r.center().y), Align2::RIGHT_CENTER, &v, vf, col);
+                let col = if *warn {
+                    Color32::from_rgb(255, 150, 90)
+                } else {
+                    Color32::from_gray(175)
+                };
+                text(
+                    &clip,
+                    Pos2::new(r.right() - 26.0 * u, r.center().y),
+                    Align2::RIGHT_CENTER,
+                    &v,
+                    vf,
+                    col,
+                );
             }
-            if ui.interact(r, egui::Id::new(("list", title, n)), Sense::click()).clicked() {
+            if ui
+                .interact(r, egui::Id::new(("list", title, n)), Sense::click())
+                .clicked()
+            {
                 clicked = Some(n);
             }
         }
         if rows.len() > vis {
-            text(p, Pos2::new(panel.right(), panel.bottom() + 28.0 * u), Align2::RIGHT_TOP, &format!("{} / {}", sel + 1, rows.len()), reg(18.0 * u), Color32::from_gray(130));
+            text(
+                p,
+                Pos2::new(panel.right(), panel.bottom() + 28.0 * u),
+                Align2::RIGHT_TOP,
+                &format!("{} / {}", sel + 1, rows.len()),
+                reg(18.0 * u),
+                Color32::from_gray(130),
+            );
         }
         clicked
     }
@@ -881,11 +1203,19 @@ impl App {
         self.search.clear();
         self.rebuild_view(None);
         self.screen = if first { Screen::Home } else { Screen::Settings };
-        let name = if name.is_empty() && first { crate::xenia::DEFAULT_NAME.to_string() } else { name };
+        let name = if name.is_empty() && first {
+            crate::xenia::DEFAULT_NAME.to_string()
+        } else {
+            name
+        };
         if !name.is_empty() {
             self.cfg.set_player(slot, &name);
             self.cfg.save();
-            self.toast(if first { format!("Bem-vindo, {name}!") } else { format!("Perfil {name} no jogador {}", slot + 1) });
+            self.toast(if first {
+                format!("Bem-vindo, {name}!")
+            } else {
+                format!("Perfil {name} no jogador {}", slot + 1)
+            });
             let ctx = self.ctx.clone();
             self.setup_accounts(&ctx);
         }
@@ -902,10 +1232,18 @@ impl App {
             }
         }
         let Some(exe) = self.cfg.emu_path("xenia") else { return };
-        let Some(content) = crate::xenia::content_root(&exe) else { return };
+        let Some(content) = crate::xenia::content_root(&exe) else {
+            return;
+        };
         let missing: Vec<String> = (0..4)
             .filter_map(|i| self.cfg.player(i))
-            .filter(|n| !self.cfg.xenia_profiles.get(*n).map_or(false, |x| content.join(x).is_dir()))
+            .filter(|n| {
+                !self
+                    .cfg
+                    .xenia_profiles
+                    .get(*n)
+                    .is_some_and(|x| content.join(x).is_dir())
+            })
             .map(str::to_string)
             .collect();
         if missing.is_empty() {
@@ -928,7 +1266,13 @@ impl App {
         });
     }
 
-    pub(crate) fn fetch_firmware(&mut self, ctx: &Context, game: usize, msg: &str, work: impl FnOnce() -> Result<(), String> + Send + 'static) {
+    pub(crate) fn fetch_firmware(
+        &mut self,
+        ctx: &Context,
+        game: usize,
+        msg: &str,
+        work: impl FnOnce() -> Result<(), String> + Send + 'static,
+    ) {
         let (tx, rx) = crossbeam_channel::unbounded();
         self.fw = Some((rx, game));
         self.toast(msg.to_string());
@@ -943,7 +1287,11 @@ impl App {
     pub(crate) fn check_updates(&mut self, ctx: &Context) {
         let installed: Vec<(String, bool)> = crate::store::PKGS
             .iter()
-            .filter_map(|p| self.cfg.emu_path(p.id).map(|e| (p.id.to_string(), crate::store::is_managed(&e))))
+            .filter_map(|p| {
+                self.cfg
+                    .emu_path(p.id)
+                    .map(|e| (p.id.to_string(), crate::store::is_managed(&e)))
+            })
             .collect();
         let known = self.cfg.known_versions.clone();
         let (tx, rx) = crossbeam_channel::unbounded();
@@ -976,14 +1324,22 @@ impl App {
     fn osk_type(&mut self, ch: char) {
         let name = self.osk_name.is_some();
         // no nome de usuário só valem letras, números e espaço, começando por letra, até 15
-        if name && (!(ch.is_ascii_alphanumeric() || ch == ' ') || self.search.len() >= 15 || (self.search.is_empty() && !ch.is_ascii_alphabetic())) {
+        if name
+            && (!(ch.is_ascii_alphanumeric() || ch == ' ')
+                || self.search.len() >= 15
+                || (self.search.is_empty() && !ch.is_ascii_alphabetic()))
+        {
             return;
         }
         if ch == ' ' && (self.search.is_empty() || self.search.ends_with(' ')) {
             return;
         }
         let up = self.osk_caps > 0 && ch.is_ascii_alphabetic();
-        self.search.push(if up { ch.to_ascii_uppercase() } else { ch.to_ascii_lowercase() });
+        self.search.push(if up {
+            ch.to_ascii_uppercase()
+        } else {
+            ch.to_ascii_lowercase()
+        });
         if up && self.osk_caps == 1 {
             self.osk_caps = 0;
         }
@@ -1022,7 +1378,7 @@ impl App {
                 if nr == 4 && r < 4 {
                     c /= 2;
                 } else if r == 4 && nr < 4 {
-                    c = c * 2;
+                    c *= 2;
                 }
                 r = nr;
             }
@@ -1067,12 +1423,47 @@ impl App {
     pub(crate) fn draw_osk(&mut self, ui: &mut egui::Ui, p: &egui::Painter, rect: Rect, u: f32, accent: [u8; 3]) {
         p.rect_filled(rect, 0.0, Color32::from_rgba_unmultiplied(6, 6, 12, 238));
         let c = rect.center();
-        text(p, Pos2::new(c.x, c.y - 360.0 * u), Align2::CENTER_CENTER, if self.osk_name.is_some() { if self.onboarding { "Crie seu usuário" } else { "Nome do novo perfil" } } else { "Buscar jogo" }, bold(46.0 * u), Color32::WHITE);
+        text(
+            p,
+            Pos2::new(c.x, c.y - 360.0 * u),
+            Align2::CENTER_CENTER,
+            if self.osk_name.is_some() {
+                if self.onboarding {
+                    "Crie seu usuário"
+                } else {
+                    "Nome do novo perfil"
+                }
+            } else {
+                "Buscar jogo"
+            },
+            bold(46.0 * u),
+            Color32::WHITE,
+        );
         let field = Rect::from_center_size(Pos2::new(c.x, c.y - 270.0 * u), Vec2::new(1000.0 * u, 78.0 * u));
         p.rect_filled(field, cr(20.0 * u), Color32::from_white_alpha(18));
-        p.rect_stroke(field, cr(20.0 * u), Stroke::new(2.0, rgba(accent, 220)), StrokeKind::Inside);
-        let shown = if self.search.is_empty() { "Digite o nome…".to_string() } else { self.search.clone() };
-        text(p, Pos2::new(field.left() + 28.0 * u, field.center().y), Align2::LEFT_CENTER, &shown, bold(34.0 * u), if self.search.is_empty() { Color32::from_gray(110) } else { Color32::WHITE });
+        p.rect_stroke(
+            field,
+            cr(20.0 * u),
+            Stroke::new(2.0_f32, rgba(accent, 220)),
+            StrokeKind::Inside,
+        );
+        let shown = if self.search.is_empty() {
+            "Digite o nome…".to_string()
+        } else {
+            self.search.clone()
+        };
+        text(
+            p,
+            Pos2::new(field.left() + 28.0 * u, field.center().y),
+            Align2::LEFT_CENTER,
+            &shown,
+            bold(34.0 * u),
+            if self.search.is_empty() {
+                Color32::from_gray(110)
+            } else {
+                Color32::WHITE
+            },
+        );
         let cell = 96.0 * u;
         let x0 = c.x - cell * 5.0;
         let y0 = c.y - 190.0 * u;
@@ -1080,26 +1471,75 @@ impl App {
             let n = if r < 4 { 10 } else { 5 };
             let w = if r < 4 { cell } else { cell * 2.0 };
             for col in 0..n {
-                let rr = Rect::from_min_size(Pos2::new(x0 + col as f32 * w, y0 + r as f32 * (cell + 8.0 * u)), Vec2::new(w - 8.0 * u, cell));
+                let rr = Rect::from_min_size(
+                    Pos2::new(x0 + col as f32 * w, y0 + r as f32 * (cell + 8.0 * u)),
+                    Vec2::new(w - 8.0 * u, cell),
+                );
                 let sel = self.osk == (r, col);
-                p.rect_filled(rr, cr(16.0 * u), if sel { Color32::WHITE } else { Color32::from_white_alpha(20) });
+                p.rect_filled(
+                    rr,
+                    cr(16.0 * u),
+                    if sel {
+                        Color32::WHITE
+                    } else {
+                        Color32::from_white_alpha(20)
+                    },
+                );
                 let label = if r < 4 {
                     let ch = OSK_ROWS[r].chars().nth(col).unwrap();
-                    if ch == ' ' { "␣".to_string() } else if self.osk_caps > 0 { ch.to_ascii_uppercase().to_string() } else { ch.to_ascii_lowercase().to_string() }
+                    if ch == ' ' {
+                        "␣".to_string()
+                    } else if self.osk_caps > 0 {
+                        ch.to_ascii_uppercase().to_string()
+                    } else {
+                        ch.to_ascii_lowercase().to_string()
+                    }
                 } else {
                     let shift = ["abc", "Abc", "ABC"][self.osk_caps as usize % 3];
                     [shift, "⌫ Apagar", "Espaço", "Limpar", "Concluir"][col].to_string()
                 };
                 // teclas que não valem num nome de usuário ficam apagadas
-                let off = self.osk_name.is_some() && r < 4 && OSK_ROWS[r].chars().nth(col).map_or(false, |c| !(c.is_ascii_alphanumeric() || c == ' '));
-                text(p, rr.center(), Align2::CENTER_CENTER, &label, bold(30.0 * u), if sel { Color32::from_rgb(14, 14, 24) } else if off { Color32::from_white_alpha(60) } else { Color32::WHITE });
-                if ui.interact(rr, egui::Id::new(("osk", r, col)), Sense::click()).clicked() {
+                let off = self.osk_name.is_some()
+                    && r < 4
+                    && OSK_ROWS[r]
+                        .chars()
+                        .nth(col)
+                        .is_some_and(|c| !(c.is_ascii_alphanumeric() || c == ' '));
+                text(
+                    p,
+                    rr.center(),
+                    Align2::CENTER_CENTER,
+                    &label,
+                    bold(30.0 * u),
+                    if sel {
+                        Color32::from_rgb(14, 14, 24)
+                    } else if off {
+                        Color32::from_white_alpha(60)
+                    } else {
+                        Color32::WHITE
+                    },
+                );
+                if ui
+                    .interact(rr, egui::Id::new(("osk", r, col)), Sense::click())
+                    .clicked()
+                {
                     self.osk = (r, col);
                     self.osk_press();
                 }
             }
         }
-        text(p, Pos2::new(c.x, y0 + 5.0 * (cell + 8.0 * u) + 20.0 * u), Align2::CENTER_CENTER, &if self.osk_name.is_some() { "Até 15 letras e números, começando por letra".to_string() } else { format!("{} resultado(s)", self.view.len()) }, reg(22.0 * u), Color32::from_gray(160));
+        text(
+            p,
+            Pos2::new(c.x, y0 + 5.0 * (cell + 8.0 * u) + 20.0 * u),
+            Align2::CENTER_CENTER,
+            &if self.osk_name.is_some() {
+                "Até 15 letras e números, começando por letra".to_string()
+            } else {
+                format!("{} resultado(s)", self.view.len())
+            },
+            reg(22.0 * u),
+            Color32::from_gray(160),
+        );
     }
 
     // ---------------- menu do jogo ----------------
@@ -1115,10 +1555,18 @@ impl App {
         let g = &self.games[self.menu_game];
         let mut v = vec![
             (MI::Play, "Jogar".to_string(), String::new()),
-            (MI::Fav, "Favorito".into(), if g.favorite { "Sim".into() } else { "Não".into() }),
+            (
+                MI::Fav,
+                "Favorito".into(),
+                if g.favorite { "Sim".into() } else { "Não".into() },
+            ),
         ];
         match g.gfx {
-            None => v.push((MI::GfxMode, "Gráficos deste jogo".into(), "Usar o global (Configurações)".to_string())),
+            None => v.push((
+                MI::GfxMode,
+                "Gráficos deste jogo".into(),
+                "Usar o global (Configurações)".to_string(),
+            )),
             Some(x) => {
                 v.push((MI::GfxMode, "Gráficos deste jogo".into(), "Personalizado".into()));
                 v.push((MI::GfxScale, "   Resolução".into(), x.scale_label()));
@@ -1126,12 +1574,24 @@ impl App {
                 v.push((MI::GfxVsync, "   VSync".into(), x.vsync_label().into()));
             }
         }
-        v.push((MI::Cloud, "Sincronizar saves na nuvem (automático)".into(), if g.cloud_on() { "Ligado".into() } else { "Desligado".into() }));
+        v.push((
+            MI::Cloud,
+            "Sincronizar saves na nuvem (automático)".into(),
+            if g.cloud_on() {
+                "Ligado".into()
+            } else {
+                "Desligado".into()
+            },
+        ));
         if g.cloud_on() {
             v.push((MI::CloudUp, "   Enviar saves agora".into(), String::new()));
             v.push((MI::CloudDown, "   Baixar saves da nuvem".into(), String::new()));
         }
-        v.push((MI::System, "Sistema (corrigir se estiver errado)".into(), g.sys().name.into()));
+        v.push((
+            MI::System,
+            "Sistema (corrigir se estiver errado)".into(),
+            g.sys().name.into(),
+        ));
         v.push((MI::Cover, "Buscar a capa novamente".into(), String::new()));
         v.push((MI::Hide, "Ocultar da biblioteca".into(), String::new()));
         v.push((MI::Close, "Voltar".into(), String::new()));
@@ -1152,7 +1612,9 @@ impl App {
             Act::Back | Act::Menu | Act::Settings => self.screen = Screen::Home,
             Act::Left | Act::Right | Act::Accept => {
                 let gi = self.menu_game;
-                let Some((item, _, _)) = items.get(self.menu_sel).cloned() else { return };
+                let Some((item, _, _)) = items.get(self.menu_sel).cloned() else {
+                    return;
+                };
                 let glob = self.cfg.gfx_global;
                 match item {
                     MI::Play => {
@@ -1192,15 +1654,13 @@ impl App {
                             self.toast("Este jogo não usa mais a nuvem");
                         }
                     }
-                    MI::CloudUp | MI::CloudDown => {
-                        match self.emu_for(gi) {
-                            Some((e, p)) => {
-                                let gr = self.game_ref(gi);
-                                self.cloud_job(item == MI::CloudDown, vec![(e, p, gr)], true);
-                            }
-                            None => self.toast("Emulador deste jogo não encontrado."),
+                    MI::CloudUp | MI::CloudDown => match self.emu_for(gi) {
+                        Some((e, p)) => {
+                            let gr = self.game_ref(gi);
+                            self.cloud_job(item == MI::CloudDown, vec![(e, p, gr)], true);
                         }
-                    }
+                        None => self.toast("Emulador deste jogo não encontrado."),
+                    },
                     MI::System => {
                         let list = systems::SYSTEMS;
                         let cur = list.iter().position(|s| s.id == self.games[gi].system).unwrap_or(0) as i32;
@@ -1263,7 +1723,11 @@ impl App {
             (PI::Kill, "Fechar o jogo e voltar ao Aurora".into(), String::new()),
         ];
         if self.cloud_target().is_some() {
-            v.push((PI::Backup, "Fazer backup dos saves na nuvem agora".into(), String::new()));
+            v.push((
+                PI::Backup,
+                "Fazer backup dos saves na nuvem agora".into(),
+                String::new(),
+            ));
         }
         v
     }
@@ -1307,8 +1771,22 @@ impl App {
     pub(crate) fn draw_pause(&mut self, ui: &mut egui::Ui, p: &egui::Painter, rect: Rect, u: f32, accent: [u8; 3]) {
         let items = self.pause_items();
         let rows: Vec<(String, String, bool)> = items.iter().map(|(_, l, v)| (l.clone(), v.clone(), false)).collect();
-        let title = self.running.as_ref().map(|r| self.games[r.game].title.clone()).unwrap_or_default();
-        if let Some(i) = self.draw_list(ui, p, rect, u, accent, &title, "Menu em jogo  ·  A seleciona  ·  B volta ao jogo", &rows, self.pause_sel) {
+        let title = self
+            .running
+            .as_ref()
+            .map(|r| self.games[r.game].title.clone())
+            .unwrap_or_default();
+        if let Some(i) = self.draw_list(
+            ui,
+            p,
+            rect,
+            u,
+            accent,
+            &title,
+            "Menu em jogo  ·  A seleciona  ·  B volta ao jogo",
+            &rows,
+            self.pause_sel,
+        ) {
             self.pause_sel = i;
             self.pause_at = Instant::now() - Duration::from_secs(5);
             self.apply_pause(Act::Accept);

@@ -20,19 +20,123 @@ pub struct Pkg {
 }
 
 pub static PKGS: &[Pkg] = &[
-    Pkg { id: "eden", name: "Eden", desc: "Nintendo Switch", icon: include_bytes!("../assets/emu/eden.png"), repo: "eden-emu/eden", want: &["windows", "amd64-clang-pgo"], deny: &[] },
-    Pkg { id: "dolphin", name: "Dolphin", desc: "GameCube / Wii", icon: include_bytes!("../assets/emu/dolphin.png"), repo: "", want: &[], deny: &[] },
-    Pkg { id: "rpcs3", name: "RPCS3", desc: "PlayStation 3", icon: include_bytes!("../assets/emu/rpcs3.png"), repo: "RPCS3/rpcs3-binaries-win", want: &["win64_msvc"], deny: &[] },
-    Pkg { id: "pcsx2", name: "PCSX2", desc: "PlayStation 2", icon: include_bytes!("../assets/emu/pcsx2.png"), repo: "PCSX2/pcsx2", want: &["windows-x64-qt"], deny: &["symbols"] },
-    Pkg { id: "duckstation", name: "DuckStation", desc: "PlayStation 1", icon: include_bytes!("../assets/emu/duckstation.png"), repo: "stenzek/duckstation", want: &["windows-x64-release"], deny: &["symbols"] },
-    Pkg { id: "ppsspp", name: "PPSSPP", desc: "PSP", icon: include_bytes!("../assets/emu/ppsspp.png"), repo: "hrydgard/ppsspp", want: &["windows-x64"], deny: &[] },
-    Pkg { id: "vita3k", name: "Vita3K", desc: "PlayStation Vita", icon: include_bytes!("../assets/emu/vita3k.png"), repo: "Vita3K/Vita3K", want: &["windows-latest.zip"], deny: &["arm64"] },
-    Pkg { id: "shadps4", name: "shadPS4", desc: "PlayStation 4", icon: include_bytes!("../assets/emu/shadps4.png"), repo: "shadps4-emu/shadPS4", want: &["win64-sdl"], deny: &[] },
-    Pkg { id: "xenia", name: "Xenia Canary", desc: "Xbox 360", icon: include_bytes!("../assets/emu/xenia.png"), repo: "xenia-canary/xenia-canary-releases", want: &["xenia_canary_windows"], deny: &[] },
-    Pkg { id: "azahar", name: "Azahar", desc: "Nintendo 3DS", icon: include_bytes!("../assets/emu/azahar.png"), repo: "azahar-emu/azahar", want: &["azahar-windows-msvc"], deny: &["installer", "libretro"] },
-    Pkg { id: "melonds", name: "melonDS", desc: "Nintendo DS", icon: include_bytes!("../assets/emu/melonds.png"), repo: "melonDS-emu/melonDS", want: &["windows-x86_64"], deny: &[] },
-    Pkg { id: "mgba", name: "mGBA", desc: "Game Boy / Color / Advance", icon: include_bytes!("../assets/emu/mgba.png"), repo: "mgba-emu/mgba", want: &["win64"], deny: &["installer"] },
-    Pkg { id: "flycast", name: "Flycast", desc: "Dreamcast / Naomi", icon: include_bytes!("../assets/emu/flycast.png"), repo: "flyinghead/flycast", want: &["win64"], deny: &[] },
+    Pkg {
+        id: "eden",
+        name: "Eden",
+        desc: "Nintendo Switch",
+        icon: include_bytes!("../assets/emu/eden.png"),
+        repo: "eden-emu/eden",
+        want: &["windows", "amd64-clang-pgo"],
+        deny: &[],
+    },
+    Pkg {
+        id: "dolphin",
+        name: "Dolphin",
+        desc: "GameCube / Wii",
+        icon: include_bytes!("../assets/emu/dolphin.png"),
+        repo: "",
+        want: &[],
+        deny: &[],
+    },
+    Pkg {
+        id: "rpcs3",
+        name: "RPCS3",
+        desc: "PlayStation 3",
+        icon: include_bytes!("../assets/emu/rpcs3.png"),
+        repo: "RPCS3/rpcs3-binaries-win",
+        want: &["win64_msvc"],
+        deny: &[],
+    },
+    Pkg {
+        id: "pcsx2",
+        name: "PCSX2",
+        desc: "PlayStation 2",
+        icon: include_bytes!("../assets/emu/pcsx2.png"),
+        repo: "PCSX2/pcsx2",
+        want: &["windows-x64-qt"],
+        deny: &["symbols"],
+    },
+    Pkg {
+        id: "duckstation",
+        name: "DuckStation",
+        desc: "PlayStation 1",
+        icon: include_bytes!("../assets/emu/duckstation.png"),
+        repo: "stenzek/duckstation",
+        want: &["windows-x64-release"],
+        deny: &["symbols"],
+    },
+    Pkg {
+        id: "ppsspp",
+        name: "PPSSPP",
+        desc: "PSP",
+        icon: include_bytes!("../assets/emu/ppsspp.png"),
+        repo: "hrydgard/ppsspp",
+        want: &["windows-x64"],
+        deny: &[],
+    },
+    Pkg {
+        id: "vita3k",
+        name: "Vita3K",
+        desc: "PlayStation Vita",
+        icon: include_bytes!("../assets/emu/vita3k.png"),
+        repo: "Vita3K/Vita3K",
+        want: &["windows-latest.zip"],
+        deny: &["arm64"],
+    },
+    Pkg {
+        id: "shadps4",
+        name: "shadPS4",
+        desc: "PlayStation 4",
+        icon: include_bytes!("../assets/emu/shadps4.png"),
+        repo: "shadps4-emu/shadPS4",
+        want: &["win64-sdl"],
+        deny: &[],
+    },
+    Pkg {
+        id: "xenia",
+        name: "Xenia Canary",
+        desc: "Xbox 360",
+        icon: include_bytes!("../assets/emu/xenia.png"),
+        repo: "xenia-canary/xenia-canary-releases",
+        want: &["xenia_canary_windows"],
+        deny: &[],
+    },
+    Pkg {
+        id: "azahar",
+        name: "Azahar",
+        desc: "Nintendo 3DS",
+        icon: include_bytes!("../assets/emu/azahar.png"),
+        repo: "azahar-emu/azahar",
+        want: &["azahar-windows-msvc"],
+        deny: &["installer", "libretro"],
+    },
+    Pkg {
+        id: "melonds",
+        name: "melonDS",
+        desc: "Nintendo DS",
+        icon: include_bytes!("../assets/emu/melonds.png"),
+        repo: "melonDS-emu/melonDS",
+        want: &["windows-x86_64"],
+        deny: &[],
+    },
+    Pkg {
+        id: "mgba",
+        name: "mGBA",
+        desc: "Game Boy / Color / Advance",
+        icon: include_bytes!("../assets/emu/mgba.png"),
+        repo: "mgba-emu/mgba",
+        want: &["win64"],
+        deny: &["installer"],
+    },
+    Pkg {
+        id: "flycast",
+        name: "Flycast",
+        desc: "Dreamcast / Naomi",
+        icon: include_bytes!("../assets/emu/flycast.png"),
+        repo: "flyinghead/flycast",
+        want: &["win64"],
+        deny: &[],
+    },
 ];
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -64,7 +168,12 @@ fn agent() -> ureq::Agent {
 pub fn github_latest_tag(repo: &str) -> Option<String> {
     // a página pública de versões não tem o limite de 60 consultas por hora da API
     web_latest_tag(repo).or_else(|| {
-        let v: serde_json::Value = agent().get(&format!("https://api.github.com/repos/{repo}/releases/latest")).call().ok()?.into_json().ok()?;
+        let v: serde_json::Value = agent()
+            .get(&format!("https://api.github.com/repos/{repo}/releases/latest"))
+            .call()
+            .ok()?
+            .into_json()
+            .ok()?;
         v["tag_name"].as_str().map(str::to_string)
     })
 }
@@ -89,7 +198,10 @@ fn pct_decode(s: &str) -> String {
 
 /// Última versão pela página pública "releases/latest" (ela redireciona para ".../releases/tag/<versão>").
 fn web_latest_tag(repo: &str) -> Option<String> {
-    let r = agent().get(&format!("https://github.com/{repo}/releases/latest")).call().ok()?;
+    let r = agent()
+        .get(&format!("https://github.com/{repo}/releases/latest"))
+        .call()
+        .ok()?;
     let url = r.get_url().to_string();
     let tag = url.split("/releases/tag/").nth(1)?.split(['?', '#']).next()?;
     Some(pct_decode(tag))
@@ -98,7 +210,12 @@ fn web_latest_tag(repo: &str) -> Option<String> {
 /// Arquivos de uma versão, lidos da página pública (sem API): (nome, endereço de download).
 fn web_assets(repo: &str, tag: &str) -> Result<Vec<(String, String)>, String> {
     let url = format!("https://github.com/{repo}/releases/expanded_assets/{tag}");
-    let html = agent().get(&url).call().map_err(|_| "sem conexão com o GitHub".to_string())?.into_string().map_err(|e| e.to_string())?;
+    let html = agent()
+        .get(&url)
+        .call()
+        .map_err(|_| "sem conexão com o GitHub".to_string())?
+        .into_string()
+        .map_err(|e| e.to_string())?;
     Ok(parse_assets(&html, repo))
 }
 
@@ -109,7 +226,9 @@ fn parse_assets(html: &str, repo: &str) -> Vec<(String, String)> {
         let Some(href) = part.split('"').next() else { continue };
         let Some(i) = href.find(&key) else { continue };
         let rest = &href[i + key.len()..];
-        let Some((_, file)) = rest.split_once('/') else { continue };
+        let Some((_, file)) = rest.split_once('/') else {
+            continue;
+        };
         let name = pct_decode(file.split('?').next().unwrap_or(file));
         let url = format!("https://github.com{}", &href[i..]).replace("&amp;", "&");
         if !out.iter().any(|(n, _)| *n == name) {
@@ -120,10 +239,15 @@ fn parse_assets(html: &str, repo: &str) -> Vec<(String, String)> {
 }
 
 fn pick_asset(p: &Pkg, assets: &[(String, String)]) -> Option<(String, String)> {
-    assets.iter().find(|(name, _)| {
-        let l = name.to_lowercase();
-        (l.ends_with(".zip") || l.ends_with(".7z")) && p.want.iter().all(|w| l.contains(w)) && !p.deny.iter().any(|d| l.contains(d))
-    }).cloned()
+    assets
+        .iter()
+        .find(|(name, _)| {
+            let l = name.to_lowercase();
+            (l.ends_with(".zip") || l.ends_with(".7z"))
+                && p.want.iter().all(|w| l.contains(w))
+                && !p.deny.iter().any(|d| l.contains(d))
+        })
+        .cloned()
 }
 
 /// Versão e arquivo pela página pública do projeto (nunca usa a API, que limita 60 consultas por hora).
@@ -131,8 +255,18 @@ fn fetch_release_web(p: &Pkg) -> Result<Release, String> {
     let tag = web_latest_tag(p.repo).ok_or("sem conexão com o GitHub")?;
     let assets = web_assets(p.repo, &tag)?;
     let (_, url) = pick_asset(p, &assets).ok_or("nenhum pacote para Windows")?;
-    let size = agent().head(&url).call().ok().and_then(|r| r.header("Content-Length").and_then(|s| s.parse().ok())).unwrap_or(0);
-    Ok(Release { tag, url, size, sha256: None })
+    let size = agent()
+        .head(&url)
+        .call()
+        .ok()
+        .and_then(|r| r.header("Content-Length").and_then(|s| s.parse().ok()))
+        .unwrap_or(0);
+    Ok(Release {
+        tag,
+        url,
+        size,
+        sha256: None,
+    })
 }
 
 fn fetch_dolphin() -> Result<Release, String> {
@@ -146,9 +280,23 @@ fn fetch_dolphin() -> Result<Release, String> {
     for a in v["artifacts"].as_array().ok_or("sem arquivos")? {
         let sys = a["system"].as_str().unwrap_or("");
         let url = a["url"].as_str().unwrap_or("");
-        if sys.contains("Windows") && sys.contains("x64") && url.ends_with(".7z") && url.starts_with("https://dl.dolphin-emu.org/") {
-            let size = agent().head(url).call().ok().and_then(|r| r.header("Content-Length").and_then(|s| s.parse().ok())).unwrap_or(0);
-            return Ok(Release { tag: v["shortrev"].as_str().unwrap_or("").to_string(), url: url.to_string(), size, sha256: None });
+        if sys.contains("Windows")
+            && sys.contains("x64")
+            && url.ends_with(".7z")
+            && url.starts_with("https://dl.dolphin-emu.org/")
+        {
+            let size = agent()
+                .head(url)
+                .call()
+                .ok()
+                .and_then(|r| r.header("Content-Length").and_then(|s| s.parse().ok()))
+                .unwrap_or(0);
+            return Ok(Release {
+                tag: v["shortrev"].as_str().unwrap_or("").to_string(),
+                url: url.to_string(),
+                size,
+                sha256: None,
+            });
         }
     }
     Err("nenhum pacote para Windows".into())
@@ -165,7 +313,11 @@ pub fn fetch_release(p: &Pkg) -> Result<Release, String> {
         }
     }
     // o Eden hospeda o código e as versões no próprio servidor (mesmo formato de API do GitHub)
-    let host = if p.id == "eden" { "https://git.eden-emu.dev/api/v1" } else { "https://api.github.com" };
+    let host = if p.id == "eden" {
+        "https://git.eden-emu.dev/api/v1"
+    } else {
+        "https://api.github.com"
+    };
     let url = format!("{host}/repos/{}/releases/latest", p.repo);
     let v: serde_json::Value = agent()
         .get(&url)
@@ -191,13 +343,21 @@ pub fn fetch_release(p: &Pkg) -> Result<Release, String> {
             }
             let mut size = a["size"].as_u64().unwrap_or(0);
             if size == 0 {
-                size = agent().head(&url).call().ok().and_then(|r| r.header("Content-Length").and_then(|s| s.parse().ok())).unwrap_or(0);
+                size = agent()
+                    .head(&url)
+                    .call()
+                    .ok()
+                    .and_then(|r| r.header("Content-Length").and_then(|s| s.parse().ok()))
+                    .unwrap_or(0);
             }
             return Ok(Release {
                 tag: tag.clone(),
                 url,
                 size,
-                sha256: a["digest"].as_str().and_then(|d| d.strip_prefix("sha256:")).map(|s| s.to_lowercase()),
+                sha256: a["digest"]
+                    .as_str()
+                    .and_then(|d| d.strip_prefix("sha256:"))
+                    .map(|s| s.to_lowercase()),
             });
         }
     }
@@ -209,19 +369,28 @@ fn cache_file() -> PathBuf {
 }
 
 fn now_secs() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
 /// Versões consultadas nas últimas 6 horas (o GitHub limita consultas sem login a 60 por hora).
 pub fn load_cache() -> std::collections::HashMap<String, Release> {
-    let m: std::collections::HashMap<String, (u64, Release)> =
-        std::fs::read_to_string(cache_file()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
-    m.into_iter().filter(|(_, (t, _))| now_secs().saturating_sub(*t) < 6 * 3600).map(|(k, (_, r))| (k, r)).collect()
+    let m: std::collections::HashMap<String, (u64, Release)> = std::fs::read_to_string(cache_file())
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
+    m.into_iter()
+        .filter(|(_, (t, _))| now_secs().saturating_sub(*t) < 6 * 3600)
+        .map(|(k, (_, r))| (k, r))
+        .collect()
 }
 
 pub fn save_cache(id: &str, r: &Release) {
-    let mut m: std::collections::HashMap<String, (u64, Release)> =
-        std::fs::read_to_string(cache_file()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+    let mut m: std::collections::HashMap<String, (u64, Release)> = std::fs::read_to_string(cache_file())
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
     m.insert(id.to_string(), (now_secs(), r.clone()));
     if let Ok(s) = serde_json::to_string(&m) {
         let _ = std::fs::write(cache_file(), s);
@@ -253,7 +422,7 @@ fn find_exe(id: &str, root: &Path) -> Option<PathBuf> {
         if crate::emulators::exe_matches(emu, &n) && !n.to_lowercase().contains("room") {
             let low = n.to_lowercase();
             let d = (e.depth(), low.contains("sdl") || low.contains("cli"));
-            if best.as_ref().map_or(true, |(bd, _)| d < *bd) {
+            if best.as_ref().is_none_or(|(bd, _)| d < *bd) {
                 best = Some((d, e.path().to_path_buf()));
             }
         }
@@ -268,13 +437,23 @@ pub fn install(p: &Pkg, rel: &Release, prog: &Progress, on_tick: &dyn Fn()) -> R
     let dl = emus_dir().join("_download");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&dl).map_err(|e| e.to_string())?;
-    let ext = if rel.url.to_lowercase().ends_with(".7z") { "7z" } else { "zip" };
+    let ext = if rel.url.to_lowercase().ends_with(".7z") {
+        "7z"
+    } else {
+        "zip"
+    };
     let file = dl.join(format!("{}.{ext}", p.id));
     let r = (|| -> Result<PathBuf, String> {
         prog.phase.store(0, Ordering::Relaxed);
         prog.done.store(0, Ordering::Relaxed);
-        let resp = agent().get(&rel.url).call().map_err(|e| format!("falha no download ({e})"))?;
-        let total = resp.header("Content-Length").and_then(|s| s.parse().ok()).unwrap_or(rel.size);
+        let resp = agent()
+            .get(&rel.url)
+            .call()
+            .map_err(|e| format!("falha no download ({e})"))?;
+        let total = resp
+            .header("Content-Length")
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(rel.size);
         prog.total.store(total, Ordering::Relaxed);
         let mut rd = resp.into_reader();
         let mut out = std::io::BufWriter::new(std::fs::File::create(&file).map_err(|e| e.to_string())?);
@@ -317,7 +496,10 @@ pub fn install(p: &Pkg, rel: &Release, prog: &Progress, on_tick: &dyn Fn()) -> R
             .output()
             .map_err(|e| format!("não consegui extrair ({e})"))?;
         if !st.status.success() {
-            return Err(format!("falha ao extrair: {}", String::from_utf8_lossy(&st.stderr).lines().next().unwrap_or("")));
+            return Err(format!(
+                "falha ao extrair: {}",
+                String::from_utf8_lossy(&st.stderr).lines().next().unwrap_or("")
+            ));
         }
         find_exe(p.id, &dir).ok_or_else(|| "executável não encontrado no pacote".to_string())
     })();
@@ -335,7 +517,8 @@ mod tests {
         let tmp = std::env::temp_dir().join("aurora-store-test");
         let _ = std::fs::remove_dir_all(&tmp);
         std::env::set_var("AURORA_DATA", &tmp);
-        for id in ["eden"] {
+        {
+            let id = "eden";
             let p = PKGS.iter().find(|p| p.id == id).unwrap();
             let rel = fetch_release(p).unwrap();
             println!("{id}: {} {} bytes sha={:?}", rel.tag, rel.size, rel.sha256.is_some());
@@ -351,7 +534,12 @@ mod tests {
     fn all_packages_resolve() {
         for p in PKGS {
             let r = fetch_release(p);
-            println!("{:12} {:?}", p.id, r.as_ref().map(|r| (r.tag.clone(), r.size / 1048576, r.sha256.is_some())));
+            println!(
+                "{:12} {:?}",
+                p.id,
+                r.as_ref()
+                    .map(|r| (r.tag.clone(), r.size / 1048576, r.sha256.is_some()))
+            );
             assert!(r.is_ok(), "{}", p.id);
         }
     }
@@ -364,7 +552,10 @@ mod uninstall_tests {
     #[test]
     fn only_the_emulator_folder_inside_the_store_is_deletable() {
         let e = emus_dir();
-        assert_eq!(managed_root(&e.join("mgba").join("mGBA-0.10.5").join("mGBA.exe")), Some(e.join("mgba")));
+        assert_eq!(
+            managed_root(&e.join("mgba").join("mGBA-0.10.5").join("mGBA.exe")),
+            Some(e.join("mgba"))
+        );
         assert_eq!(managed_root(&e), None);
         assert_eq!(managed_root(Path::new("C:\\Program Files\\PCSX2\\pcsx2-qt.exe")), None);
         assert_eq!(managed_root(Path::new("D:\\PS3\\RPCS3\\rpcs3.exe")), None);

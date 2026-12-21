@@ -95,7 +95,10 @@ fn systems_table_is_consistent() {
 
 #[test]
 fn every_console_the_product_promises_is_there() {
-    for id in ["switch", "ps4", "ps3", "ps2", "psp", "psvita", "x360", "ps1", "gc", "wii", "3ds", "nds", "gba", "snes", "nes", "n64", "genesis", "dc"] {
+    for id in [
+        "switch", "ps4", "ps3", "ps2", "psp", "psvita", "x360", "ps1", "gc", "wii", "3ds", "nds", "gba", "snes", "nes",
+        "n64", "genesis", "dc",
+    ] {
         assert!(systems::by_id(id).is_some(), "console {id} sumiu");
     }
 }
@@ -113,8 +116,16 @@ fn emulator_table_is_consistent() {
             assert_eq!(*p, p.to_lowercase());
         }
         // o nome padrão do executável tem de ser reconhecido na busca automática
-        assert!(emulators::exe_matches(e, &format!("{}.exe", e.id)), "{}.exe não é reconhecido", e.id);
-        assert!(EMUS.iter().all(|o| o.id == e.id || !o.prefixes.contains(&e.id)), "{} confunde com outro", e.id);
+        assert!(
+            emulators::exe_matches(e, &format!("{}.exe", e.id)),
+            "{}.exe não é reconhecido",
+            e.id
+        );
+        assert!(
+            EMUS.iter().all(|o| o.id == e.id || !o.prefixes.contains(&e.id)),
+            "{} confunde com outro",
+            e.id
+        );
     }
     for s in SYSTEMS {
         for e in s.emus {
@@ -131,8 +142,16 @@ fn every_store_emulator_is_a_known_emulator() {
     ids.dedup();
     assert_eq!(ids.len(), n);
     for p in PKGS {
-        assert!(emulators::by_id(p.id).is_some(), "loja tem {} mas o Aurora não sabe abrir", p.id);
-        assert!(!p.icon.is_empty() && !p.name.is_empty() && !p.desc.is_empty(), "{}", p.id);
+        assert!(
+            emulators::by_id(p.id).is_some(),
+            "loja tem {} mas o Aurora não sabe abrir",
+            p.id
+        );
+        assert!(
+            !p.icon.is_empty() && !p.name.is_empty() && !p.desc.is_empty(),
+            "{}",
+            p.id
+        );
         if p.id != "dolphin" {
             assert!(p.repo.contains('/'), "{}: repositório inválido", p.id);
             assert!(!p.want.is_empty(), "{}: sem filtro do arquivo", p.id);
@@ -143,7 +162,14 @@ fn every_store_emulator_is_a_known_emulator() {
     }
     // todo console precisa ter ao menos um emulador instalável (loja) ou o RetroArch
     for s in SYSTEMS {
-        assert!(s.emus.iter().any(|e| *e == "retroarch" || PKGS.iter().any(|p| p.id == *e)) || s.emus.contains(&"yuzu"), "{} sem como instalar", s.id);
+        assert!(
+            s.emus
+                .iter()
+                .any(|e| *e == "retroarch" || PKGS.iter().any(|p| p.id == *e))
+                || s.emus.contains(&"yuzu"),
+            "{} sem como instalar",
+            s.id
+        );
     }
 }
 
@@ -166,7 +192,14 @@ fn exe_detection_ignores_installers_and_tools() {
 fn args_of(emu: &str, sys: &str, fullscreen: bool) -> Vec<String> {
     let e = emulators::by_id(emu).unwrap();
     let s = systems::by_id(sys).unwrap();
-    let cmd = emulators::build_command(Path::new("C:/x/emu.exe"), e, s, Path::new("C:/roms/jogo.iso"), fullscreen).unwrap();
+    let cmd = emulators::build_command(
+        Path::new("C:/x/emu.exe"),
+        e,
+        s,
+        Path::new("C:/roms/jogo.iso"),
+        fullscreen,
+    )
+    .unwrap();
     cmd.get_args().map(|a| a.to_string_lossy().to_string()).collect()
 }
 
@@ -179,7 +212,11 @@ fn every_launch_passes_the_game_and_never_panics() {
             }
             for fs in [true, false] {
                 let a = args_of(id, s.id, fs);
-                assert!(a.iter().any(|x| x.ends_with("jogo.iso")), "{id}/{}: jogo não foi passado: {a:?}", s.id);
+                assert!(
+                    a.iter().any(|x| x.ends_with("jogo.iso")),
+                    "{id}/{}: jogo não foi passado: {a:?}",
+                    s.id
+                );
             }
         }
     }
@@ -194,8 +231,16 @@ fn fullscreen_flag_is_only_sent_when_wanted() {
         let sys = SYSTEMS.iter().find(|s| s.emus.contains(&e.id)).unwrap().id;
         let on = args_of(e.id, sys, true);
         let off = args_of(e.id, sys, false);
-        assert!(e.fs_args.iter().all(|f| on.iter().any(|a| a == f)), "{}: tela cheia não enviada", e.id);
-        assert!(!off.iter().any(|a| a == e.fs_args.last().unwrap()), "{}: tela cheia enviada sem pedir", e.id);
+        assert!(
+            e.fs_args.iter().all(|f| on.iter().any(|a| a == f)),
+            "{}: tela cheia não enviada",
+            e.id
+        );
+        assert!(
+            !off.iter().any(|a| a == e.fs_args.last().unwrap()),
+            "{}: tela cheia enviada sem pedir",
+            e.id
+        );
     }
 }
 
@@ -203,12 +248,28 @@ fn fullscreen_flag_is_only_sent_when_wanted() {
 fn emulators_are_started_without_asking_the_user_anything() {
     // Regra do produto: nenhum aviso ou janela do emulador pode aparecer. Estes argumentos evitam as conhecidas.
     let d = args_of("dolphin", "gc", true).join(" ");
-    for must in ["Dolphin.Analytics.PermissionAsked=True", "Dolphin.Analytics.Enabled=False", "Dolphin.Interface.ConfirmStop=False", "Dolphin.Interface.UsePanicHandlers=False", "-b", "-e"] {
+    for must in [
+        "Dolphin.Analytics.PermissionAsked=True",
+        "Dolphin.Analytics.Enabled=False",
+        "Dolphin.Interface.ConfirmStop=False",
+        "Dolphin.Interface.UsePanicHandlers=False",
+        "-b",
+        "-e",
+    ] {
         assert!(d.contains(must), "Dolphin sem {must}: {d}");
     }
-    assert!(args_of("rpcs3", "ps3", true).contains(&"--no-gui".to_string()), "RPCS3 abriria a janela principal");
-    assert!(args_of("pcsx2", "ps2", true).contains(&"-batch".to_string()), "PCSX2 sem -batch");
-    assert!(args_of("duckstation", "ps1", true).contains(&"-batch".to_string()), "DuckStation sem -batch");
+    assert!(
+        args_of("rpcs3", "ps3", true).contains(&"--no-gui".to_string()),
+        "RPCS3 abriria a janela principal"
+    );
+    assert!(
+        args_of("pcsx2", "ps2", true).contains(&"-batch".to_string()),
+        "PCSX2 sem -batch"
+    );
+    assert!(
+        args_of("duckstation", "ps1", true).contains(&"-batch".to_string()),
+        "DuckStation sem -batch"
+    );
     // a rom vem depois de "--" nos emuladores Qt (nomes de arquivo nunca viram opção)
     for (e, s) in [("pcsx2", "ps2"), ("duckstation", "ps1")] {
         let a = args_of(e, s, true);
@@ -221,7 +282,14 @@ fn emulators_are_started_without_asking_the_user_anything() {
 fn retroarch_without_a_core_explains_what_is_missing() {
     let e = emulators::by_id("retroarch").unwrap();
     let s = systems::by_id("snes").unwrap();
-    let err = emulators::build_command(Path::new("C:/nao/existe/retroarch.exe"), e, s, Path::new("C:/x.sfc"), true).err().expect("deveria falhar");
+    let err = emulators::build_command(
+        Path::new("C:/nao/existe/retroarch.exe"),
+        e,
+        s,
+        Path::new("C:/x.sfc"),
+        true,
+    )
+    .expect_err("deveria falhar");
     assert!(err.contains("core") && err.contains("Super Nintendo"), "{err}");
 }
 
@@ -261,7 +329,10 @@ fn disc_images_are_ambiguous_but_roms_are_not() {
     assert_eq!(systems::candidates("gba").len(), 1);
     assert_eq!(systems::candidates("nsp")[0].id, "switch");
     assert!(systems::candidates("txt").is_empty());
-    assert!(systems::candidates("ISO").is_empty(), "extensões chegam sempre em minúscula");
+    assert!(
+        systems::candidates("ISO").is_empty(),
+        "extensões chegam sempre em minúscula"
+    );
 }
 
 // ───────────────────────── biblioteca ─────────────────────────
@@ -270,7 +341,10 @@ fn disc_images_are_ambiguous_but_roms_are_not() {
 fn titles_are_cleaned_for_display() {
     assert_eq!(library::clean_title("Super Mario World (USA) [!]"), "Super Mario World");
     assert_eq!(library::clean_title("Game_Name_(Europe)"), "Game Name");
-    assert_eq!(library::clean_title("Zelda - Link's Awakening [b1]"), "Zelda - Link's Awakening");
+    assert_eq!(
+        library::clean_title("Zelda - Link's Awakening [b1]"),
+        "Zelda - Link's Awakening"
+    );
     assert_eq!(library::clean_title("Sem Marcas"), "Sem Marcas");
     assert_eq!(library::clean_title("[Só Colchete]"), "[Só Colchete]"); // nunca devolve vazio
 }
@@ -292,7 +366,10 @@ fn sfo_reader_handles_good_and_bad_files() {
     assert_eq!(library::sfo_get(&f, "TITLE").as_deref(), Some("Gravity Rush™"));
     assert_eq!(library::sfo_get(&f, "OUTRO"), None);
     assert_eq!(library::sfo_get(b"", "TITLE"), None);
-    assert_eq!(library::sfo_get(b"nao e um sfo, so lixo com mais de 20 bytes", "TITLE"), None);
+    assert_eq!(
+        library::sfo_get(b"nao e um sfo, so lixo com mais de 20 bytes", "TITLE"),
+        None
+    );
     assert_eq!(library::sfo_get(&f[..30], "TITLE"), None); // truncado: não pode dar pânico
     assert_eq!(library::sfo_get(&f[..f.len() - 5], "TITLE_ID"), None); // dados cortados
 }
@@ -315,20 +392,36 @@ fn scan_finds_every_kind_of_game_and_ignores_the_rest() {
     t.file("Genesis/Sonic 2.md", &sonic);
     // pasta de PS Vita (dump decifrado) com título e código PCS...
     t.file("PSVITA/PCSA11111/eboot.bin", b"SCE\0");
-    t.file("PSVITA/PCSA11111/sce_sys/param.sfo", &sfo(&[("TITLE", "Jogo de Vita"), ("TITLE_ID", "PCSA11111")]));
+    t.file(
+        "PSVITA/PCSA11111/sce_sys/param.sfo",
+        &sfo(&[("TITLE", "Jogo de Vita"), ("TITLE_ID", "PCSA11111")]),
+    );
     // pasta de PS3
-    t.file("PS3/Jogo PS3/PS3_GAME/PARAM.SFO", &sfo(&[("TITLE", "Jogo de PS3"), ("TITLE_ID", "BLUS00001")]));
+    t.file(
+        "PS3/Jogo PS3/PS3_GAME/PARAM.SFO",
+        &sfo(&[("TITLE", "Jogo de PS3"), ("TITLE_ID", "BLUS00001")]),
+    );
     t.file("PS3/Jogo PS3/PS3_GAME/USRDIR/EBOOT.BIN", b"x");
     // pasta de PS4
     t.file("PS4/CUSA00001/eboot.bin", b"x");
-    t.file("PS4/CUSA00001/sce_sys/param.sfo", &sfo(&[("TITLE", "Jogo de PS4"), ("TITLE_ID", "CUSA00001")]));
+    t.file(
+        "PS4/CUSA00001/sce_sys/param.sfo",
+        &sfo(&[("TITLE", "Jogo de PS4"), ("TITLE_ID", "CUSA00001")]),
+    );
     // pastas que nunca são varridas
     t.file("bios/scph1001.bin", b"x");
     t.file("PS3/dev_hdd0/game/lixo.nsp", b"x");
     t.file("emulators/rpcs3/jogo.gba", b"x");
 
-    let games = library::scan(&[t.0.clone()], &[]);
-    let by = |title: &str| games.iter().find(|g| g.title == title).unwrap_or_else(|| panic!("faltou {title}; achei {:?}", games.iter().map(|g| (&g.title, &g.system)).collect::<Vec<_>>()));
+    let games = library::scan(std::slice::from_ref(&t.0), &[]);
+    let by = |title: &str| {
+        games.iter().find(|g| g.title == title).unwrap_or_else(|| {
+            panic!(
+                "faltou {title}; achei {:?}",
+                games.iter().map(|g| (&g.title, &g.system)).collect::<Vec<_>>()
+            )
+        })
+    };
     assert_eq!(by("Pokemon").system, "gba");
     assert_eq!(by("Super Mario World").system, "snes");
     assert_eq!(by("Zelda").system, "switch");
@@ -338,10 +431,25 @@ fn scan_finds_every_kind_of_game_and_ignores_the_rest() {
     assert_eq!(by("Jogo de Vita").system, "psvita");
     assert_eq!(by("Jogo de PS3").system, "ps3");
     assert_eq!(by("Jogo de PS4").system, "ps4");
-    assert!(!games.iter().any(|g| g.title.contains("Update") || g.title.contains("DLC")), "update/DLC viraram jogo");
-    assert!(!games.iter().any(|g| g.title == "Sonic"), "arquivo .md sem SEGA virou jogo");
-    assert!(!games.iter().any(|g| g.path.to_string_lossy().contains("emulators") || g.path.to_string_lossy().contains("dev_hdd0")));
-    assert_eq!(games.len(), 9, "{:?}", games.iter().map(|g| &g.title).collect::<Vec<_>>());
+    assert!(
+        !games
+            .iter()
+            .any(|g| g.title.contains("Update") || g.title.contains("DLC")),
+        "update/DLC viraram jogo"
+    );
+    assert!(
+        !games.iter().any(|g| g.title == "Sonic"),
+        "arquivo .md sem SEGA virou jogo"
+    );
+    assert!(!games
+        .iter()
+        .any(|g| g.path.to_string_lossy().contains("emulators") || g.path.to_string_lossy().contains("dev_hdd0")));
+    assert_eq!(
+        games.len(),
+        9,
+        "{:?}",
+        games.iter().map(|g| &g.title).collect::<Vec<_>>()
+    );
     // ordenado por título, sem diferenciar maiúsculas
     let titles: Vec<String> = games.iter().map(|g| g.title.to_lowercase()).collect();
     let mut sorted = titles.clone();
@@ -353,7 +461,7 @@ fn scan_finds_every_kind_of_game_and_ignores_the_rest() {
 fn rescan_keeps_favorites_history_and_manual_choices() {
     let t = Tmp::new("rescan");
     let rom = t.file("GBA/Jogo.gba", b"rom");
-    let first = library::scan(&[t.0.clone()], &[]);
+    let first = library::scan(std::slice::from_ref(&t.0), &[]);
     assert_eq!(first.len(), 1);
     let mut g: Game = first[0].clone();
     g.favorite = true;
@@ -362,7 +470,7 @@ fn rescan_keeps_favorites_history_and_manual_choices() {
     g.hidden = true;
     g.sys_locked = true;
     g.system = "nes".into();
-    let again = library::scan(&[t.0.clone()], &[g]);
+    let again = library::scan(std::slice::from_ref(&t.0), &[g]);
     assert_eq!(again.len(), 1);
     assert_eq!(again[0].path, rom);
     assert!(again[0].favorite && again[0].hidden && again[0].sys_locked);
@@ -374,7 +482,20 @@ fn rescan_keeps_favorites_history_and_manual_choices() {
 fn a_ps4_game_launches_through_its_eboot() {
     let t = Tmp::new("ps4");
     t.file("CUSA1/eboot.bin", b"x");
-    let g = Game { id: "1".into(), path: t.0.join("CUSA1"), title: "x".into(), system: "ps4".into(), local_cover: None, favorite: false, last_played: 0, play_secs: 0, gfx: None, sys_locked: false, hidden: false, cloud_off: false };
+    let g = Game {
+        id: "1".into(),
+        path: t.0.join("CUSA1"),
+        title: "x".into(),
+        system: "ps4".into(),
+        local_cover: None,
+        favorite: false,
+        last_played: 0,
+        play_secs: 0,
+        gfx: None,
+        sys_locked: false,
+        hidden: false,
+        cloud_off: false,
+    };
     assert!(g.launch_path().ends_with("eboot.bin"));
     let mut other = g.clone();
     other.system = "ps3".into();
@@ -436,7 +557,10 @@ fn a_profile_can_only_be_on_one_controller() {
     let mut c = Config::default();
     c.set_player(0, "Ana");
     c.set_player(1, "Bia");
-    assert_eq!((c.player(0), c.player(1), c.player(2)), (Some("Ana"), Some("Bia"), None));
+    assert_eq!(
+        (c.player(0), c.player(1), c.player(2)),
+        (Some("Ana"), Some("Bia"), None)
+    );
     c.set_player(1, "Ana"); // Ana muda para o controle 2: sai do 1
     assert_eq!((c.player(0), c.player(1)), (None, Some("Ana")));
     assert_eq!(c.players, vec!["Ana".to_string(), "Bia".to_string()]);
@@ -456,7 +580,11 @@ fn a_manual_emulator_path_wins_but_only_if_the_file_exists() {
     c.emu_manual.insert("rpcs3".into(), manual.to_string_lossy().into());
     assert_eq!(c.emu_path("rpcs3"), Some(manual.clone()));
     std::fs::remove_file(&manual).unwrap();
-    assert_eq!(c.emu_path("rpcs3"), Some(auto), "caminho manual apagado deve cair para o detectado");
+    assert_eq!(
+        c.emu_path("rpcs3"),
+        Some(auto),
+        "caminho manual apagado deve cair para o detectado"
+    );
     assert_eq!(c.emu_path("dolphin"), None);
 }
 
@@ -480,13 +608,19 @@ fn version_comparison() {
 fn installer_version_matches_the_program_version() {
     let ps1 = include_str!("../installer/install.ps1");
     let want = format!("DisplayVersion='{}'", env!("CARGO_PKG_VERSION"));
-    assert!(ps1.contains(&want), "installer/install.ps1 deveria ter {want} (versão do Cargo.toml)");
+    assert!(
+        ps1.contains(&want),
+        "installer/install.ps1 deveria ter {want} (versão do Cargo.toml)"
+    );
 }
 
 #[test]
 fn installer_scripts_are_utf8_with_bom_so_accents_survive() {
     // sem BOM o Windows PowerShell 5 lê como ANSI e mostra "instalaÃ§Ã£o"
-    for (name, bytes) in [("install.ps1", &include_bytes!("../installer/install.ps1")[..]), ("uninstall.ps1", &include_bytes!("../installer/uninstall.ps1")[..])] {
+    for (name, bytes) in [
+        ("install.ps1", &include_bytes!("../installer/install.ps1")[..]),
+        ("uninstall.ps1", &include_bytes!("../installer/uninstall.ps1")[..]),
+    ] {
         assert_eq!(&bytes[..3], &[0xEF, 0xBB, 0xBF], "{name} sem BOM UTF-8");
     }
 }
@@ -494,13 +628,19 @@ fn installer_scripts_are_utf8_with_bom_so_accents_survive() {
 #[test]
 fn installer_explains_when_the_antivirus_blocks_it() {
     let ps1 = include_str!("../installer/install.ps1");
-    assert!(ps1.to_lowercase().contains("virus"), "a mensagem amigável sobre o antivírus sumiu");
+    assert!(
+        ps1.to_lowercase().contains("virus"),
+        "a mensagem amigável sobre o antivírus sumiu"
+    );
 }
 
 #[test]
 fn release_build_is_small_and_has_an_icon() {
     let toml = include_str!("../Cargo.toml");
-    assert!(toml.contains("panic = \"abort\"") && toml.contains("lto"), "perfil release otimizado alterado");
+    assert!(
+        toml.contains("panic = \"abort\"") && toml.contains("lto"),
+        "perfil release otimizado alterado"
+    );
     assert!(include_bytes!("../assets/icon256.png").len() > 1000);
 }
 
@@ -514,22 +654,42 @@ fn mute_flag_exists_for_silent_runs() {
 
 fn vita_dump(t: &Tmp, rel: &str, id: &str) {
     t.file(&format!("{rel}/eboot.bin"), b"SCE\0");
-    t.file(&format!("{rel}/sce_sys/param.sfo"), &sfo(&[("TITLE", "GRAVITY RUSH"), ("TITLE_ID", id)]));
+    t.file(
+        &format!("{rel}/sce_sys/param.sfo"),
+        &sfo(&[("TITLE", "GRAVITY RUSH"), ("TITLE_ID", id)]),
+    );
 }
 
 #[test]
 fn the_same_vita_game_in_two_files_shows_up_once() {
     let t = Tmp::new("vitadup");
-    vita_dump(&t, "PSVITA/GRAVITY RUSH/GRAVITY RUSH (PCSA00011)/app/PCSA00011", "PCSA00011");
+    vita_dump(
+        &t,
+        "PSVITA/GRAVITY RUSH/GRAVITY RUSH (PCSA00011)/app/PCSA00011",
+        "PCSA00011",
+    );
     // a outra cópia: arquivo .vpk com o mesmo jogo (zip com eboot.bin e sce_sys)
     let src = t.0.join("vpksrc");
     vita_dump(&t, "vpksrc", "PCSF00024");
     let vpk = t.0.join("PSVITA/GRAVITY RUSH/GRAVITY RUSH (PCSF00024).vpk");
-    assert!(crate::archives::tar().args(["--format", "zip", "-cf"]).arg(&vpk).arg("-C").arg(&src).args(["eboot.bin", "sce_sys"]).status().unwrap().success());
+    assert!(crate::archives::tar()
+        .args(["--format", "zip", "-cf"])
+        .arg(&vpk)
+        .arg("-C")
+        .arg(&src)
+        .args(["eboot.bin", "sce_sys"])
+        .status()
+        .unwrap()
+        .success());
     std::fs::remove_dir_all(&src).unwrap();
     let games = library::scan(&[t.0.join("PSVITA")], &[]);
     let vita: Vec<&Game> = games.iter().filter(|g| g.system == "psvita").collect();
-    assert_eq!(vita.len(), 1, "Gravity Rush duplicado: {:?}", vita.iter().map(|g| &g.path).collect::<Vec<_>>());
+    assert_eq!(
+        vita.len(),
+        1,
+        "Gravity Rush duplicado: {:?}",
+        vita.iter().map(|g| &g.path).collect::<Vec<_>>()
+    );
     assert!(vita[0].path.is_dir(), "deveria valer a pasta extraída, não o .vpk");
 }
 
@@ -539,7 +699,20 @@ fn deduping_keeps_the_best_copy_and_the_users_progress() {
     vita_dump(&t, "a/Jogo", "PCSA00001");
     let dir = t.0.join("a/Jogo");
     let vpk = t.file("a/Jogo.vpk", b"x");
-    let mk = |path: PathBuf, title: &str, sys: &str| Game { id: library::game_id(&path), path, title: title.into(), system: sys.into(), local_cover: None, favorite: false, last_played: 0, play_secs: 0, gfx: None, sys_locked: false, hidden: false, cloud_off: false };
+    let mk = |path: PathBuf, title: &str, sys: &str| Game {
+        id: library::game_id(&path),
+        path,
+        title: title.into(),
+        system: sys.into(),
+        local_cover: None,
+        favorite: false,
+        last_played: 0,
+        play_secs: 0,
+        gfx: None,
+        sys_locked: false,
+        hidden: false,
+        cloud_off: false,
+    };
     let mut a = mk(vpk.clone(), "Jogo", "psvita");
     a.favorite = true;
     a.play_secs = 900;
@@ -551,13 +724,29 @@ fn deduping_keeps_the_best_copy_and_the_users_progress() {
     assert_eq!(v.len(), 2);
     let vita = v.iter().find(|g| g.system == "psvita").unwrap();
     assert_eq!(vita.path, dir);
-    assert!(vita.favorite && vita.play_secs == 900 && vita.last_played == 50, "perdeu favorito/horas");
+    assert!(
+        vita.favorite && vita.play_secs == 900 && vita.last_played == 50,
+        "perdeu favorito/horas"
+    );
     assert!(v.iter().any(|g| g.system == "gba"));
 }
 
 #[test]
 fn different_vita_games_are_never_merged() {
-    let mk = |t: &str| Game { id: t.into(), path: PathBuf::from(format!("D:/x/{t}.vpk")), title: t.into(), system: "psvita".into(), local_cover: None, favorite: false, last_played: 0, play_secs: 0, gfx: None, sys_locked: false, hidden: false, cloud_off: false };
+    let mk = |t: &str| Game {
+        id: t.into(),
+        path: PathBuf::from(format!("D:/x/{t}.vpk")),
+        title: t.into(),
+        system: "psvita".into(),
+        local_cover: None,
+        favorite: false,
+        last_played: 0,
+        play_secs: 0,
+        gfx: None,
+        sys_locked: false,
+        hidden: false,
+        cloud_off: false,
+    };
     let mut v = vec![mk("Gravity Rush"), mk("Gravity Rush 2"), mk("Persona 4 Golden")];
     library::dedupe_vita(&mut v);
     assert_eq!(v.len(), 3);

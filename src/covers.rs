@@ -21,7 +21,14 @@ pub struct Job {
 impl Job {
     pub fn from_game(g: &Game) -> Job {
         // (a capa de caixa vale para qualquer console; ver queue_covers)
-        Job { id: g.id.clone(), title: g.title.clone(), stem: g.stem(), thumbs: g.sys().thumbs, local: g.local_cover.clone(), ps3: (g.system == "ps3").then(|| g.clone()) }
+        Job {
+            id: g.id.clone(),
+            title: g.title.clone(),
+            stem: g.stem(),
+            thumbs: g.sys().thumbs,
+            local: g.local_cover.clone(),
+            ps3: (g.system == "ps3").then(|| g.clone()),
+        }
     }
 }
 
@@ -61,10 +68,15 @@ fn normalize(s: &str) -> String {
 
 fn region_score(name: &str) -> i32 {
     let l = name.to_lowercase();
-    if l.contains("(usa") || l.contains("(world") { 3 }
-    else if l.contains("(europe") { 2 }
-    else if l.contains("(japan") { 1 }
-    else { 0 }
+    if l.contains("(usa") || l.contains("(world") {
+        3
+    } else if l.contains("(europe") {
+        2
+    } else if l.contains("(japan") {
+        1
+    } else {
+        0
+    }
 }
 
 fn build_index(names: Vec<String>) -> Index {
@@ -76,7 +88,12 @@ fn build_index(names: Vec<String>) -> Index {
             tokens.sort();
             tokens.dedup();
             let region = region_score(&n);
-            Entry { name: n, norm, tokens, region }
+            Entry {
+                name: n,
+                norm,
+                tokens,
+                region,
+            }
         })
         .collect()
 }
@@ -97,7 +114,11 @@ fn best_match<'a>(queries: &[&str], idx: &'a Index) -> Option<&'a Entry> {
         if sq.is_empty() {
             continue;
         }
-        if let Some(e) = idx.iter().filter(|e| e.norm.replace(' ', "") == sq).max_by_key(|e| e.region) {
+        if let Some(e) = idx
+            .iter()
+            .filter(|e| e.norm.replace(' ', "") == sq)
+            .max_by_key(|e| e.region)
+        {
             return Some(e);
         }
     }
@@ -119,12 +140,20 @@ fn best_match<'a>(queries: &[&str], idx: &'a Index) -> Option<&'a Entry> {
             }
             score += e.region as f32 * 0.01;
             // números (e algarismos romanos) precisam coincidir: "III" não é "II"
-            let nums = |ts: &[&str]| -> Vec<String> { let mut v: Vec<String> = ts.iter().filter(|t| t.chars().all(|c| c.is_ascii_digit()) || is_roman(t)).map(|t| t.to_string()).collect(); v.sort(); v };
+            let nums = |ts: &[&str]| -> Vec<String> {
+                let mut v: Vec<String> = ts
+                    .iter()
+                    .filter(|t| t.chars().all(|c| c.is_ascii_digit()) || is_roman(t))
+                    .map(|t| t.to_string())
+                    .collect();
+                v.sort();
+                v
+            };
             let et: Vec<&str> = e.tokens.iter().map(|x| x.as_str()).collect();
             if nums(&qt) != nums(&et) {
                 continue;
             }
-            if score >= 0.72 && best.map_or(true, |(_, s)| score > s) {
+            if score >= 0.72 && best.is_none_or(|(_, s)| score > s) {
                 best = Some((e, score));
             }
         }
@@ -164,7 +193,11 @@ fn fetch_index(ag: &ureq::Agent, thumb: &str) -> Option<Index> {
     let repo = repo_name(thumb);
     let cache = paths::index_dir().join(format!("{repo}.txt"));
     if let Ok(meta) = std::fs::metadata(&cache) {
-        let fresh = meta.modified().ok().and_then(|m| m.elapsed().ok()).map_or(false, |a| a < Duration::from_secs(30 * 86400));
+        let fresh = meta
+            .modified()
+            .ok()
+            .and_then(|m| m.elapsed().ok())
+            .is_some_and(|a| a < Duration::from_secs(30 * 86400));
         if fresh {
             if let Ok(s) = std::fs::read_to_string(&cache) {
                 let names: Vec<String> = s.lines().map(|l| l.to_string()).collect();
@@ -178,7 +211,11 @@ fn fetch_index(ag: &ureq::Agent, thumb: &str) -> Option<Index> {
     let own = format!("https://raw.githubusercontent.com/josiasmartins/aurora-launcher/main/covers-index/{repo}.txt");
     if let Ok(r) = ag.get(&own).call() {
         if let Ok(text) = r.into_string() {
-            let names: Vec<String> = text.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
+            let names: Vec<String> = text
+                .lines()
+                .map(|l| l.trim().to_string())
+                .filter(|l| !l.is_empty())
+                .collect();
             if names.len() > 20 {
                 let _ = std::fs::write(&cache, names.join("\n"));
                 return Some(build_index(names));
@@ -215,7 +252,8 @@ fn fetch_index(ag: &ureq::Agent, thumb: &str) -> Option<Index> {
 fn symlink_target(b: &[u8]) -> Option<String> {
     let t = std::str::from_utf8(b).ok()?.trim();
     let name = t.strip_suffix(".png")?;
-    (b.len() < 300 && !t.contains('\n') && !name.is_empty()).then(|| name.rsplit('/').next().unwrap_or(name).to_string())
+    (b.len() < 300 && !t.contains('\n') && !name.is_empty())
+        .then(|| name.rsplit('/').next().unwrap_or(name).to_string())
 }
 
 fn download(ag: &ureq::Agent, thumb: &str, name: &str) -> Option<Vec<u8>> {
@@ -225,8 +263,15 @@ fn download(ag: &ureq::Agent, thumb: &str, name: &str) -> Option<Vec<u8>> {
 fn download_depth(ag: &ureq::Agent, thumb: &str, name: &str, depth: u8) -> Option<Vec<u8>> {
     let repo = repo_name(thumb);
     let urls = [
-        format!("https://raw.githubusercontent.com/libretro-thumbnails/{repo}/master/Named_Boxarts/{}.png", pct(name)),
-        format!("https://thumbnails.libretro.com/{}/Named_Boxarts/{}.png", pct(thumb), pct(name)),
+        format!(
+            "https://raw.githubusercontent.com/libretro-thumbnails/{repo}/master/Named_Boxarts/{}.png",
+            pct(name)
+        ),
+        format!(
+            "https://thumbnails.libretro.com/{}/Named_Boxarts/{}.png",
+            pct(thumb),
+            pct(name)
+        ),
     ];
     for u in urls {
         if let Ok(r) = ag.get(&u).call() {
@@ -250,7 +295,9 @@ fn download_depth(ag: &ureq::Agent, thumb: &str, name: &str, depth: u8) -> Optio
 }
 
 fn save_resized(bytes: &[u8], id: &str) -> bool {
-    let Ok(img) = image::load_from_memory(bytes) else { return false };
+    let Ok(img) = image::load_from_memory(bytes) else {
+        return false;
+    };
     let img = img.thumbnail(400, 440);
     let mut rgba = img.to_rgba8();
     for p in rgba.pixels_mut() {
@@ -260,7 +307,9 @@ fn save_resized(bytes: &[u8], id: &str) -> bool {
         }
     }
     let rgb = image::DynamicImage::ImageRgba8(rgba).to_rgb8();
-    let Ok(file) = std::fs::File::create(paths::cover_file(id)) else { return false };
+    let Ok(file) = std::fs::File::create(paths::cover_file(id)) else {
+        return false;
+    };
     let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(std::io::BufWriter::new(file), 90);
     enc.encode_image(&rgb).is_ok()
 }
@@ -270,11 +319,20 @@ const LB_BASE: &str = "https://raw.githubusercontent.com/xenia-manager/database/
 /// Xbox 360: o libretro quase não tem capas. Usa a base do projeto Xenia Manager (capas do LaunchBox).
 fn x360_cover(ag: &ureq::Agent, job: &Job) -> Option<Vec<u8>> {
     let cache = paths::index_dir().join("launchbox_x360.json");
-    let fresh = std::fs::metadata(&cache).ok().and_then(|m| m.modified().ok()).and_then(|m| m.elapsed().ok()).map_or(false, |a| a < Duration::from_secs(30 * 86400));
+    let fresh = std::fs::metadata(&cache)
+        .ok()
+        .and_then(|m| m.modified().ok())
+        .and_then(|m| m.elapsed().ok())
+        .is_some_and(|a| a < Duration::from_secs(30 * 86400));
     let text = match fresh.then(|| std::fs::read_to_string(&cache).ok()).flatten() {
         Some(t) => t,
         None => {
-            let t = ag.get(&format!("{LB_BASE}/search.json")).call().ok()?.into_string().ok()?;
+            let t = ag
+                .get(&format!("{LB_BASE}/search.json"))
+                .call()
+                .ok()?
+                .into_string()
+                .ok()?;
             let _ = std::fs::write(&cache, &t);
             t
         }
@@ -291,7 +349,12 @@ fn x360_cover(ag: &ureq::Agent, job: &Job) -> Option<Vec<u8>> {
     if !id.chars().all(|c| c.is_ascii_digit()) {
         return None;
     }
-    let info: serde_json::Value = ag.get(&format!("{LB_BASE}/titles/{id}/info.json")).call().ok()?.into_json().ok()?;
+    let info: serde_json::Value = ag
+        .get(&format!("{LB_BASE}/titles/{id}/info.json"))
+        .call()
+        .ok()?
+        .into_json()
+        .ok()?;
     let mut fronts: Vec<(&str, &str)> = info["Artwork"]["Box"]["Front"]
         .as_array()?
         .iter()
@@ -304,7 +367,12 @@ fn x360_cover(ag: &ureq::Agent, job: &Job) -> Option<Vec<u8>> {
         _ => 3,
     });
     for (_, url) in fronts.into_iter().take(3) {
-        let Some(path) = url.strip_prefix("http://images.launchbox-app.com/").or_else(|| url.strip_prefix("https://images.launchbox-app.com/")) else { continue };
+        let Some(path) = url
+            .strip_prefix("http://images.launchbox-app.com/")
+            .or_else(|| url.strip_prefix("https://images.launchbox-app.com/"))
+        else {
+            continue;
+        };
         if let Ok(r) = ag.get(&format!("https://images.launchbox-app.com/{path}")).call() {
             let mut buf = vec![];
             use std::io::Read;
@@ -337,10 +405,17 @@ fn ps3_cover(code: &str) -> Option<Vec<u8>> {
     };
     let mut regions = vec![own];
     regions.extend(["US", "EN", "PT"].iter().filter(|r| **r != own));
-    let ag = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(10)).timeout(Duration::from_secs(120)).user_agent("Aurora-Launcher/1.0").build();
+    let ag = ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(10))
+        .timeout(Duration::from_secs(120))
+        .user_agent("Aurora-Launcher/1.0")
+        .build();
     for region in regions {
         for kind in ["coverM", "cover"] {
-            let r = match ag.get(&format!("https://art.gametdb.com/ps3/{kind}/{region}/{code}.jpg")).call() {
+            let r = match ag
+                .get(&format!("https://art.gametdb.com/ps3/{kind}/{region}/{code}.jpg"))
+                .call()
+            {
                 Ok(r) => r,
                 Err(ureq::Error::Status(..)) => continue, // não tem nessa região
                 Err(_) => return None,                    // servidor fora do ar: não insiste
@@ -385,10 +460,15 @@ fn process(ag: &ureq::Agent, indexes: &Indexes, job: &Job) -> bool {
             static FAILED_AT: Mutex<Option<HashMap<String, std::time::Instant>>> = Mutex::new(None);
             let mut fails = FAILED_AT.lock().unwrap();
             let fails = fails.get_or_insert_with(HashMap::new);
-            if g.get(*thumb).map_or(false, |v| v.is_none()) && fails.get(*thumb).map_or(true, |t| t.elapsed() > Duration::from_secs(120)) {
+            if g.get(*thumb).is_some_and(|v| v.is_none())
+                && fails.get(*thumb).is_none_or(|t| t.elapsed() > Duration::from_secs(120))
+            {
                 g.remove(*thumb);
             }
-            let entry = g.entry(thumb.to_string()).or_insert_with(|| fetch_index(ag, thumb).map(Arc::new)).clone();
+            let entry = g
+                .entry(thumb.to_string())
+                .or_insert_with(|| fetch_index(ag, thumb).map(Arc::new))
+                .clone();
             if entry.is_none() {
                 fails.entry(thumb.to_string()).or_insert_with(std::time::Instant::now);
             } else {
@@ -405,7 +485,16 @@ fn process(ag: &ureq::Agent, indexes: &Indexes, job: &Job) -> bool {
         } else {
             names.push(job.stem.clone());
             // sem o índice (a API do GitHub limita 60 pedidos por hora): tenta as regiões mais comuns
-            for r in ["USA", "USA, Europe", "USA, Australia", "World", "Europe", "Japan", "Japan, USA", "Europe, Australia"] {
+            for r in [
+                "USA",
+                "USA, Europe",
+                "USA, Australia",
+                "World",
+                "Europe",
+                "Japan",
+                "Japan, USA",
+                "Europe, Australia",
+            ] {
                 names.push(format!("{} ({r})", job.title));
             }
         }
@@ -477,10 +566,18 @@ impl Downloader {
     }
     pub fn enqueue(&self, job: Job) {
         // PS3 sem capa nenhuma: o ícone de dentro do jogo aparece na hora, sem esperar o servidor
-        if job.ps3.is_some() && !paths::cover_file(&job.id).is_file() {
-            if job.local.as_ref().and_then(|l| std::fs::read(l).ok()).map_or(false, |b| save_resized(&b, &job.id)) {
-                let _ = self.events.send(CoverEvent { id: job.id.clone(), ok: true });
-            }
+        if job.ps3.is_some()
+            && !paths::cover_file(&job.id).is_file()
+            && job
+                .local
+                .as_ref()
+                .and_then(|l| std::fs::read(l).ok())
+                .is_some_and(|b| save_resized(&b, &job.id))
+        {
+            let _ = self.events.send(CoverEvent {
+                id: job.id.clone(),
+                ok: true,
+            });
         }
         let queue = if job.ps3.is_some() { &self.ps3 } else { &self.tx };
         let _ = queue.send(job);
@@ -524,7 +621,10 @@ mod tests {
 
     #[test]
     fn joined_words_match() {
-        let idx = build_index(vec!["Dragon Ball Z - Budokai Tenkaichi 3 (USA) (En,Ja)".into(), "Dragon Ball Z - Budokai Tenkaichi 2 (USA)".into()]);
+        let idx = build_index(vec![
+            "Dragon Ball Z - Budokai Tenkaichi 3 (USA) (En,Ja)".into(),
+            "Dragon Ball Z - Budokai Tenkaichi 2 (USA)".into(),
+        ]);
         let m = best_match(&["DragonBall Z - Budokai Tenkaichi 3"], &idx).unwrap();
         assert!(m.name.contains("Tenkaichi 3"));
     }
@@ -532,7 +632,10 @@ mod tests {
     #[test]
     fn follows_shortcut_covers() {
         let t = b"Naruto Shippuden - Ultimate Ninja Impact (Europe) (En,Fr,De,Es,It).png";
-        assert_eq!(symlink_target(t).unwrap(), "Naruto Shippuden - Ultimate Ninja Impact (Europe) (En,Fr,De,Es,It)");
+        assert_eq!(
+            symlink_target(t).unwrap(),
+            "Naruto Shippuden - Ultimate Ninja Impact (Europe) (En,Fr,De,Es,It)"
+        );
         assert!(symlink_target(&[0x89, b'P', b'N', b'G', 0, 1, 2]).is_none());
         assert!(symlink_target(b"").is_none());
     }
@@ -560,7 +663,14 @@ mod tests {
     #[ignore]
     fn real_x360_covers() {
         for t in ["Forza Horizon 2", "Dante's Inferno"] {
-            let job = Job { id: "teste".into(), title: t.into(), stem: format!("{t} (USA) (En,Fr,Es)"), thumbs: &["Microsoft - Xbox 360"], local: None, ps3: None };
+            let job = Job {
+                id: "teste".into(),
+                title: t.into(),
+                stem: format!("{t} (USA) (En,Fr,Es)"),
+                thumbs: &["Microsoft - Xbox 360"],
+                local: None,
+                ps3: None,
+            };
             let b = x360_cover(&agent(), &job).expect(t);
             let img = image::load_from_memory(&b).unwrap();
             println!("{t}: {}x{}", img.width(), img.height());
@@ -572,11 +682,27 @@ mod tests {
     #[ignore]
     fn real_missing_covers() {
         let ag = agent();
-        for (thumb, title) in [("Nintendo - Game Boy Advance", "Super Mario Advance 2 - Super Mario World"), ("Nintendo - GameCube", "Battle Stadium D.O.N"), ("Sony - PlayStation Vita", "Gravity Rush"), ("Sony - PlayStation Portable", "NARUTO: Ultimate Ninja Impact")] {
+        for (thumb, title) in [
+            (
+                "Nintendo - Game Boy Advance",
+                "Super Mario Advance 2 - Super Mario World",
+            ),
+            ("Nintendo - GameCube", "Battle Stadium D.O.N"),
+            ("Sony - PlayStation Vita", "Gravity Rush"),
+            ("Sony - PlayStation Portable", "NARUTO: Ultimate Ninja Impact"),
+        ] {
             let idx = fetch_index(&ag, thumb);
-            let m = idx.as_ref().and_then(|i| best_match(&[title], i)).map(|e| e.name.clone());
+            let m = idx
+                .as_ref()
+                .and_then(|i| best_match(&[title], i))
+                .map(|e| e.name.clone());
             let got = m.as_ref().and_then(|n| download(&ag, thumb, n)).map(|b| b.len());
-            println!("{thumb} | {title} | indice: {} | achou: {:?} | bytes: {:?}", idx.as_ref().map_or(0, |i| i.len()), m, got);
+            println!(
+                "{thumb} | {title} | indice: {} | achou: {:?} | bytes: {:?}",
+                idx.as_ref().map_or(0, |i| i.len()),
+                m,
+                got
+            );
         }
     }
 }

@@ -2,7 +2,7 @@
 #![allow(unused_imports)]
 mod common;
 use common::*;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 const XUID: &str = "E030000059B18391";
 
-fn xenia_setup(data: &PathBuf, roms: &PathBuf, mapped: &str, profile_dirs: &[&str]) {
+fn xenia_setup(data: &Path, roms: &Path, mapped: &str, profile_dirs: &[&str]) {
     let emu = data.join("emulators").join("xenia");
     std::fs::create_dir_all(&emu).unwrap();
     std::fs::copy(env!("CARGO_BIN_EXE_fakeemu"), emu.join("xenia_canary.exe")).unwrap();
@@ -33,9 +33,12 @@ fn xenia_setup(data: &PathBuf, roms: &PathBuf, mapped: &str, profile_dirs: &[&st
     std::fs::write(data.join("config.toml"), toml).unwrap();
 }
 
-fn slot0(data: &PathBuf) -> String {
+fn slot0(data: &Path) -> String {
     let c = std::fs::read_to_string(data.join("emulators/xenia/xenia-canary.config.toml")).unwrap();
-    c.lines().find(|l| l.starts_with("logged_profile_slot_0_xuid")).unwrap_or("").to_string()
+    c.lines()
+        .find(|l| l.starts_with("logged_profile_slot_0_xuid"))
+        .unwrap_or("")
+        .to_string()
 }
 
 #[test]
@@ -46,7 +49,11 @@ fn e2e_xbox360_game_opens_signed_in_as_the_aurora_user() {
     let mut r = start_with("xbox-login", "accept", |d, r| xenia_setup(d, r, XUID, &[XUID]));
     let log = wait_log(&mut r, "exited after", 40);
     assert!(log.contains("launch Dantes Inferno"), "{log}");
-    assert!(slot0(&r.data).contains(&format!("\"{XUID}\"")), "o jogo abriu sem entrar no perfil: {}", slot0(&r.data));
+    assert!(
+        slot0(&r.data).contains(&format!("\"{XUID}\"")),
+        "o jogo abriu sem entrar no perfil: {}",
+        slot0(&r.data)
+    );
 }
 
 #[test]
@@ -55,7 +62,13 @@ fn e2e_xbox360_never_opens_on_the_sign_in_screen_when_any_profile_exists() {
         return;
     }
     // o Aurora lembra de um perfil que sumiu da pasta; há outro lá: entra com ele em vez de abrir sem login
-    let mut r = start_with("xbox-login-stale", "accept", |d, r| xenia_setup(d, r, "E0300000DEADBEEF", &[XUID]));
+    let mut r = start_with("xbox-login-stale", "accept", |d, r| {
+        xenia_setup(d, r, "E0300000DEADBEEF", &[XUID])
+    });
     wait_log(&mut r, "exited after", 60);
-    assert!(slot0(&r.data).contains(&format!("\"{XUID}\"")), "ficou sem login: {}", slot0(&r.data));
+    assert!(
+        slot0(&r.data).contains(&format!("\"{XUID}\"")),
+        "ficou sem login: {}",
+        slot0(&r.data)
+    );
 }

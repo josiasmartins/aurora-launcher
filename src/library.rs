@@ -52,7 +52,10 @@ impl Game {
     }
     /// Nome do arquivo/pasta sem extensão (usado no casamento de capas).
     pub fn stem(&self) -> String {
-        self.path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default()
+        self.path
+            .file_stem()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_default()
     }
 }
 
@@ -88,7 +91,11 @@ pub fn clean_title(stem: &str) -> String {
         }
     }
     let s = s.trim().trim_end_matches(['-', '.', ' ']).to_string();
-    if s.is_empty() { stem.to_string() } else { s }
+    if s.is_empty() {
+        stem.to_string()
+    } else {
+        s
+    }
 }
 
 /// Lê o TITLE de um arquivo PARAM.SFO (PS3/PS4/PSP).
@@ -203,11 +210,60 @@ fn pick_system(path: &Path, ext: &str) -> Option<&'static System> {
 }
 
 pub(crate) const SKIP_DIRS: &[&str] = &[
-    "$recycle.bin", "system volume information", "dev_hdd0", "dev_flash", "dev_flash2", "dev_hdd1", "shaders", "cache",
-    "savestates", "saves", "screenshots", "sdmc", "nand", "textures", "memcards", "covers", "node_modules", ".git",
-    "windows", "appdata", "steamapps", "steamlibrary", "steam", "epic games", "gog games", "windowsapps", "program files", "program files (x86)", "bios", "emulador", "emuladores", "emulator",
-    "emulators", "update", "updates", "dlc", "mods", "mod", "romfs", "exefs", "rpcs3", "vita3k", "patch", "addcont", "eden", "yuzu", "ryujinx", "ppsspp",
-    "pcsx2", "xenia", "shadps4", "extracted", "dump", "dumps",
+    "$recycle.bin",
+    "system volume information",
+    "dev_hdd0",
+    "dev_flash",
+    "dev_flash2",
+    "dev_hdd1",
+    "shaders",
+    "cache",
+    "savestates",
+    "saves",
+    "screenshots",
+    "sdmc",
+    "nand",
+    "textures",
+    "memcards",
+    "covers",
+    "node_modules",
+    ".git",
+    "windows",
+    "appdata",
+    "steamapps",
+    "steamlibrary",
+    "steam",
+    "epic games",
+    "gog games",
+    "windowsapps",
+    "program files",
+    "program files (x86)",
+    "bios",
+    "emulador",
+    "emuladores",
+    "emulator",
+    "emulators",
+    "update",
+    "updates",
+    "dlc",
+    "mods",
+    "mod",
+    "romfs",
+    "exefs",
+    "rpcs3",
+    "vita3k",
+    "patch",
+    "addcont",
+    "eden",
+    "yuzu",
+    "ryujinx",
+    "ppsspp",
+    "pcsx2",
+    "xenia",
+    "shadps4",
+    "extracted",
+    "dump",
+    "dumps",
 ];
 
 fn find_ci(dir: &Path, name: &str) -> Option<PathBuf> {
@@ -216,7 +272,9 @@ fn find_ci(dir: &Path, name: &str) -> Option<PathBuf> {
         return Some(direct);
     }
     std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).find(|p| {
-        p.file_name().map(|n| n.to_string_lossy().eq_ignore_ascii_case(name)).unwrap_or(false)
+        p.file_name()
+            .map(|n| n.to_string_lossy().eq_ignore_ascii_case(name))
+            .unwrap_or(false)
     })
 }
 
@@ -225,9 +283,13 @@ fn folder_game(dir: &Path) -> Option<(&'static str, String, Option<PathBuf>)> {
     // PS Vita extraído: mesma estrutura do PS4, mas o código do jogo é PCSxnnnnn (ou está numa pasta do Vita)
     if find_ci(dir, "eboot.bin").is_some() && find_ci(dir, "sce_sys").is_some() {
         if let Some(m) = crate::vita::read(dir) {
-            let in_vita = systems::hint_from_path(&dir.join("eboot.bin")).map_or(false, |s| s.id == "psvita");
+            let in_vita = systems::hint_from_path(&dir.join("eboot.bin")).is_some_and(|s| s.id == "psvita");
             if m.title_id.starts_with("PCS") || in_vita {
-                return Some(("psvita", m.title.unwrap_or_default(), find_ci(&dir.join("sce_sys"), "icon0.png")));
+                return Some((
+                    "psvita",
+                    m.title.unwrap_or_default(),
+                    find_ci(&dir.join("sce_sys"), "icon0.png"),
+                ));
             }
         }
     }
@@ -243,7 +305,11 @@ fn folder_game(dir: &Path) -> Option<(&'static str, String, Option<PathBuf>)> {
     }
     if find_ci(dir, "USRDIR").is_some() {
         if let Some(sfo) = find_ci(dir, "PARAM.SFO") {
-            return Some(("ps3", read_sfo_title(&sfo).unwrap_or_default(), find_ci(dir, "ICON0.PNG")));
+            return Some((
+                "ps3",
+                read_sfo_title(&sfo).unwrap_or_default(),
+                find_ci(dir, "ICON0.PNG"),
+            ));
         }
     }
     None
@@ -255,7 +321,20 @@ pub fn scan(dirs: &[PathBuf], previous: &[Game]) -> Vec<Game> {
     let mut out: HashMap<String, Game> = HashMap::new();
     let mut push = |path: PathBuf, sys: &str, title: String, cover: Option<PathBuf>| {
         let id = game_id(&path);
-        let mut g = Game { id: id.clone(), path, title, system: sys.to_string(), local_cover: cover, favorite: false, last_played: 0, play_secs: 0, gfx: None, sys_locked: false, hidden: false, cloud_off: false };
+        let mut g = Game {
+            id: id.clone(),
+            path,
+            title,
+            system: sys.to_string(),
+            local_cover: cover,
+            favorite: false,
+            last_played: 0,
+            play_secs: 0,
+            gfx: None,
+            sys_locked: false,
+            hidden: false,
+            cloud_off: false,
+        };
         if let Some(p) = prev.get(id.as_str()) {
             g.favorite = p.favorite;
             g.last_played = p.last_played;
@@ -282,25 +361,38 @@ pub fn scan(dirs: &[PathBuf], previous: &[Game]) -> Vec<Game> {
                         continue;
                     }
                     if let Some((sys, title, cover)) = folder_game(&path) {
-                        let title = if title.is_empty() { clean_title(&e.file_name().to_string_lossy()) } else { title };
+                        let title = if title.is_empty() {
+                            clean_title(&e.file_name().to_string_lossy())
+                        } else {
+                            title
+                        };
                         push(path, sys, title, cover);
                         it.skip_current_dir();
                     }
                 }
                 continue;
             }
-            let ext = path.extension().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
+            let ext = path
+                .extension()
+                .map(|x| x.to_string_lossy().to_lowercase())
+                .unwrap_or_default();
             // PS Vita: .vpk em qualquer lugar; .zip só dentro de uma pasta do Vita
-            if ext == "vpk" || (ext == "zip" && systems::hint_from_path(&path).map_or(false, |s| s.id == "psvita")) {
+            if ext == "vpk" || (ext == "zip" && systems::hint_from_path(&path).is_some_and(|s| s.id == "psvita")) {
                 if let Some(m) = crate::vita::read(&path) {
-                    let stem = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+                    let stem = path
+                        .file_stem()
+                        .map(|s| s.to_string_lossy().to_string())
+                        .unwrap_or_default();
                     let cover = m.icon.as_ref().and_then(|b| save_icon(&game_id(&path), b));
                     push(path, "psvita", m.title.unwrap_or_else(|| clean_title(&stem)), cover);
                 }
                 continue;
             }
             if let Some(sys) = pick_system(&path, &ext) {
-                let stem = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+                let stem = path
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().to_string())
+                    .unwrap_or_default();
                 if sys.id == "switch" && is_switch_extra(&stem) {
                     continue;
                 }
@@ -323,7 +415,7 @@ pub fn scan(dirs: &[PathBuf], previous: &[Game]) -> Vec<Game> {
     }
     let mut v: Vec<Game> = out.into_values().collect();
     dedupe_vita(&mut v);
-    v.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
+    v.sort_by_key(|a| a.title.to_lowercase());
     v
 }
 
@@ -331,7 +423,13 @@ pub fn scan(dirs: &[PathBuf], previous: &[Game]) -> Vec<Game> {
 /// vale a pasta extraída, depois o .vpk, depois o .zip. Favorito, histórico e horas passam para o que ficou.
 pub(crate) fn dedupe_vita(games: &mut Vec<Game>) {
     let rank = |g: &Game| -> u8 {
-        if g.path.is_dir() { 0 } else if g.path.extension().map_or(false, |e| e.eq_ignore_ascii_case("vpk")) { 1 } else { 2 }
+        if g.path.is_dir() {
+            0
+        } else if g.path.extension().is_some_and(|e| e.eq_ignore_ascii_case("vpk")) {
+            1
+        } else {
+            2
+        }
     };
     let mut best: HashMap<String, usize> = HashMap::new();
     for (i, g) in games.iter().enumerate() {
@@ -501,7 +599,9 @@ pub fn iso_read(path: &Path, inner: &str, max: usize) -> Option<Vec<u8>> {
 /// Título (PARAM.SFO) e ícone (ICON0.PNG) de uma ISO de PS3/PSP.
 pub fn iso_meta(path: &Path, sys: &str, id: &str) -> (Option<String>, Option<PathBuf>) {
     let dir = if sys == "ps3" { "PS3_GAME" } else { "PSP_GAME" };
-    let title = iso_read(path, &format!("{dir}/PARAM.SFO"), 1 << 20).and_then(|b| sfo_title_bytes(&b)).map(|t| t.replace(['®', '™'], ""));
+    let title = iso_read(path, &format!("{dir}/PARAM.SFO"), 1 << 20)
+        .and_then(|b| sfo_title_bytes(&b))
+        .map(|t| t.replace(['®', '™'], ""));
     let icon = iso_read(path, &format!("{dir}/ICON0.PNG"), 8 << 20).and_then(|b| save_icon(id, &b));
     (title, icon)
 }
@@ -512,26 +612,6 @@ fn save_icon(id: &str, bytes: &[u8]) -> Option<PathBuf> {
     let out = d.join(format!("{id}.png"));
     std::fs::write(&out, bytes).ok()?;
     Some(out)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn real_ps3_isos() {
-        let Ok(rd) = std::fs::read_dir("D:\\PS3\\games") else { return };
-        for e in rd.flatten() {
-            let p = e.path();
-            if p.extension().map_or(false, |x| x == "iso") {
-                let sniff = sniff_iso(&p);
-                let icon = iso_read(&p, "PS3_GAME/ICON0.PNG", 8 << 20).map(|b| b.len());
-                let title = iso_read(&p, "PS3_GAME/PARAM.SFO", 1 << 20).and_then(|b| sfo_title_bytes(&b));
-                let code = iso_read(&p, "PS3_GAME/PARAM.SFO", 1 << 20).and_then(|b| sfo_get(&b, "TITLE_ID"));
-                println!("{:?} sniff={:?} icon={:?} title={:?} code={:?}", p.file_name().unwrap(), sniff, icon, title, code);
-            }
-        }
-    }
 }
 
 /// WAD de Wii (canal/WiiWare) começa com tamanho 0x20 e tipo "Is", "ib" ou "Bk".
@@ -546,7 +626,9 @@ pub fn game_code(g: &Game) -> Option<String> {
     if g.system == "psvita" {
         // jogo extraído: o código (PCSA00011) está no param.sfo da própria pasta
         let bytes = std::fs::read(g.path.join("sce_sys").join("param.sfo")).ok()?;
-        return sfo_get(&bytes, "TITLE_ID").map(|c| c.trim().to_string()).filter(|c| !c.is_empty());
+        return sfo_get(&bytes, "TITLE_ID")
+            .map(|c| c.trim().to_string())
+            .filter(|c| !c.is_empty());
     }
     let (dir, key) = match g.system.as_str() {
         "ps3" => ("PS3_GAME", "TITLE_ID"),
@@ -554,9 +636,42 @@ pub fn game_code(g: &Game) -> Option<String> {
         _ => return None,
     };
     let bytes = if g.path.is_dir() {
-        std::fs::read(g.path.join(dir).join("PARAM.SFO")).or_else(|_| std::fs::read(g.path.join("PARAM.SFO"))).ok()
+        std::fs::read(g.path.join(dir).join("PARAM.SFO"))
+            .or_else(|_| std::fs::read(g.path.join("PARAM.SFO")))
+            .ok()
     } else {
         iso_read(&g.path, &format!("{dir}/PARAM.SFO"), 1 << 20)
     }?;
-    sfo_get(&bytes, key).map(|c| c.trim().to_string()).filter(|c| !c.is_empty())
+    sfo_get(&bytes, key)
+        .map(|c| c.trim().to_string())
+        .filter(|c| !c.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn real_ps3_isos() {
+        let Ok(rd) = std::fs::read_dir("D:\\PS3\\games") else {
+            return;
+        };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.extension().is_some_and(|x| x == "iso") {
+                let sniff = sniff_iso(&p);
+                let icon = iso_read(&p, "PS3_GAME/ICON0.PNG", 8 << 20).map(|b| b.len());
+                let title = iso_read(&p, "PS3_GAME/PARAM.SFO", 1 << 20).and_then(|b| sfo_title_bytes(&b));
+                let code = iso_read(&p, "PS3_GAME/PARAM.SFO", 1 << 20).and_then(|b| sfo_get(&b, "TITLE_ID"));
+                println!(
+                    "{:?} sniff={:?} icon={:?} title={:?} code={:?}",
+                    p.file_name().unwrap(),
+                    sniff,
+                    icon,
+                    title,
+                    code
+                );
+            }
+        }
+    }
 }

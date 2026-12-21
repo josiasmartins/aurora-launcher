@@ -4,7 +4,21 @@ use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Act {
-    Up, Down, Left, Right, Accept, Back, Fav, Letter, TabPrev, TabNext, PageUp, PageDown, Settings, Menu, Search,
+    Up,
+    Down,
+    Left,
+    Right,
+    Accept,
+    Back,
+    Fav,
+    Letter,
+    TabPrev,
+    TabNext,
+    PageUp,
+    PageDown,
+    Settings,
+    Menu,
+    Search,
 }
 
 pub struct Pad {
@@ -52,20 +66,39 @@ pub(crate) fn button_act(b: Button) -> Option<Act> {
 
 /// Botões do XInput (máscara de bits) -> ação.
 pub(crate) const XI_BUTTONS: [(u32, Act); 8] = [
-    (0x1000, Act::Accept), (0x2000, Act::Back), (0x8000, Act::Fav), (0x4000, Act::Menu),
-    (0x0100, Act::TabPrev), (0x0200, Act::TabNext), (0x0010, Act::Settings), (0x0020, Act::Search),
+    (0x1000, Act::Accept),
+    (0x2000, Act::Back),
+    (0x8000, Act::Fav),
+    (0x4000, Act::Menu),
+    (0x0100, Act::TabPrev),
+    (0x0200, Act::TabNext),
+    (0x0010, Act::Settings),
+    (0x0020, Act::Search),
 ];
 
 /// Direções do XInput: direcional digital (bits baixos) ou analógico esquerdo (bits altos).
-pub(crate) const XI_DIRS: [(u32, Act); 4] = [(0x1 | 0x10000, Act::Up), (0x2 | 0x20000, Act::Down), (0x4 | 0x40000, Act::Left), (0x8 | 0x80000, Act::Right)];
+pub(crate) const XI_DIRS: [(u32, Act); 4] = [
+    (0x1 | 0x10000, Act::Up),
+    (0x2 | 0x20000, Act::Down),
+    (0x4 | 0x40000, Act::Left),
+    (0x8 | 0x80000, Act::Right),
+];
 
 /// Botões + analógico esquerdo numa só máscara.
 pub(crate) fn xinput_mask(b: u16, lx: i16, ly: i16) -> u32 {
     let mut m = b as u32;
-    if ly > 18000 { m |= 0x10000; }
-    if ly < -18000 { m |= 0x20000; }
-    if lx < -18000 { m |= 0x40000; }
-    if lx > 18000 { m |= 0x80000; }
+    if ly > 18000 {
+        m |= 0x10000;
+    }
+    if ly < -18000 {
+        m |= 0x20000;
+    }
+    if lx < -18000 {
+        m |= 0x40000;
+    }
+    if lx > 18000 {
+        m |= 0x80000;
+    }
     m
 }
 
@@ -83,12 +116,27 @@ pub(crate) fn repeat_interval_ms(held: Duration) -> Option<u64> {
 impl Pad {
     pub fn new() -> Pad {
         let gilrs = Gilrs::new().ok();
-        let name = gilrs.as_ref().and_then(|g| g.gamepads().next().map(|(_, p)| p.name().to_string()));
-        Pad { gilrs, name, dirs: [false; 4], stick: [false; 4], dpad: [false; 4], held: None, xi_prev: 0, xi_fresh: true, xi_held: None, name_check: Instant::now() - Duration::from_secs(5) }
+        let name = gilrs
+            .as_ref()
+            .and_then(|g| g.gamepads().next().map(|(_, p)| p.name().to_string()));
+        Pad {
+            gilrs,
+            name,
+            dirs: [false; 4],
+            stick: [false; 4],
+            dpad: [false; 4],
+            held: None,
+            xi_prev: 0,
+            xi_fresh: true,
+            xi_held: None,
+            name_check: Instant::now() - Duration::from_secs(5),
+        }
     }
 
     fn gilrs_has_pad(&self) -> bool {
-        self.gilrs.as_ref().map_or(false, |g| g.gamepads().any(|(_, p)| p.is_connected()))
+        self.gilrs
+            .as_ref()
+            .is_some_and(|g| g.gamepads().any(|(_, p)| p.is_connected()))
     }
 
     /// O nome mostrado no topo acompanha o que existe de verdade (e não só os eventos de conexão,
@@ -98,7 +146,11 @@ impl Pad {
             return;
         }
         self.name_check = Instant::now();
-        let gilrs_name = self.gilrs.as_ref().and_then(|g| g.gamepads().find(|(_, p)| p.is_connected()).map(|(_, p)| p.name().to_string()));
+        let gilrs_name = self.gilrs.as_ref().and_then(|g| {
+            g.gamepads()
+                .find(|(_, p)| p.is_connected())
+                .map(|(_, p)| p.name().to_string())
+        });
         let xi = gilrs_name.is_none() && {
             let mut c = [false; 4];
             crate::winutil::xinput_poll(&mut c, true);
@@ -165,13 +217,13 @@ impl Pad {
         }
         match (active, self.xi_held) {
             (None, _) => self.xi_held = None,
-            (Some(a), Some((hm, start, last))) if a == hm => {
-                if now - start > Duration::from_millis(380) && now - last > Duration::from_millis(110) {
-                    if let Some((_, act)) = dirs.iter().find(|(mk, _)| *mk == a) {
-                        out.push(*act);
-                    }
-                    self.xi_held = Some((hm, start, now));
+            (Some(a), Some((hm, start, last)))
+                if a == hm && now - start > Duration::from_millis(380) && now - last > Duration::from_millis(110) =>
+            {
+                if let Some((_, act)) = dirs.iter().find(|(mk, _)| *mk == a) {
+                    out.push(*act);
                 }
+                self.xi_held = Some((hm, start, now));
             }
             _ => {}
         }
@@ -182,7 +234,11 @@ impl Pad {
         while let Some(ev) = g.next_event() {
             if std::env::var_os("AURORA_LOG").is_some() {
                 use std::io::Write;
-                if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(crate::paths::data_dir().join("pad.log")) {
+                if let Ok(mut f) = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(crate::paths::data_dir().join("pad.log"))
+                {
                     let _ = writeln!(f, "{} {:?}", g.gamepad(ev.id).name(), ev.event);
                 }
             }
@@ -204,10 +260,22 @@ impl Pad {
                     _ => {}
                 },
                 EventType::AxisChanged(a, v, _) => match a {
-                    Axis::LeftStickX => { self.stick[2] = v < -0.55; self.stick[3] = v > 0.55; }
-                    Axis::LeftStickY => { self.stick[0] = v > 0.55; self.stick[1] = v < -0.55; }
-                    Axis::DPadX => { self.dpad[2] = v < -0.5; self.dpad[3] = v > 0.5; }
-                    Axis::DPadY => { self.dpad[0] = v > 0.5; self.dpad[1] = v < -0.5; }
+                    Axis::LeftStickX => {
+                        self.stick[2] = v < -0.55;
+                        self.stick[3] = v > 0.55;
+                    }
+                    Axis::LeftStickY => {
+                        self.stick[0] = v > 0.55;
+                        self.stick[1] = v < -0.55;
+                    }
+                    Axis::DPadX => {
+                        self.dpad[2] = v < -0.5;
+                        self.dpad[3] = v > 0.5;
+                    }
+                    Axis::DPadY => {
+                        self.dpad[0] = v > 0.5;
+                        self.dpad[1] = v < -0.5;
+                    }
                     _ => {}
                 },
                 _ => {}
@@ -248,10 +316,32 @@ mod tests {
     #[test]
     fn every_menu_action_is_reachable_from_the_pad() {
         // se alguém tirar um botão do mapa, a ação some do controle: este teste avisa
-        let all = [Button::South, Button::East, Button::North, Button::West, Button::Select, Button::LeftTrigger, Button::RightTrigger, Button::LeftTrigger2, Button::RightTrigger2, Button::Start];
+        let all = [
+            Button::South,
+            Button::East,
+            Button::North,
+            Button::West,
+            Button::Select,
+            Button::LeftTrigger,
+            Button::RightTrigger,
+            Button::LeftTrigger2,
+            Button::RightTrigger2,
+            Button::Start,
+        ];
         let got: Vec<Act> = all.iter().filter_map(|&b| button_act(b)).collect();
         assert_eq!(got.len(), all.len());
-        for a in [Act::Accept, Act::Back, Act::Fav, Act::Menu, Act::Search, Act::TabPrev, Act::TabNext, Act::PageUp, Act::PageDown, Act::Settings] {
+        for a in [
+            Act::Accept,
+            Act::Back,
+            Act::Fav,
+            Act::Menu,
+            Act::Search,
+            Act::TabPrev,
+            Act::TabNext,
+            Act::PageUp,
+            Act::PageDown,
+            Act::Settings,
+        ] {
             assert!(got.contains(&a), "{a:?} sem botão");
         }
     }
@@ -290,7 +380,7 @@ mod tests {
         assert_ne!(xinput_mask(0, 0, -20000) & 0x20000, 0); // baixo
         assert_ne!(xinput_mask(0, -20000, 0) & 0x40000, 0); // esquerda
         assert_ne!(xinput_mask(0, 20000, 0) & 0x80000, 0); // direita
-        // o direcional digital e o analógico geram a mesma ação
+                                                           // o direcional digital e o analógico geram a mesma ação
         for (mask, act) in XI_DIRS {
             assert_eq!(mask & 0xF, mask & 0xFFFF);
             assert!(mask & 0xF0000 != 0, "{act:?}");
@@ -301,7 +391,11 @@ mod tests {
     #[test]
     fn controller_label_never_says_none_while_a_pad_exists() {
         assert_eq!(pick_name(Some("Xbox One".into()), true).as_deref(), Some("Xbox One"));
-        assert_eq!(pick_name(None, true).as_deref(), Some("Controle Xbox"), "gilrs perdeu o controle, mas o XInput o vê");
+        assert_eq!(
+            pick_name(None, true).as_deref(),
+            Some("Controle Xbox"),
+            "gilrs perdeu o controle, mas o XInput o vê"
+        );
         assert_eq!(pick_name(None, false), None);
     }
 
@@ -327,7 +421,11 @@ mod tests {
         let step = |prev: &mut u32, m: u32| -> Vec<Act> {
             let new = m & !*prev;
             *prev = m;
-            XI_BUTTONS.iter().filter(|(b, _)| new & b != 0).map(|(_, a)| *a).collect()
+            XI_BUTTONS
+                .iter()
+                .filter(|(b, _)| new & b != 0)
+                .map(|(_, a)| *a)
+                .collect()
         };
         assert!(step(&mut prev, 0x1000).is_empty()); // segurar não repete
         assert!(step(&mut prev, 0).is_empty());

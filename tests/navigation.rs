@@ -11,12 +11,19 @@ fn e2e_navigation_between_games_and_systems() {
     if skip() {
         return;
     }
-    let (_r, s) = run_script("nav", "right,right,left,tabnext,tabnext,tabprev,tabprev,tabnext,tabnext,tabnext,right");
+    let (_r, s) = run_script(
+        "nav",
+        "right,right,left,tabnext,tabnext,tabprev,tabprev,tabnext,tabnext,tabnext,right",
+    );
     let at = |i: usize| (&s[i].tab[..], &s[i].sel[..], s[i].n);
     assert_eq!(at(0), ("Início", "Beta", 4), "{s:#?}");
     assert_eq!(s[1].sel, "Gamma");
     assert_eq!(s[2].sel, "Beta", "esquerda volta um jogo");
-    assert_eq!((&s[3].tab[..], s[3].n), ("Favoritos", 0), "sem favoritos a aba fica vazia");
+    assert_eq!(
+        (&s[3].tab[..], s[3].n),
+        ("Favoritos", 0),
+        "sem favoritos a aba fica vazia"
+    );
     assert_eq!((&s[4].tab[..], s[4].n), ("PlayStation 2", 1), "só os jogos do PS2");
     assert_eq!(s[5].tab, "Favoritos");
     assert_eq!(s[6].tab, "Início");
@@ -30,10 +37,17 @@ fn e2e_favorites_work_and_survive_a_restart() {
         return;
     }
     let (mut r, s) = run_script("fav", "fav,right,fav,fav,tabnext");
-    assert_eq!((&s[4].tab[..], s[4].n, &s[4].sel[..]), ("Favoritos", 1, "Alpha"), "{s:#?}");
+    assert_eq!(
+        (&s[4].tab[..], s[4].n, &s[4].sel[..]),
+        ("Favoritos", 1, "Alpha"),
+        "{s:#?}"
+    );
     let lib = std::fs::read_to_string(r.data.join("library.json")).unwrap();
     let fav_of = |t: &str, lib: &str| -> bool {
-        let i = lib.find(&format!("\"title\": \"{t}\"")).or_else(|| lib.find(&format!("\"title\":\"{t}\""))).expect(t);
+        let i = lib
+            .find(&format!("\"title\": \"{t}\""))
+            .or_else(|| lib.find(&format!("\"title\":\"{t}\"")))
+            .expect(t);
         let rest = &lib[i..];
         let j = rest.find("\"favorite\"").expect("favorite");
         rest[j..].split(',').next().unwrap().contains("true")
@@ -47,7 +61,11 @@ fn e2e_favorites_work_and_survive_a_restart() {
     r.child = spawn(&r.data, "tabnext");
     let log = wait_log(&mut r, "script done", 30);
     let s = steps(&log);
-    assert_eq!((&s[0].tab[..], s[0].n, &s[0].sel[..]), ("Favoritos", 1, "Alpha"), "{s:#?}");
+    assert_eq!(
+        (&s[0].tab[..], s[0].n, &s[0].sel[..]),
+        ("Favoritos", 1, "Alpha"),
+        "{s:#?}"
+    );
 }
 
 #[test]
@@ -55,7 +73,10 @@ fn e2e_settings_toggles_are_saved() {
     if skip() {
         return;
     }
-    let (r, s) = run_script("settings", "settings,to:FPS,accept,to:Jogos em tela cheia,accept,to:Sincroniza,accept,back");
+    let (r, s) = run_script(
+        "settings",
+        "settings,to:FPS,accept,to:Jogos em tela cheia,accept,to:Sincroniza,accept,back",
+    );
     assert!(s.iter().any(|x| x.act == "Settings" && x.screen == "settings"));
     assert!(s.iter().any(|x| x.act == "Accept" && x.item.contains("FPS")), "{s:#?}");
     assert_eq!(s.last().unwrap().screen, "home", "B volta para o início");
@@ -123,7 +144,10 @@ fn e2e_playing_a_game_records_it_in_the_library() {
     assert!(log.contains("launch Alpha"), "{log}");
     wait_until(10, "gravar o último jogo na biblioteca", || {
         let lib = std::fs::read_to_string(r.data.join("library.json")).unwrap_or_default();
-        lib.find("\"last_played\"").map_or(false, |i| !lib[i..].split(',').next().unwrap().trim().ends_with(": 0") && !lib[i..].split(',').next().unwrap().trim().ends_with(":0"))
+        lib.find("\"last_played\"").is_some_and(|i| {
+            !lib[i..].split(',').next().unwrap().trim().ends_with(": 0")
+                && !lib[i..].split(',').next().unwrap().trim().ends_with(":0")
+        })
     });
 }
 
@@ -146,12 +170,25 @@ fn e2e_real_network_every_game_gets_a_box_cover() {
             std::fs::create_dir_all(roms.join(d)).unwrap();
             std::fs::write(roms.join(d).join(n), b"x").unwrap();
         }
-        std::fs::write(data.join("config.toml"), format!("first_run_done = true\naccount_asked = true\nrom_dirs = [{:?}]\n", roms.to_string_lossy())).unwrap();
+        std::fs::write(
+            data.join("config.toml"),
+            format!(
+                "first_run_done = true\naccount_asked = true\nrom_dirs = [{:?}]\n",
+                roms.to_string_lossy()
+            ),
+        )
+        .unwrap();
     });
     let covers = r.data.join("covers");
     wait_until(120, "todas as capas de caixa chegarem", || {
         assert!(r.child.try_wait().unwrap().is_none(), "o Aurora fechou");
-        let n = |ext: &str| std::fs::read_dir(&covers).map_or(0, |d| d.flatten().filter(|e| e.path().extension().map_or(false, |x| x == ext)).count());
+        let n = |ext: &str| {
+            std::fs::read_dir(&covers).map_or(0, |d| {
+                d.flatten()
+                    .filter(|e| e.path().extension().is_some_and(|x| x == ext))
+                    .count()
+            })
+        };
         n("jpg") == games.len() && n("box") == games.len()
     });
 }

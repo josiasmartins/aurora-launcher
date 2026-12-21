@@ -8,7 +8,10 @@ pub(crate) fn find_bios(dir: &Path) -> Option<PathBuf> {
         .ok()?
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.extension().map_or(false, |x| x.eq_ignore_ascii_case("bin")) && p.metadata().map_or(false, |m| m.len() >= 3 * 1024 * 1024))
+        .filter(|p| {
+            p.extension().is_some_and(|x| x.eq_ignore_ascii_case("bin"))
+                && p.metadata().is_ok_and(|m| m.len() >= 3 * 1024 * 1024)
+        })
         .collect();
     v.sort_by_key(|p| {
         let n = p.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
@@ -22,7 +25,14 @@ fn bios_dirs(rom_dirs: &[PathBuf]) -> Vec<PathBuf> {
     let mut out = vec![];
     for r in rom_dirs {
         let r = r.clone();
-        for base in [Some(r.clone()), r.parent().map(Path::to_path_buf), r.parent().and_then(Path::parent).map(Path::to_path_buf)].into_iter().flatten() {
+        for base in [
+            Some(r.clone()),
+            r.parent().map(Path::to_path_buf),
+            r.parent().and_then(Path::parent).map(Path::to_path_buf),
+        ]
+        .into_iter()
+        .flatten()
+        {
             for n in ["BIOS", "bios", "Bios"] {
                 let d = base.join(n);
                 if d.is_dir() && !out.contains(&d) {
@@ -35,10 +45,18 @@ fn bios_dirs(rom_dirs: &[PathBuf]) -> Vec<PathBuf> {
     for r in rom_dirs {
         let walk = walkdir::WalkDir::new(r).max_depth(3).into_iter().filter_entry(|e| {
             let n = e.file_name().to_string_lossy().to_lowercase();
-            !(n.starts_with('$') || n == "windows" || n == "program files" || n == "program files (x86)" || n == "system volume information")
+            !(n.starts_with('$')
+                || n == "windows"
+                || n == "program files"
+                || n == "program files (x86)"
+                || n == "system volume information")
         });
         for e in walk.flatten() {
-            if e.file_type().is_dir() && e.file_name().to_string_lossy().eq_ignore_ascii_case("bios") && !out.contains(&e.path().to_path_buf()) && find_bios(e.path()).is_some() {
+            if e.file_type().is_dir()
+                && e.file_name().to_string_lossy().eq_ignore_ascii_case("bios")
+                && !out.contains(&e.path().to_path_buf())
+                && find_bios(e.path()).is_some()
+            {
                 out.push(e.path().to_path_buf());
             }
         }
@@ -60,14 +78,34 @@ pub(crate) fn configure(text: &str, bios: Option<(&Path, &str)>) -> String {
 
 /// Botões do DualShock 2 -> controle Xbox (primeiro controle SDL), do mesmo jeito que o PCSX2 faz no "mapeamento automático".
 const PAD: [(&str, &str); 28] = [
-    ("Up", "SDL-0/DPadUp"), ("Right", "SDL-0/DPadRight"), ("Down", "SDL-0/DPadDown"), ("Left", "SDL-0/DPadLeft"),
-    ("Triangle", "SDL-0/Y"), ("Circle", "SDL-0/B"), ("Cross", "SDL-0/A"), ("Square", "SDL-0/X"),
-    ("Select", "SDL-0/Back"), ("Start", "SDL-0/Start"),
-    ("L1", "SDL-0/LeftShoulder"), ("L2", "+SDL-0/LeftTrigger"), ("R1", "SDL-0/RightShoulder"), ("R2", "+SDL-0/RightTrigger"),
-    ("L3", "SDL-0/LeftStick"), ("R3", "SDL-0/RightStick"),
-    ("LUp", "-SDL-0/LeftY"), ("LRight", "+SDL-0/LeftX"), ("LDown", "+SDL-0/LeftY"), ("LLeft", "-SDL-0/LeftX"),
-    ("RUp", "-SDL-0/RightY"), ("RRight", "+SDL-0/RightX"), ("RDown", "+SDL-0/RightY"), ("RLeft", "-SDL-0/RightX"),
-    ("Type", "DualShock2"), ("Analog", "SDL-0/Guide"), ("LargeMotor", "SDL-0/LargeMotor"), ("SmallMotor", "SDL-0/SmallMotor"),
+    ("Up", "SDL-0/DPadUp"),
+    ("Right", "SDL-0/DPadRight"),
+    ("Down", "SDL-0/DPadDown"),
+    ("Left", "SDL-0/DPadLeft"),
+    ("Triangle", "SDL-0/Y"),
+    ("Circle", "SDL-0/B"),
+    ("Cross", "SDL-0/A"),
+    ("Square", "SDL-0/X"),
+    ("Select", "SDL-0/Back"),
+    ("Start", "SDL-0/Start"),
+    ("L1", "SDL-0/LeftShoulder"),
+    ("L2", "+SDL-0/LeftTrigger"),
+    ("R1", "SDL-0/RightShoulder"),
+    ("R2", "+SDL-0/RightTrigger"),
+    ("L3", "SDL-0/LeftStick"),
+    ("R3", "SDL-0/RightStick"),
+    ("LUp", "-SDL-0/LeftY"),
+    ("LRight", "+SDL-0/LeftX"),
+    ("LDown", "+SDL-0/LeftY"),
+    ("LLeft", "-SDL-0/LeftX"),
+    ("RUp", "-SDL-0/RightY"),
+    ("RRight", "+SDL-0/RightX"),
+    ("RDown", "+SDL-0/RightY"),
+    ("RLeft", "-SDL-0/RightX"),
+    ("Type", "DualShock2"),
+    ("Analog", "SDL-0/Guide"),
+    ("LargeMotor", "SDL-0/LargeMotor"),
+    ("SmallMotor", "SDL-0/SmallMotor"),
 ];
 
 /// De fábrica o Jogador 1 do PCSX2 só responde ao teclado. Liga ao controle Xbox, a menos que o usuário já tenha
@@ -83,7 +121,7 @@ pub(crate) fn bind_pad(text: &str) -> Option<String> {
             up = x.split_once('=').map(|(_, v)| v.trim().to_string());
         }
     }
-    if up.as_deref().map_or(false, |v| !v.starts_with("Keyboard/")) {
+    if up.as_deref().is_some_and(|v| !v.starts_with("Keyboard/")) {
         return None; // já tem controle (ou outro mapeamento do usuário)
     }
     for (k, v) in PAD {
@@ -97,13 +135,26 @@ pub(crate) fn bind_pad(text: &str) -> Option<String> {
 pub(crate) fn prepare(exe: &Path, rom_dirs: &[PathBuf]) -> bool {
     let Some(ini) = crate::gfx::config_path("pcsx2", exe).or_else(|| {
         let d = exe.parent()?;
-        Some(if d.join("portable.ini").exists() { d.join("inis/PCSX2.ini") } else { directories::UserDirs::new()?.document_dir()?.join("PCSX2/inis/PCSX2.ini") })
+        Some(if d.join("portable.ini").exists() {
+            d.join("inis/PCSX2.ini")
+        } else {
+            directories::UserDirs::new()?
+                .document_dir()?
+                .join("PCSX2/inis/PCSX2.ini")
+        })
     }) else {
         return false;
     };
     let old = std::fs::read_to_string(&ini).unwrap_or_default();
-    let bios = bios_dirs(rom_dirs).into_iter().find_map(|d| find_bios(&d).map(|f| (d, f)));
-    let bios_ref = bios.as_ref().map(|(d, f)| (d.as_path(), f.file_name().unwrap_or_default().to_string_lossy().to_string()));
+    let bios = bios_dirs(rom_dirs)
+        .into_iter()
+        .find_map(|d| find_bios(&d).map(|f| (d, f)));
+    let bios_ref = bios.as_ref().map(|(d, f)| {
+        (
+            d.as_path(),
+            f.file_name().unwrap_or_default().to_string_lossy().to_string(),
+        )
+    });
     let mut new = configure(&old, bios_ref.as_ref().map(|(d, f)| (*d, f.as_str())));
     if crate::gfx::xinput_connected() {
         if let Some(n) = bind_pad(&new) {
@@ -127,10 +178,20 @@ mod tests {
     fn the_setup_wizard_is_skipped() {
         let first_run = "[UI]\nTheme = darkfusionblue\nSetupWizardIncomplete = true\n\n[Folders]\nBios = bios\n\n[Filenames]\nBIOS = \n";
         let out = configure(first_run, Some((Path::new("D:\\PS2\\BIOS"), "scph77001-us.bin")));
-        assert!(out.contains("SetupWizardIncomplete = false") && !out.contains("SetupWizardIncomplete = true"), "{out}");
-        assert!(out.contains("Bios = D:\\PS2\\BIOS") && out.contains("BIOS = scph77001-us.bin"), "{out}");
+        assert!(
+            out.contains("SetupWizardIncomplete = false") && !out.contains("SetupWizardIncomplete = true"),
+            "{out}"
+        );
+        assert!(
+            out.contains("Bios = D:\\PS2\\BIOS") && out.contains("BIOS = scph77001-us.bin"),
+            "{out}"
+        );
         assert!(out.contains("CheckAtStartup = false") && out.contains("Theme = darkfusionblue"));
-        assert_eq!(configure(&out, Some((Path::new("D:\\PS2\\BIOS"), "scph77001-us.bin"))).trim(), out.trim(), "aplicar duas vezes não muda nada");
+        assert_eq!(
+            configure(&out, Some((Path::new("D:\\PS2\\BIOS"), "scph77001-us.bin"))).trim(),
+            out.trim(),
+            "aplicar duas vezes não muda nada"
+        );
     }
 
     #[test]
@@ -141,7 +202,7 @@ mod tests {
         std::fs::create_dir_all(t.join("PS2/games")).unwrap();
         std::fs::create_dir_all(t.join("PSVITA/BIOS")).unwrap(); // sem .bin de PS2: ignorada
         std::fs::write(t.join("PS2/BIOS/scph77001-us.bin"), vec![0u8; 4 * 1024 * 1024]).unwrap();
-        let dirs = bios_dirs(&[t.clone()]);
+        let dirs = bios_dirs(std::slice::from_ref(&t));
         assert_eq!(dirs, vec![t.join("PS2/BIOS")], "{dirs:?}");
         let _ = std::fs::remove_dir_all(&t);
     }
@@ -159,7 +220,10 @@ mod tests {
         std::fs::write(t.join("disk/PS2/BIOS/scph77001-us.bin"), vec![0u8; 4 * 1024 * 1024]).unwrap();
         assert!(prepare(&t.join("emu/pcsx2-qt.exe"), &[t.join("disk")]));
         let ini = std::fs::read_to_string(t.join("emu/inis/PCSX2.ini")).unwrap();
-        assert!(ini.contains("scph77001-us.bin") && ini.contains("PS2") && ini.contains("SetupWizardIncomplete = false"), "{ini}");
+        assert!(
+            ini.contains("scph77001-us.bin") && ini.contains("PS2") && ini.contains("SetupWizardIncomplete = false"),
+            "{ini}"
+        );
         let _ = std::fs::remove_dir_all(&t);
     }
 
@@ -167,10 +231,18 @@ mod tests {
     fn the_keyboard_only_player_one_is_bound_to_the_xbox_controller() {
         let ini = "[Pad1]\nType = DualShock2\nUp = Keyboard/Up\nCross = Keyboard/K\n\n[InputSources]\nSDL = false\n";
         let out = bind_pad(ini).unwrap();
-        assert!(out.contains("Up = SDL-0/DPadUp") && out.contains("Cross = SDL-0/A") && out.contains("R2 = +SDL-0/RightTrigger"), "{out}");
+        assert!(
+            out.contains("Up = SDL-0/DPadUp")
+                && out.contains("Cross = SDL-0/A")
+                && out.contains("R2 = +SDL-0/RightTrigger"),
+            "{out}"
+        );
         assert!(out.contains("SDL = true") && !out.contains("Keyboard/"), "{out}");
         assert!(bind_pad(&out).is_none(), "aplicar de novo não muda nada");
-        assert!(bind_pad("[Pad1]\nUp = SDL-1/DPadUp\n").is_none(), "mapeamento do usuário fica como está");
+        assert!(
+            bind_pad("[Pad1]\nUp = SDL-1/DPadUp\n").is_none(),
+            "mapeamento do usuário fica como está"
+        );
         assert!(bind_pad("").is_some(), "ini novo, sem [Pad1]: também recebe o controle");
     }
 

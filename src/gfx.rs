@@ -59,10 +59,20 @@ impl Gfx {
         let i = HEIGHTS.iter().position(|&h| h == self.height()).unwrap_or(0) as u8;
         (self.res, self.scale) = (HEIGHTS[cyc(i, 5, d) as usize], 0);
     }
-    pub fn cycle_backend(&mut self, d: i32) { self.backend = cyc(self.backend, 3, d); }
-    pub fn cycle_vsync(&mut self, d: i32) { self.vsync = cyc(self.vsync, 2, d); }
+    pub fn cycle_backend(&mut self, d: i32) {
+        self.backend = cyc(self.backend, 3, d);
+    }
+    pub fn cycle_vsync(&mut self, d: i32) {
+        self.vsync = cyc(self.vsync, 2, d);
+    }
+    #[cfg(test)]
     pub fn summary(&self) -> String {
-        format!("{} · {} · VSync: {}", self.scale_label(), self.backend_label(), self.vsync_label())
+        format!(
+            "{} · {} · VSync: {}",
+            self.scale_label(),
+            self.backend_label(),
+            self.vsync_label()
+        )
     }
 }
 
@@ -70,7 +80,11 @@ impl Gfx {
 pub type Saved = HashMap<String, HashMap<String, String>>;
 
 #[derive(Clone, Copy, PartialEq)]
-enum Kind { Ini, Yaml, Qt }
+enum Kind {
+    Ini,
+    Yaml,
+    Qt,
+}
 
 struct Setting {
     kind: Kind,
@@ -82,7 +96,9 @@ struct Setting {
 }
 
 fn docs() -> PathBuf {
-    directories::UserDirs::new().and_then(|u| u.document_dir().map(|p| p.to_path_buf())).unwrap_or_default()
+    directories::UserDirs::new()
+        .and_then(|u| u.document_dir().map(|p| p.to_path_buf()))
+        .unwrap_or_default()
 }
 fn appdata() -> PathBuf {
     std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_default()
@@ -93,25 +109,49 @@ pub fn config_path(emu: &str, exe: &Path) -> Option<PathBuf> {
     let c: Vec<PathBuf> = match emu {
         "pcsx2" => {
             let (a, b) = (dir.join("inis/PCSX2.ini"), docs().join("PCSX2/inis/PCSX2.ini"));
-            if dir.join("portable.ini").exists() { vec![a, b] } else { vec![b, a] }
+            if dir.join("portable.ini").exists() {
+                vec![a, b]
+            } else {
+                vec![b, a]
+            }
         }
         "rpcs3" => vec![dir.join("config/config.yml")],
-        "ppsspp" => vec![dir.join("memstick/PSP/SYSTEM/ppsspp.ini"), docs().join("PPSSPP/PSP/SYSTEM/ppsspp.ini")],
-        "duckstation" => crate::duck::data_dir(exe).map(|d| d.join("settings.ini")).into_iter().collect(),
+        "ppsspp" => vec![
+            dir.join("memstick/PSP/SYSTEM/ppsspp.ini"),
+            docs().join("PPSSPP/PSP/SYSTEM/ppsspp.ini"),
+        ],
+        "duckstation" => crate::duck::data_dir(exe)
+            .map(|d| d.join("settings.ini"))
+            .into_iter()
+            .collect(),
         "vita3k" => vec![dir.join("config.yml")],
         "flycast" => vec![dir.join("emu.cfg")],
         "melonds" => {
             let (a, b) = (dir.join("melonDS.toml"), appdata().join("melonDS/melonDS.toml"));
-            if b.exists() && !a.exists() { vec![b] } else { vec![a, b] }
+            if b.exists() && !a.exists() {
+                vec![b]
+            } else {
+                vec![a, b]
+            }
         }
         "azahar" => {
-            let (a, b) = (dir.join("user/config/qt-config.ini"), appdata().join("Azahar/config/qt-config.ini"));
-            if dir.join("user").is_dir() { vec![a, b] } else { vec![b, a] }
+            let (a, b) = (
+                dir.join("user/config/qt-config.ini"),
+                appdata().join("Azahar/config/qt-config.ini"),
+            );
+            if dir.join("user").is_dir() {
+                vec![a, b]
+            } else {
+                vec![b, a]
+            }
         }
         "xenia" => vec![dir.join("xenia-canary.config.toml"), dir.join("xenia.config.toml")],
         "ryujinx" => vec![dir.join("portable/Config.json"), appdata().join("Ryujinx/Config.json")],
         "eden" | "yuzu" | "suyu" | "citron" | "sudachi" => {
-            vec![dir.join("user/config/qt-config.ini"), appdata().join(emu).join("config/qt-config.ini")]
+            vec![
+                dir.join("user/config/qt-config.ini"),
+                appdata().join(emu).join("config/qt-config.ini"),
+            ]
         }
         _ => vec![],
     };
@@ -155,78 +195,298 @@ pub fn args(emu: &str, g: &Gfx) -> Vec<String> {
         set(format!("Graphics.Settings.InternalResolution={s}"));
     }
     if let 1..=3 = g.backend {
-        set(format!("Dolphin.Core.GFXBackend={}", ["Vulkan", "D3D", "OGL"][g.backend as usize - 1]));
+        set(format!(
+            "Dolphin.Core.GFXBackend={}",
+            ["Vulkan", "D3D", "OGL"][g.backend as usize - 1]
+        ));
     }
     if let 1 | 2 = g.vsync {
-        set(format!("Graphics.Hardware.VSync={}", if g.vsync == 1 { "True" } else { "False" }));
+        set(format!(
+            "Graphics.Hardware.VSync={}",
+            if g.vsync == 1 { "True" } else { "False" }
+        ));
     }
     v
 }
 
 fn settings_for(emu: &str, g: &Gfx) -> Vec<Setting> {
-    let on = |b: u8, t: &str, f: &str| -> Option<String> { match b { 1 => Some(t.into()), 2 => Some(f.into()), _ => None } };
+    let on = |b: u8, t: &str, f: &str| -> Option<String> {
+        match b {
+            1 => Some(t.into()),
+            2 => Some(f.into()),
+            _ => None,
+        }
+    };
     let scale: Option<String> = scale_for(emu, g.height()).map(str::to_string);
-    let pick = |a: [Option<&str>; 3]| -> Option<String> { a.get((g.backend as usize).wrapping_sub(1)).copied().flatten().map(str::to_string) };
+    let pick = |a: [Option<&str>; 3]| -> Option<String> {
+        a.get((g.backend as usize).wrapping_sub(1))
+            .copied()
+            .flatten()
+            .map(str::to_string)
+    };
     let mut v = vec![];
     match emu {
         "pcsx2" => {
             let s = Some("EmuCore/GS");
-            v.push(Setting { kind: Kind::Ini, section: s, key: "upscale_multiplier", val: scale.clone(), quote: false });
-            v.push(Setting { kind: Kind::Ini, section: s, key: "Renderer", val: match g.backend { 1 => Some("14".into()), 2 => Some("15".into()), 3 => Some("12".into()), _ => None }, quote: false });
-            v.push(Setting { kind: Kind::Ini, section: s, key: "VsyncEnable", val: on(g.vsync, "true", "false"), quote: false });
+            v.push(Setting {
+                kind: Kind::Ini,
+                section: s,
+                key: "upscale_multiplier",
+                val: scale.clone(),
+                quote: false,
+            });
+            v.push(Setting {
+                kind: Kind::Ini,
+                section: s,
+                key: "Renderer",
+                val: match g.backend {
+                    1 => Some("14".into()),
+                    2 => Some("15".into()),
+                    3 => Some("12".into()),
+                    _ => None,
+                },
+                quote: false,
+            });
+            v.push(Setting {
+                kind: Kind::Ini,
+                section: s,
+                key: "VsyncEnable",
+                val: on(g.vsync, "true", "false"),
+                quote: false,
+            });
         }
         "rpcs3" => {
             let s = Some("Video");
-            v.push(Setting { kind: Kind::Yaml, section: s, key: "Resolution Scale", val: scale.clone(), quote: false });
-            v.push(Setting { kind: Kind::Yaml, section: s, key: "Renderer", val: match g.backend { 1 => Some("Vulkan".into()), 2 => Some("D3D12".into()), 3 => Some("OpenGL".into()), _ => None }, quote: false });
-            v.push(Setting { kind: Kind::Yaml, section: s, key: "VSync Mode", val: on(g.vsync, "Enabled", "Disabled"), quote: false });
+            v.push(Setting {
+                kind: Kind::Yaml,
+                section: s,
+                key: "Resolution Scale",
+                val: scale.clone(),
+                quote: false,
+            });
+            v.push(Setting {
+                kind: Kind::Yaml,
+                section: s,
+                key: "Renderer",
+                val: match g.backend {
+                    1 => Some("Vulkan".into()),
+                    2 => Some("D3D12".into()),
+                    3 => Some("OpenGL".into()),
+                    _ => None,
+                },
+                quote: false,
+            });
+            v.push(Setting {
+                kind: Kind::Yaml,
+                section: s,
+                key: "VSync Mode",
+                val: on(g.vsync, "Enabled", "Disabled"),
+                quote: false,
+            });
         }
         "ppsspp" => {
             let s = Some("Graphics");
-            v.push(Setting { kind: Kind::Ini, section: s, key: "InternalResolution", val: scale.clone(), quote: false });
-            v.push(Setting { kind: Kind::Ini, section: s, key: "GraphicsBackend", val: match g.backend { 1 => Some("3 (VULKAN)".into()), 2 => Some("2 (DIRECT3D11)".into()), 3 => Some("0 (OPENGL)".into()), _ => None }, quote: false });
-            v.push(Setting { kind: Kind::Ini, section: s, key: "VerticalSync", val: on(g.vsync, "True", "False"), quote: false });
+            v.push(Setting {
+                kind: Kind::Ini,
+                section: s,
+                key: "InternalResolution",
+                val: scale.clone(),
+                quote: false,
+            });
+            v.push(Setting {
+                kind: Kind::Ini,
+                section: s,
+                key: "GraphicsBackend",
+                val: match g.backend {
+                    1 => Some("3 (VULKAN)".into()),
+                    2 => Some("2 (DIRECT3D11)".into()),
+                    3 => Some("0 (OPENGL)".into()),
+                    _ => None,
+                },
+                quote: false,
+            });
+            v.push(Setting {
+                kind: Kind::Ini,
+                section: s,
+                key: "VerticalSync",
+                val: on(g.vsync, "True", "False"),
+                quote: false,
+            });
         }
         "xenia" => {
             for k in ["draw_resolution_scale_x", "draw_resolution_scale_y"] {
-                v.push(Setting { kind: Kind::Ini, section: None, key: k, val: scale.clone(), quote: false });
+                v.push(Setting {
+                    kind: Kind::Ini,
+                    section: None,
+                    key: k,
+                    val: scale.clone(),
+                    quote: false,
+                });
             }
-            v.push(Setting { kind: Kind::Ini, section: None, key: "gpu", val: match g.backend { 1 => Some("vulkan".into()), 2 => Some("d3d12".into()), _ => None }, quote: true });
-            v.push(Setting { kind: Kind::Ini, section: None, key: "vsync", val: on(g.vsync, "true", "false"), quote: false });
+            v.push(Setting {
+                kind: Kind::Ini,
+                section: None,
+                key: "gpu",
+                val: match g.backend {
+                    1 => Some("vulkan".into()),
+                    2 => Some("d3d12".into()),
+                    _ => None,
+                },
+                quote: true,
+            });
+            v.push(Setting {
+                kind: Kind::Ini,
+                section: None,
+                key: "vsync",
+                val: on(g.vsync, "true", "false"),
+                quote: false,
+            });
         }
         "eden" | "yuzu" | "suyu" | "citron" | "sudachi" => {
             let s = Some("Renderer");
-            v.push(Setting { kind: Kind::Qt, section: s, key: "resolution_setup", val: scale.clone(), quote: false });
-            v.push(Setting { kind: Kind::Qt, section: s, key: "backend", val: match g.backend { 1 => Some("1".into()), 3 => Some("0".into()), _ => None }, quote: false });
-            v.push(Setting { kind: Kind::Qt, section: s, key: "use_vsync", val: on(g.vsync, "true", "false"), quote: false });
+            v.push(Setting {
+                kind: Kind::Qt,
+                section: s,
+                key: "resolution_setup",
+                val: scale.clone(),
+                quote: false,
+            });
+            v.push(Setting {
+                kind: Kind::Qt,
+                section: s,
+                key: "backend",
+                val: match g.backend {
+                    1 => Some("1".into()),
+                    3 => Some("0".into()),
+                    _ => None,
+                },
+                quote: false,
+            });
+            v.push(Setting {
+                kind: Kind::Qt,
+                section: s,
+                key: "use_vsync",
+                val: on(g.vsync, "true", "false"),
+                quote: false,
+            });
         }
         "duckstation" => {
-            v.push(Setting { kind: Kind::Ini, section: Some("GPU"), key: "ResolutionScale", val: scale, quote: false });
-            v.push(Setting { kind: Kind::Ini, section: Some("GPU"), key: "Renderer", val: pick([Some("Vulkan"), Some("D3D11"), Some("OpenGL")]), quote: false });
-            v.push(Setting { kind: Kind::Ini, section: Some("Display"), key: "VSync", val: on(g.vsync, "true", "false"), quote: false });
+            v.push(Setting {
+                kind: Kind::Ini,
+                section: Some("GPU"),
+                key: "ResolutionScale",
+                val: scale,
+                quote: false,
+            });
+            v.push(Setting {
+                kind: Kind::Ini,
+                section: Some("GPU"),
+                key: "Renderer",
+                val: pick([Some("Vulkan"), Some("D3D11"), Some("OpenGL")]),
+                quote: false,
+            });
+            v.push(Setting {
+                kind: Kind::Ini,
+                section: Some("Display"),
+                key: "VSync",
+                val: on(g.vsync, "true", "false"),
+                quote: false,
+            });
         }
         "vita3k" => {
-            v.push(Setting { kind: Kind::Yaml, section: None, key: "resolution-multiplier", val: scale, quote: false });
-            v.push(Setting { kind: Kind::Yaml, section: None, key: "backend-renderer", val: pick([Some("Vulkan"), None, Some("OpenGL")]), quote: false });
-            v.push(Setting { kind: Kind::Yaml, section: None, key: "v-sync", val: on(g.vsync, "true", "false"), quote: false });
+            v.push(Setting {
+                kind: Kind::Yaml,
+                section: None,
+                key: "resolution-multiplier",
+                val: scale,
+                quote: false,
+            });
+            v.push(Setting {
+                kind: Kind::Yaml,
+                section: None,
+                key: "backend-renderer",
+                val: pick([Some("Vulkan"), None, Some("OpenGL")]),
+                quote: false,
+            });
+            v.push(Setting {
+                kind: Kind::Yaml,
+                section: None,
+                key: "v-sync",
+                val: on(g.vsync, "true", "false"),
+                quote: false,
+            });
         }
         "flycast" => {
             let s = Some("config");
-            v.push(Setting { kind: Kind::Ini, section: s, key: "rend.Resolution", val: scale, quote: false });
-            v.push(Setting { kind: Kind::Ini, section: s, key: "pvr.rend", val: pick([Some("4"), Some("2"), Some("0")]), quote: false });
-            v.push(Setting { kind: Kind::Ini, section: s, key: "rend.vsync", val: on(g.vsync, "yes", "no"), quote: false });
+            v.push(Setting {
+                kind: Kind::Ini,
+                section: s,
+                key: "rend.Resolution",
+                val: scale,
+                quote: false,
+            });
+            v.push(Setting {
+                kind: Kind::Ini,
+                section: s,
+                key: "pvr.rend",
+                val: pick([Some("4"), Some("2"), Some("0")]),
+                quote: false,
+            });
+            v.push(Setting {
+                kind: Kind::Ini,
+                section: s,
+                key: "rend.vsync",
+                val: on(g.vsync, "yes", "no"),
+                quote: false,
+            });
         }
         "melonds" => {
             // a resolução maior só existe no renderizador OpenGL
-            v.push(Setting { kind: Kind::Ini, section: Some("3D"), key: "Renderer", val: scale.as_ref().map(|_| "1".into()), quote: false });
-            v.push(Setting { kind: Kind::Ini, section: Some("3D.GL"), key: "ScaleFactor", val: scale, quote: false });
-            v.push(Setting { kind: Kind::Ini, section: Some("Screen"), key: "VSync", val: on(g.vsync, "true", "false"), quote: false });
+            v.push(Setting {
+                kind: Kind::Ini,
+                section: Some("3D"),
+                key: "Renderer",
+                val: scale.as_ref().map(|_| "1".into()),
+                quote: false,
+            });
+            v.push(Setting {
+                kind: Kind::Ini,
+                section: Some("3D.GL"),
+                key: "ScaleFactor",
+                val: scale,
+                quote: false,
+            });
+            v.push(Setting {
+                kind: Kind::Ini,
+                section: Some("Screen"),
+                key: "VSync",
+                val: on(g.vsync, "true", "false"),
+                quote: false,
+            });
         }
         "azahar" => {
             let s = Some("Renderer");
-            v.push(Setting { kind: Kind::Qt, section: s, key: "resolution_factor", val: scale, quote: false });
-            v.push(Setting { kind: Kind::Qt, section: s, key: "graphics_api", val: pick([Some("2"), None, Some("1")]), quote: false });
-            v.push(Setting { kind: Kind::Qt, section: s, key: "use_vsync", val: on(g.vsync, "true", "false"), quote: false });
+            v.push(Setting {
+                kind: Kind::Qt,
+                section: s,
+                key: "resolution_factor",
+                val: scale,
+                quote: false,
+            });
+            v.push(Setting {
+                kind: Kind::Qt,
+                section: s,
+                key: "graphics_api",
+                val: pick([Some("2"), None, Some("1")]),
+                quote: false,
+            });
+            v.push(Setting {
+                kind: Kind::Qt,
+                section: s,
+                key: "use_vsync",
+                val: on(g.vsync, "true", "false"),
+                quote: false,
+            });
         }
         _ => {}
     }
@@ -273,8 +533,10 @@ fn drop_key(text: &str, s: &Setting) -> String {
             if let (Some(sec), true) = (s.section, t.starts_with('[')) {
                 inside = t == format!("[{sec}]");
             }
-            let rest = t.strip_prefix(s.key).map(|r| r.trim_start_matches("\\default").trim_start());
-            !(inside && rest.map_or(false, |r| r.starts_with('=') || r.starts_with(':')))
+            let rest = t
+                .strip_prefix(s.key)
+                .map(|r| r.trim_start_matches("\\default").trim_start());
+            !(inside && rest.is_some_and(|r| r.starts_with('=') || r.starts_with(':')))
         })
         .collect();
     keep.join("\n") + "\n"
@@ -297,7 +559,10 @@ fn patch_text(text: &str, s: &Setting, newval: &str) -> Option<(String, String)>
         } else if t.starts_with('[') && t.contains(']') {
             cur = Some(t[1..t.find(']').unwrap()].to_string());
         }
-        let in_sec = match s.section { None => true, Some(sec) => cur.as_deref() == Some(sec) };
+        let in_sec = match s.section {
+            None => true,
+            Some(sec) => cur.as_deref() == Some(sec),
+        };
         if in_sec && old.is_none() {
             if s.kind == Kind::Yaml {
                 if let Some(rest) = t.strip_prefix(s.key).and_then(|r| r.strip_prefix(':')) {
@@ -311,7 +576,11 @@ fn patch_text(text: &str, s: &Setting, newval: &str) -> Option<(String, String)>
                     let sep = if rest.starts_with(' ') { " = " } else { "=" };
                     let o = v.trim().trim_matches('"').to_string();
                     old = Some(o);
-                    let nv = if s.quote { format!("\"{newval}\"") } else { newval.to_string() };
+                    let nv = if s.quote {
+                        format!("\"{newval}\"")
+                    } else {
+                        newval.to_string()
+                    };
                     out.push(format!("{indent}{}{sep}{nv}", s.key));
                     replaced = true;
                 }
@@ -345,15 +614,32 @@ fn apply_json(path: &Path, g: &Gfx, saved: &mut HashMap<String, String>) -> Resu
     let mut n = 0;
     let want: Vec<(&str, Option<serde_json::Value>)> = vec![
         ("res_scale", (g.scale != 0).then(|| serde_json::json!(g.scale))),
-        ("graphics_backend", match g.backend { 1 => Some("Vulkan".into()), 3 => Some("OpenGl".into()), _ => None }),
-        ("enable_vsync", match g.vsync { 1 => Some(true.into()), 2 => Some(false.into()), _ => None }),
+        (
+            "graphics_backend",
+            match g.backend {
+                1 => Some("Vulkan".into()),
+                3 => Some("OpenGl".into()),
+                _ => None,
+            },
+        ),
+        (
+            "enable_vsync",
+            match g.vsync {
+                1 => Some(true.into()),
+                2 => Some(false.into()),
+                _ => None,
+            },
+        ),
     ];
     for (k, val) in want {
         let Some(cur) = v.get(k).cloned() else { continue };
         saved.entry(k.to_string()).or_insert_with(|| cur.to_string());
         let target = match val {
             Some(x) => x,
-            None => match saved.get(k).and_then(|s| serde_json::from_str(s).ok()) { Some(x) => x, None => continue },
+            None => match saved.get(k).and_then(|s| serde_json::from_str(s).ok()) {
+                Some(x) => x,
+                None => continue,
+            },
         };
         if cur != target {
             v[k] = target;
@@ -361,7 +647,8 @@ fn apply_json(path: &Path, g: &Gfx, saved: &mut HashMap<String, String>) -> Resu
         }
     }
     if n > 0 {
-        std::fs::write(path, serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+        std::fs::write(path, serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
     }
     Ok(n)
 }
@@ -376,7 +663,13 @@ pub fn ppsspp_quiet(exe: &Path) {
         }
         let ini = system.join("ppsspp.ini");
         let text = std::fs::read_to_string(&ini).unwrap_or_default();
-        let s = Setting { kind: Kind::Ini, section: Some("Graphics"), key: "GraphicsBackend", val: None, quote: false };
+        let s = Setting {
+            kind: Kind::Ini,
+            section: Some("Graphics"),
+            key: "GraphicsBackend",
+            val: None,
+            quote: false,
+        };
         let d3d = "2 (DIRECT3D11)";
         let new = patch_text(&text, &s, d3d).map_or_else(|| add_key(&text, &s, d3d), |(t, _)| t);
         let _ = std::fs::write(&ini, new);
@@ -386,12 +679,32 @@ pub fn ppsspp_quiet(exe: &Path) {
 /// Na tela cheia exclusiva nenhuma janela aparece por cima do jogo; com o painel ligado, PCSX2 e RPCS3 usam sem borda.
 pub fn overlay_friendly(emu: &str, exe: &Path) {
     let (s, v) = match emu {
-        "pcsx2" => (Setting { kind: Kind::Ini, section: Some("EmuCore/GS"), key: "ExclusiveFullscreenControl", val: None, quote: false }, "0"),
-        "rpcs3" => (Setting { kind: Kind::Yaml, section: Some("Video"), key: "Exclusive Fullscreen Mode", val: None, quote: false }, "Disable"),
+        "pcsx2" => (
+            Setting {
+                kind: Kind::Ini,
+                section: Some("EmuCore/GS"),
+                key: "ExclusiveFullscreenControl",
+                val: None,
+                quote: false,
+            },
+            "0",
+        ),
+        "rpcs3" => (
+            Setting {
+                kind: Kind::Yaml,
+                section: Some("Video"),
+                key: "Exclusive Fullscreen Mode",
+                val: None,
+                quote: false,
+            },
+            "Disable",
+        ),
         _ => return,
     };
     let Some(ini) = config_path(emu, exe) else { return };
-    let Ok(text) = std::fs::read_to_string(&ini) else { return };
+    let Ok(text) = std::fs::read_to_string(&ini) else {
+        return;
+    };
     let new = patch_text(&text, &s, v).map_or_else(|| text.clone(), |(t, _)| t);
     if new != text {
         let _ = std::fs::write(&ini, new);
@@ -400,8 +713,15 @@ pub fn overlay_friendly(emu: &str, exe: &Path) {
 
 /// Aplica o perfil no emulador. Devolve quantas opções foram alteradas.
 pub fn apply(emu: &str, exe: &Path, g: &Gfx, saved: &mut Saved) -> Result<usize, String> {
-    let Some(path) = config_path(emu, exe) else { return Err(format!("config. gráfica do {emu} não encontrada")) };
-    let bak = path.with_extension(format!("{}.aurora.bak", path.extension().map(|e| e.to_string_lossy().to_string()).unwrap_or_default()));
+    let Some(path) = config_path(emu, exe) else {
+        return Err(format!("config. gráfica do {emu} não encontrada"));
+    };
+    let bak = path.with_extension(format!(
+        "{}.aurora.bak",
+        path.extension()
+            .map(|e| e.to_string_lossy().to_string())
+            .unwrap_or_default()
+    ));
     if !bak.exists() {
         let _ = std::fs::copy(&path, &bak);
     }
@@ -464,7 +784,10 @@ mod rpcs3_default_tests {
     fn the_new_default_is_already_xinput_for_player_one() {
         assert!(RPCS3_XINPUT_DEFAULT.starts_with("Player 1 Input:\n  Handler: XInput\n  Device: 'XInput Pad #1'"));
         assert!(RPCS3_XINPUT_DEFAULT.contains("Cross: A") && RPCS3_XINPUT_DEFAULT.contains("Circle: B"));
-        assert!(rpcs3_pad_text(RPCS3_XINPUT_DEFAULT).is_none(), "já está certo: não precisa mexer de novo");
+        assert!(
+            rpcs3_pad_text(RPCS3_XINPUT_DEFAULT).is_none(),
+            "já está certo: não precisa mexer de novo"
+        );
     }
 }
 
@@ -473,12 +796,23 @@ mod tests {
     use super::*;
 
     fn dry(emu: &str, path: &str) {
-        let Ok(mut text) = std::fs::read_to_string(path) else { println!("{emu}: arquivo ausente"); return };
-        let g = Gfx { res: 1080, backend: 1, vsync: 2, ..Default::default() };
+        let Ok(mut text) = std::fs::read_to_string(path) else {
+            println!("{emu}: arquivo ausente");
+            return;
+        };
+        let g = Gfx {
+            res: 1080,
+            backend: 1,
+            vsync: 2,
+            ..Default::default()
+        };
         for s in settings_for(emu, &g) {
             let v = s.val.clone().unwrap_or_default();
             match patch_text(&text, &s, &v) {
-                Some((nt, old)) => { println!("{emu}: {} {old:?} -> {v:?}", s.key); text = nt; }
+                Some((nt, old)) => {
+                    println!("{emu}: {} {old:?} -> {v:?}", s.key);
+                    text = nt;
+                }
                 None => println!("{emu}: chave {} não encontrada", s.key),
             }
         }
@@ -507,10 +841,23 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let exe = dir.join("flycast.exe");
         let mut saved = Saved::default();
-        apply("flycast", &exe, &Gfx { res: 1080, ..Default::default() }, &mut saved).unwrap();
-        assert!(std::fs::read_to_string(dir.join("emu.cfg")).unwrap().contains("[config]\nrend.Resolution = 1080"));
+        apply(
+            "flycast",
+            &exe,
+            &Gfx {
+                res: 1080,
+                ..Default::default()
+            },
+            &mut saved,
+        )
+        .unwrap();
+        assert!(std::fs::read_to_string(dir.join("emu.cfg"))
+            .unwrap()
+            .contains("[config]\nrend.Resolution = 1080"));
         apply("flycast", &exe, &Gfx::default(), &mut saved).unwrap();
-        assert!(!std::fs::read_to_string(dir.join("emu.cfg")).unwrap().contains("Resolution"));
+        assert!(!std::fs::read_to_string(dir.join("emu.cfg"))
+            .unwrap()
+            .contains("Resolution"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -520,7 +867,9 @@ mod tests {
     fn rpcs3_player1_is_moved_to_xinput_and_buttons_renamed() {
         let t = rpcs3_pad_text(RPCS3_SDL_PAD).expect("deveria corrigir");
         assert!(t.contains("Handler: XInput") && t.contains("Device: 'XInput Pad #1'"));
-        assert!(t.contains("Cross: A") && t.contains("Circle: B") && t.contains("Square: X") && t.contains("Triangle: Y"));
+        assert!(
+            t.contains("Cross: A") && t.contains("Circle: B") && t.contains("Square: X") && t.contains("Triangle: Y")
+        );
         // o jogador 2 não é tocado
         assert!(t.contains("Player 2 Input:\n  Handler: \"Null\""));
         // já estando certo, não reescreve (e não cria .bak à toa)
@@ -535,7 +884,24 @@ mod tests {
 
     #[test]
     fn every_emulator_scale_table_covers_every_resolution() {
-        for emu in ["dolphin", "pcsx2", "duckstation", "ppsspp", "rpcs3", "xenia", "vita3k", "azahar", "melonds", "flycast", "ryujinx", "eden", "yuzu", "suyu", "citron", "sudachi"] {
+        for emu in [
+            "dolphin",
+            "pcsx2",
+            "duckstation",
+            "ppsspp",
+            "rpcs3",
+            "xenia",
+            "vita3k",
+            "azahar",
+            "melonds",
+            "flycast",
+            "ryujinx",
+            "eden",
+            "yuzu",
+            "suyu",
+            "citron",
+            "sudachi",
+        ] {
             for h in [NATIVE, 720, 1080, 1440, 2160] {
                 assert!(scale_for(emu, h).is_some(), "{emu} sem escala para {h}");
             }
@@ -546,11 +912,32 @@ mod tests {
 
     #[test]
     fn settings_never_panic_for_any_combination() {
-        for emu in ["pcsx2", "rpcs3", "ppsspp", "duckstation", "vita3k", "flycast", "melonds", "azahar", "xenia", "eden", "yuzu", "ryujinx", "dolphin", "retroarch", "desconhecido"] {
+        for emu in [
+            "pcsx2",
+            "rpcs3",
+            "ppsspp",
+            "duckstation",
+            "vita3k",
+            "flycast",
+            "melonds",
+            "azahar",
+            "xenia",
+            "eden",
+            "yuzu",
+            "ryujinx",
+            "dolphin",
+            "retroarch",
+            "desconhecido",
+        ] {
             for res in [0u16, 1, 720, 1080, 1440, 2160] {
                 for backend in 0..4u8 {
                     for vsync in 0..3u8 {
-                        let g = Gfx { res, backend, vsync, scale: 0 };
+                        let g = Gfx {
+                            res,
+                            backend,
+                            vsync,
+                            scale: 0,
+                        };
                         let _ = settings_for(emu, &g);
                         let _ = args(emu, &g);
                         let _ = g.summary();
@@ -565,16 +952,35 @@ mod tests {
         assert!(Gfx::default().is_default());
         for emu in ["dolphin", "pcsx2", "rpcs3"] {
             assert!(args(emu, &Gfx::default()).is_empty());
-            assert!(settings_for(emu, &Gfx::default()).iter().all(|s| s.val.is_none()), "{emu}");
+            assert!(
+                settings_for(emu, &Gfx::default()).iter().all(|s| s.val.is_none()),
+                "{emu}"
+            );
         }
     }
 
     #[test]
     fn old_scale_setting_is_converted() {
         for (scale, h) in [(1u8, NATIVE), (2, 720), (3, 1080), (4, 1440), (5, 2160), (9, 2160)] {
-            assert_eq!(Gfx { scale, ..Default::default() }.height(), h, "scale {scale}");
+            assert_eq!(
+                Gfx {
+                    scale,
+                    ..Default::default()
+                }
+                .height(),
+                h,
+                "scale {scale}"
+            );
         }
-        assert_eq!(Gfx { res: 720, scale: 3, ..Default::default() }.height(), 720); // res novo vence
+        assert_eq!(
+            Gfx {
+                res: 720,
+                scale: 3,
+                ..Default::default()
+            }
+            .height(),
+            720
+        ); // res novo vence
     }
 
     #[test]
@@ -594,7 +1000,15 @@ mod tests {
 
     #[test]
     fn dolphin_gets_options_on_the_command_line_not_in_its_files() {
-        let a = args("dolphin", &Gfx { res: 1080, backend: 1, vsync: 1, scale: 0 });
+        let a = args(
+            "dolphin",
+            &Gfx {
+                res: 1080,
+                backend: 1,
+                vsync: 1,
+                scale: 0,
+            },
+        );
         assert_eq!(a.iter().filter(|x| *x == "-C").count(), 3);
         assert!(a.contains(&"Dolphin.Core.GFXBackend=Vulkan".to_string()));
         assert!(a.contains(&"Graphics.Hardware.VSync=True".to_string()));
@@ -603,7 +1017,13 @@ mod tests {
     #[test]
     fn qt_and_restore() {
         let t = "[Renderer]\nbackend\\default=true\nbackend=0\nuse_vsync\\default=true\nuse_vsync=true\n";
-        let s = Setting { kind: Kind::Qt, section: Some("Renderer"), key: "backend", val: None, quote: false };
+        let s = Setting {
+            kind: Kind::Qt,
+            section: Some("Renderer"),
+            key: "backend",
+            val: None,
+            quote: false,
+        };
         let (n, old) = patch_text(t, &s, "1").unwrap();
         assert_eq!(old, "0");
         assert!(n.contains("backend\\default=false") && n.contains("backend=1"));
@@ -626,7 +1046,11 @@ pub fn fix_rpcs3_pad(exe: &Path) -> bool {
         return false;
     }
     let Some(dir) = exe.parent() else { return false };
-    let path = dir.join("config").join("input_configs").join("global").join("Default.yml");
+    let path = dir
+        .join("config")
+        .join("input_configs")
+        .join("global")
+        .join("Default.yml");
     let Ok(text) = std::fs::read_to_string(&path) else {
         // RPCS3 recém-instalado: o arquivo só nasce quando alguém abre as configurações de controle,
         // e sem ele o Jogador 1 fica sem controle nenhum. Cria já com o controle Xbox.
@@ -635,7 +1059,9 @@ pub fn fix_rpcs3_pad(exe: &Path) -> bool {
         }
         return std::fs::write(&path, RPCS3_XINPUT_DEFAULT).is_ok();
     };
-    let Some(fixed) = rpcs3_pad_text(&text) else { return false };
+    let Some(fixed) = rpcs3_pad_text(&text) else {
+        return false;
+    };
     let bak = path.with_extension("yml.aurora.bak");
     if !bak.exists() {
         let _ = std::fs::copy(&path, &bak);

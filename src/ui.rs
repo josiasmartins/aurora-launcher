@@ -1,5 +1,8 @@
 //! Primitivas de desenho reutilizáveis.
-use egui::{epaint::Vertex, Align2, Color32, CornerRadius, FontFamily, FontId, Mesh, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, TextureId, Vec2};
+use egui::{
+    epaint::Vertex, Align2, Color32, CornerRadius, FontFamily, FontId, Mesh, Painter, Pos2, Rect, Shape, Stroke,
+    StrokeKind, TextureId, Vec2,
+};
 
 pub const BG: Color32 = Color32::from_rgb(9, 9, 16);
 
@@ -16,7 +19,11 @@ pub fn reg(size: f32) -> FontId {
     FontId::proportional(size)
 }
 pub fn lerp_rgb(a: [f32; 3], b: [u8; 3], t: f32) -> [f32; 3] {
-    [a[0] + (b[0] as f32 - a[0]) * t, a[1] + (b[1] as f32 - a[1]) * t, a[2] + (b[2] as f32 - a[2]) * t]
+    [
+        a[0] + (b[0] as f32 - a[0]) * t,
+        a[1] + (b[1] as f32 - a[1]) * t,
+        a[2] + (b[2] as f32 - a[2]) * t,
+    ]
 }
 pub fn to_u8(c: [f32; 3]) -> [u8; 3] {
     [c[0] as u8, c[1] as u8, c[2] as u8]
@@ -27,14 +34,14 @@ pub fn grad_rect(p: &Painter, r: Rect, c: [Color32; 4]) {
     let mut m = Mesh::default();
     let pts = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()];
     for i in 0..4 {
-        m.vertices.push(Vertex { pos: pts[i], uv: egui::epaint::WHITE_UV, color: c[i] });
+        m.vertices.push(Vertex {
+            pos: pts[i],
+            uv: egui::epaint::WHITE_UV,
+            color: c[i],
+        });
     }
     m.indices.extend_from_slice(&[0, 1, 2, 0, 2, 3]);
     p.add(Shape::mesh(m));
-}
-
-pub fn image_uv(p: &Painter, tex: TextureId, r: Rect, uv: Rect, tint: Color32) {
-    p.image(tex, r, uv, tint);
 }
 
 /// Desenha textura cobrindo `r` (corte central).
@@ -77,7 +84,11 @@ pub fn ellipsize(p: &Painter, s: &str, font: &FontId, max_w: f32) -> String {
 pub fn shadow(p: &Painter, r: Rect, radius: f32, strength: u8) {
     for k in 1..=7 {
         let g = k as f32 * 5.0;
-        p.rect_filled(r.expand(g).translate(Vec2::new(0.0, g * 0.6)), cr(radius + g), Color32::from_black_alpha(strength / (k as u8 + 1)));
+        p.rect_filled(
+            r.expand(g).translate(Vec2::new(0.0, g * 0.6)),
+            cr(radius + g),
+            Color32::from_black_alpha(strength / (k as u8 + 1)),
+        );
     }
 }
 
@@ -85,7 +96,12 @@ pub fn glow(p: &Painter, r: Rect, radius: f32, c: [u8; 3]) {
     for k in 0..7 {
         let g = k as f32 * 4.0;
         let a = (90.0 * (1.0 - k as f32 / 7.0)) as u8;
-        p.rect_stroke(r.expand(g), cr(radius + g), Stroke::new(3.0, rgba(c, a)), StrokeKind::Outside);
+        p.rect_stroke(
+            r.expand(g),
+            cr(radius + g),
+            Stroke::new(3.0_f32, rgba(c, a)),
+            StrokeKind::Outside,
+        );
     }
 }
 
@@ -103,19 +119,35 @@ pub fn pad_button(p: &Painter, pos: Pos2, label: &str, u: f32) -> f32 {
         let w = text_width(p, label, &bold(13.0 * u)) + 20.0 * u;
         let rect = Rect::from_min_size(Pos2::new(pos.x, pos.y - r), Vec2::new(w, r * 2.0));
         p.rect_filled(rect, cr(r), col);
-        p.text(rect.center(), Align2::CENTER_CENTER, label, bold(13.0 * u), Color32::WHITE);
+        p.text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            label,
+            bold(13.0 * u),
+            Color32::WHITE,
+        );
         w
     } else {
         let c = Pos2::new(pos.x + r, pos.y);
         p.circle_filled(c, r, col);
-        p.text(c, Align2::CENTER_CENTER, label, bold(16.0 * u), Color32::from_rgb(12, 12, 20));
+        p.text(
+            c,
+            Align2::CENTER_CENTER,
+            label,
+            bold(16.0 * u),
+            Color32::from_rgb(12, 12, 20),
+        );
         r * 2.0
     }
 }
 
 pub fn triangle(p: &Painter, c: Pos2, s: f32, col: Color32) {
     p.add(Shape::convex_polygon(
-        vec![Pos2::new(c.x - s * 0.55, c.y - s), Pos2::new(c.x - s * 0.55, c.y + s), Pos2::new(c.x + s * 0.95, c.y)],
+        vec![
+            Pos2::new(c.x - s * 0.55, c.y - s),
+            Pos2::new(c.x - s * 0.55, c.y + s),
+            Pos2::new(c.x + s * 0.95, c.y),
+        ],
         col,
         Stroke::NONE,
     ));
@@ -154,7 +186,10 @@ pub fn rounded_image(p: &Painter, tex: TextureId, size: Vec2, r: Rect, radius: f
         (0.0, 1.0, (1.0 - f) / 2.0, (1.0 + f) / 2.0)
     };
     let uv_of = |pos: Pos2| {
-        Pos2::new(u0 + (pos.x - r.left()) / r.width() * (u1 - u0), v0 + (pos.y - r.top()) / r.height() * (v1 - v0))
+        Pos2::new(
+            u0 + (pos.x - r.left()) / r.width() * (u1 - u0),
+            v0 + (pos.y - r.top()) / r.height() * (v1 - v0),
+        )
     };
     let rad = radius.min(r.width() / 2.0).min(r.height() / 2.0);
     let mut pts: Vec<Pos2> = vec![];
@@ -173,9 +208,17 @@ pub fn rounded_image(p: &Painter, tex: TextureId, size: Vec2, r: Rect, radius: f
     }
     let mut m = Mesh::with_texture(tex);
     let c = r.center();
-    m.vertices.push(Vertex { pos: c, uv: uv_of(c), color: tint });
+    m.vertices.push(Vertex {
+        pos: c,
+        uv: uv_of(c),
+        color: tint,
+    });
     for q in &pts {
-        m.vertices.push(Vertex { pos: *q, uv: uv_of(*q), color: tint });
+        m.vertices.push(Vertex {
+            pos: *q,
+            uv: uv_of(*q),
+            color: tint,
+        });
     }
     let n = pts.len() as u32;
     for i in 0..n {

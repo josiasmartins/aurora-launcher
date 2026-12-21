@@ -1,11 +1,14 @@
 //! Utilidades Win32: trazer o Aurora à frente, minimizar, teclas globais, encerrar jogo.
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, keybd_event, KEYEVENTF_KEYUP, VK_CONTROL, VK_MENU};
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_F11;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    keybd_event, GetAsyncKeyState, KEYEVENTF_KEYUP, VK_CONTROL, VK_MENU,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, FindWindowW, GetForegroundWindow, GetSystemMetrics, GetWindowRect, IsIconic, PostMessageW, SetCursorPos,
-    SetForegroundWindow, ShowWindow, SM_CXSCREEN, SM_CYSCREEN, SW_MINIMIZE, SW_RESTORE, WM_KEYDOWN, WM_KEYUP,
+    BringWindowToTop, FindWindowW, GetForegroundWindow, GetSystemMetrics, GetWindowRect, IsIconic, PostMessageW,
+    SetCursorPos, SetForegroundWindow, ShowWindow, SM_CXSCREEN, SM_CYSCREEN, SW_MINIMIZE, SW_RESTORE, WM_KEYDOWN,
+    WM_KEYUP,
 };
 
 fn hwnd() -> windows_sys::Win32::Foundation::HWND {
@@ -70,7 +73,11 @@ pub fn process_running(exe_name: &str) -> bool {
         .args(["/FI", &format!("IMAGENAME eq {exe_name}"), "/NH"])
         .creation_flags(0x0800_0000)
         .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).to_lowercase().contains(&exe_name.to_lowercase()))
+        .map(|o| {
+            String::from_utf8_lossy(&o.stdout)
+                .to_lowercase()
+                .contains(&exe_name.to_lowercase())
+        })
         .unwrap_or(false)
 }
 
@@ -101,9 +108,9 @@ pub fn close_by_name(name: &str) {
 /// Botões de todos os controles XInput (funciona mesmo com outra janela em primeiro plano).
 /// Bits: START = 0x0010, BACK/SELECT = 0x0020, GUIDE = 0x0400 (só via API não documentada).
 pub fn xinput_buttons() -> u16 {
+    use std::sync::OnceLock;
     use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryA};
     use windows_sys::Win32::UI::Input::XboxController::{XInputGetState, XINPUT_STATE};
-    use std::sync::OnceLock;
     type GetStateEx = unsafe extern "system" fn(u32, *mut XINPUT_STATE) -> u32;
     // XInputGetStateEx (ordinal 100) expõe o botão Guide.
     static EX: OnceLock<Option<GetStateEx>> = OnceLock::new();
@@ -117,7 +124,12 @@ pub fn xinput_buttons() -> u16 {
     let mut acc = 0u16;
     for i in 0..4u32 {
         let mut st: XINPUT_STATE = unsafe { std::mem::zeroed() };
-        let r = unsafe { match ex { Some(f) => f(i, &mut st), None => XInputGetState(i, &mut st) } };
+        let r = unsafe {
+            match ex {
+                Some(f) => f(i, &mut st),
+                None => XInputGetState(i, &mut st),
+            }
+        };
         if r == 0 {
             acc |= st.Gamepad.wButtons;
         }
@@ -157,12 +169,24 @@ pub fn xinput_poll(conn: &mut [bool; 4], rescan: bool) -> u32 {
         if conn[i] {
             let g = st.Gamepad;
             m |= g.wButtons as u32;
-            if g.sThumbLY > 18000 { m |= 0x10000; }
-            if g.sThumbLY < -18000 { m |= 0x20000; }
-            if g.sThumbLX < -18000 { m |= 0x40000; }
-            if g.sThumbLX > 18000 { m |= 0x80000; }
-            if g.bLeftTrigger > 100 { m |= 0x100000; }
-            if g.bRightTrigger > 100 { m |= 0x200000; }
+            if g.sThumbLY > 18000 {
+                m |= 0x10000;
+            }
+            if g.sThumbLY < -18000 {
+                m |= 0x20000;
+            }
+            if g.sThumbLX < -18000 {
+                m |= 0x40000;
+            }
+            if g.sThumbLX > 18000 {
+                m |= 0x80000;
+            }
+            if g.bLeftTrigger > 100 {
+                m |= 0x100000;
+            }
+            if g.bRightTrigger > 100 {
+                m |= 0x200000;
+            }
         }
     }
     m
@@ -178,7 +202,13 @@ pub fn xinput_active(conn: &[bool; 4]) -> bool {
         }
         let g = st.Gamepad;
         let out = |v: i16| v.unsigned_abs() > 9000;
-        g.wButtons != 0 || g.bLeftTrigger > 40 || g.bRightTrigger > 40 || out(g.sThumbLX) || out(g.sThumbLY) || out(g.sThumbRX) || out(g.sThumbRY)
+        g.wButtons != 0
+            || g.bLeftTrigger > 40
+            || g.bRightTrigger > 40
+            || out(g.sThumbLX)
+            || out(g.sThumbLY)
+            || out(g.sThumbRX)
+            || out(g.sThumbRY)
     })
 }
 
@@ -187,7 +217,9 @@ fn covers_monitor(h: HWND) -> bool {
         let mut r: RECT = std::mem::zeroed();
         let mut mi: MONITORINFO = std::mem::zeroed();
         mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
-        if GetWindowRect(h, &mut r) == 0 || GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut mi) == 0 {
+        if GetWindowRect(h, &mut r) == 0
+            || GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut mi) == 0
+        {
             return false;
         }
         let m = mi.rcMonitor;
@@ -237,7 +269,11 @@ mod tests {
         use super::*;
         let exe = std::env::var("AURORA_XENIA_TEST").unwrap();
         unsafe { windows_sys::Win32::UI::WindowsAndMessaging::SetProcessDPIAware() };
-        let mut c = std::process::Command::new(&exe).current_dir(std::path::Path::new(&exe).parent().unwrap()).arg("--fullscreen=false").spawn().unwrap();
+        let mut c = std::process::Command::new(&exe)
+            .current_dir(std::path::Path::new(&exe).parent().unwrap())
+            .arg("--fullscreen=false")
+            .spawn()
+            .unwrap();
         std::thread::sleep(std::time::Duration::from_secs(2));
         let before = crate::xenia::window_of(c.id()).map(covers_monitor);
         ensure_fullscreen(c.id());

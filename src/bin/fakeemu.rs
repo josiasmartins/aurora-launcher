@@ -2,7 +2,10 @@
 //! Escreve "args.txt" (um argumento por linha) ao lado do próprio exe e "<jogo>.sav" (conteúdo de FAKE_SAVE) ao lado do jogo.
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.to_path_buf())) {
+    if let Some(dir) = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(|p| p.to_path_buf()))
+    {
         let _ = std::fs::write(dir.join("args.txt"), args.join("\n"));
     }
     let rom = args.iter().map(std::path::PathBuf::from).find(|p| p.is_file());

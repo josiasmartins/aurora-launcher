@@ -7,8 +7,9 @@ use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM, RECT};
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetClientRect, GetWindowLongPtrW, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, PostMessageW, SetLayeredWindowAttributes,
-    SetWindowLongPtrW, SetWindowPos, GetWindowRect, WM_KEYDOWN, WM_KEYUP, GWL_EXSTYLE, HWND_BOTTOM, LWA_ALPHA, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, WM_CHAR, WM_LBUTTONDOWN,
+    EnumWindows, GetClientRect, GetWindowLongPtrW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
+    IsWindowVisible, PostMessageW, SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE,
+    HWND_BOTTOM, LWA_ALPHA, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, WM_CHAR, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN,
     WM_LBUTTONUP, WM_MOUSEMOVE, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 
@@ -37,7 +38,7 @@ pub fn apply_name(emu: &str, exe: &Path, name: &str) {
     match emu {
         "rpcs3" => {
             let f = dir.join("dev_hdd0").join("home").join("00000001").join("localusername");
-            if std::fs::read_to_string(&f).map_or(false, |old| old != name) {
+            if std::fs::read_to_string(&f).is_ok_and(|old| old != name) {
                 let _ = std::fs::write(f, name);
             }
         }
@@ -47,8 +48,19 @@ pub fn apply_name(emu: &str, exe: &Path, name: &str) {
                 inis.push(d.join("PPSSPP").join("PSP").join("SYSTEM").join("ppsspp.ini"));
             }
             for f in inis {
-                let Ok(text) = std::fs::read_to_string(&f) else { continue };
-                let new: Vec<String> = text.lines().map(|l| if l.starts_with("NickName = ") { format!("NickName = {name}") } else { l.to_string() }).collect();
+                let Ok(text) = std::fs::read_to_string(&f) else {
+                    continue;
+                };
+                let new: Vec<String> = text
+                    .lines()
+                    .map(|l| {
+                        if l.starts_with("NickName = ") {
+                            format!("NickName = {name}")
+                        } else {
+                            l.to_string()
+                        }
+                    })
+                    .collect();
                 let new = new.join("\n") + "\n";
                 if new.lines().ne(text.lines()) {
                     let _ = std::fs::write(f, new);
@@ -60,7 +72,11 @@ pub fn apply_name(emu: &str, exe: &Path, name: &str) {
 }
 
 fn reg(args: &[&str]) -> bool {
-    std::process::Command::new("reg").args(args).creation_flags(0x0800_0000).output().map_or(false, |o| o.status.success())
+    std::process::Command::new("reg")
+        .args(args)
+        .creation_flags(0x0800_0000)
+        .output()
+        .is_ok_and(|o| o.status.success())
 }
 
 /// Chamar antes de abrir o Xenia. Devolve true se o aviso inicial foi dispensado agora (primeira vez).
@@ -99,7 +115,11 @@ pub fn first_profile(exe: &Path) -> Option<String> {
     for c in content_dirs(exe) {
         for e in std::fs::read_dir(c).into_iter().flatten().flatten() {
             let n = e.file_name().to_string_lossy().to_string();
-            if n.len() == 16 && n != "0000000000000000" && n.chars().all(|c| c.is_ascii_hexdigit()) && e.path().join("FFFE07D1").join("00010000").is_dir() {
+            if n.len() == 16
+                && n != "0000000000000000"
+                && n.chars().all(|c| c.is_ascii_hexdigit())
+                && e.path().join("FFFE07D1").join("00010000").is_dir()
+            {
                 return Some(n);
             }
         }
@@ -124,7 +144,10 @@ unsafe extern "system" fn enum_cb(h: HWND, l: LPARAM) -> BOOL {
 }
 
 pub(crate) fn window_of(pid: u32) -> Option<HWND> {
-    let mut f = Find { pid, hwnd: std::ptr::null_mut() };
+    let mut f = Find {
+        pid,
+        hwnd: std::ptr::null_mut(),
+    };
     unsafe { EnumWindows(Some(enum_cb), &mut f as *mut Find as LPARAM) };
     (!f.hwnd.is_null()).then_some(f.hwnd)
 }
@@ -176,7 +199,12 @@ pub(crate) fn answer_yes(pid: u32, title: &str) -> bool {
         if !String::from_utf16_lossy(&t[..n]).contains(title) {
             continue;
         }
-        let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        let mut r = RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
         unsafe { GetWindowRect(h, &mut r) };
         let (w, hgt) = ((r.right - r.left).max(1) as f32, (r.bottom - r.top).max(1) as f32);
         if w / hgt > 3.2 {
@@ -231,17 +259,24 @@ fn click(h: HWND, fx: f32, fy: f32, dx: f32, dy: f32) {
 /// Pasta de conteúdo (onde ficam perfis e saves) deste Xenia.
 pub fn content_root(exe: &Path) -> Option<PathBuf> {
     let local = exe.parent()?.join("content");
-    let portable = exe.parent()?.join("portable.txt").exists() || exe.parent()?.join("xenia-canary.config.toml").exists();
+    let portable =
+        exe.parent()?.join("portable.txt").exists() || exe.parent()?.join("xenia-canary.config.toml").exists();
     if local.is_dir() || portable {
         return Some(local);
     }
-    directories::UserDirs::new()?.document_dir().map(|d| d.join("Xenia").join("content"))
+    directories::UserDirs::new()?
+        .document_dir()
+        .map(|d| d.join("Xenia").join("content"))
 }
 
 pub(crate) fn profile_in(content: &Path) -> Option<String> {
     for e in std::fs::read_dir(content).into_iter().flatten().flatten() {
         let n = e.file_name().to_string_lossy().to_string();
-        if n.len() == 16 && n != "0000000000000000" && n.chars().all(|c| c.is_ascii_hexdigit()) && e.path().join("FFFE07D1").join("00010000").is_dir() {
+        if n.len() == 16
+            && n != "0000000000000000"
+            && n.chars().all(|c| c.is_ascii_hexdigit())
+            && e.path().join("FFFE07D1").join("00010000").is_dir()
+        {
             return Some(n);
         }
     }
@@ -254,7 +289,10 @@ pub fn adopt(exe: &Path, content: &Path, xuid: &str) -> bool {
     if content.join(xuid).is_dir() {
         return true;
     }
-    content_dirs(exe).iter().filter(|c| c.as_path() != content).any(|c| c.join(xuid).is_dir() && copy_tree(&c.join(xuid), &content.join(xuid)).is_ok())
+    content_dirs(exe)
+        .iter()
+        .filter(|c| c.as_path() != content)
+        .any(|c| c.join(xuid).is_dir() && copy_tree(&c.join(xuid), &content.join(xuid)).is_ok())
 }
 
 fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
@@ -281,7 +319,11 @@ pub fn create_profile(exe: &Path, name: &str, target: &Path) -> Option<String> {
     std::fs::copy(exe, &copy).ok()?;
     std::fs::write(tmp.join("portable.txt"), "").ok()?;
     let xuid = drive_dialog(&copy, name, &tmp.join("content"));
-    let done = xuid.and_then(|x| copy_tree(&tmp.join("content").join(&x), &target.join(&x)).ok().map(|_| x));
+    let done = xuid.and_then(|x| {
+        copy_tree(&tmp.join("content").join(&x), &target.join(&x))
+            .ok()
+            .map(|_| x)
+    });
     let _ = std::fs::remove_dir_all(&tmp);
     done
 }
@@ -335,8 +377,12 @@ fn drive_dialog(exe: &Path, name: &str, content: &Path) -> Option<String> {
 
 /// Deixa conectados exatamente estes perfis (posição = controle 1 a 4) na configuração do Xenia.
 pub fn set_logged(exe: &Path, slots: &[Option<String>; 4]) {
-    let Some(cfg) = exe.parent().map(|d| d.join("xenia-canary.config.toml")) else { return };
-    let Ok(text) = std::fs::read_to_string(&cfg) else { return };
+    let Some(cfg) = exe.parent().map(|d| d.join("xenia-canary.config.toml")) else {
+        return;
+    };
+    let Ok(text) = std::fs::read_to_string(&cfg) else {
+        return;
+    };
     let new: Vec<String> = text
         .lines()
         .map(|l| {
@@ -378,7 +424,11 @@ mod tests {
         // já existe: nada a fazer
         std::fs::create_dir_all(content.join("E030000059B18391/FFFE07D1/00010000")).unwrap();
         assert!(adopt(&exe, &content, "E030000059B18391"));
-        assert_eq!(profile_in(&content).as_deref(), Some("E030000059B18391"), "sempre há um perfil para entrar");
+        assert_eq!(
+            profile_in(&content).as_deref(),
+            Some("E030000059B18391"),
+            "sempre há um perfil para entrar"
+        );
         let _ = std::fs::remove_dir_all(&t);
     }
 
@@ -387,8 +437,15 @@ mod tests {
         let t = std::env::temp_dir().join(format!("aurora-xlogged-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&t);
         std::fs::create_dir_all(&t).unwrap();
-        std::fs::write(t.join("xenia-canary.config.toml"), "[Profiles]\nlogged_profile_slot_0_xuid = \"\"   # x\nlogged_profile_slot_1_xuid = \"\"\n").unwrap();
-        set_logged(&t.join("xenia_canary.exe"), &[Some("E030000059B18391".into()), None, None, None]);
+        std::fs::write(
+            t.join("xenia-canary.config.toml"),
+            "[Profiles]\nlogged_profile_slot_0_xuid = \"\"   # x\nlogged_profile_slot_1_xuid = \"\"\n",
+        )
+        .unwrap();
+        set_logged(
+            &t.join("xenia_canary.exe"),
+            &[Some("E030000059B18391".into()), None, None, None],
+        );
         let c = std::fs::read_to_string(t.join("xenia-canary.config.toml")).unwrap();
         assert!(c.contains("logged_profile_slot_0_xuid = \"E030000059B18391\""), "{c}");
         assert!(c.contains("logged_profile_slot_1_xuid = \"\""));

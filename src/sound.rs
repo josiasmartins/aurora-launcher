@@ -13,7 +13,14 @@ pub fn startup_wav() -> Vec<u8> {
     let sr = RATE as f32;
 
     // notas (Hz): Dó maior com 9ª/lídia, subindo — soa "aurora"
-    let notes = [(523.25f32, 0.00f32), (659.25, 0.16), (783.99, 0.32), (987.77, 0.50), (1174.66, 0.70), (1567.98, 0.95)];
+    let notes = [
+        (523.25f32, 0.00f32),
+        (659.25, 0.16),
+        (783.99, 0.32),
+        (987.77, 0.50),
+        (1174.66, 0.70),
+        (1567.98, 0.95),
+    ];
     for (k, &(f, start)) in notes.iter().enumerate() {
         let s0 = (start * sr) as usize;
         let pan = if k % 2 == 0 { 0.38 } else { 0.62 };
@@ -60,7 +67,11 @@ pub fn startup_wav() -> Vec<u8> {
     let fade = (0.45 * sr) as usize;
     let mut pcm: Vec<u8> = Vec::with_capacity(n * 4);
     for i in 0..n {
-        let f = if i + fade > n { (n - i) as f32 / fade as f32 } else { 1.0 };
+        let f = if i + fade > n {
+            (n - i) as f32 / fade as f32
+        } else {
+            1.0
+        };
         for s in [l[i], r[i]] {
             let v = ((s * g * f).clamp(-1.0, 1.0) * 32767.0) as i16;
             pcm.extend_from_slice(&v.to_le_bytes());
@@ -125,7 +136,11 @@ fn mono_wav(samples: &[f32]) -> Vec<u8> {
     let fade = (0.01 * RATE as f32) as usize;
     let mut pcm = Vec::with_capacity(n * 2);
     for (i, &x) in samples.iter().enumerate() {
-        let f = if i + fade > n { (n - i) as f32 / fade as f32 } else { 1.0 };
+        let f = if i + fade > n {
+            (n - i) as f32 / fade as f32
+        } else {
+            1.0
+        };
         pcm.extend_from_slice(&(((x * g * f).clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes());
     }
     let mut w = Vec::with_capacity(44 + pcm.len());
@@ -196,7 +211,13 @@ static BORN: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new(
 
 fn play_mem(w: &'static [u8]) {
     use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
-    let ok = unsafe { PlaySoundW(w.as_ptr() as *const u16, std::ptr::null_mut(), SND_MEMORY | SND_ASYNC | SND_NODEFAULT) };
+    let ok = unsafe {
+        PlaySoundW(
+            w.as_ptr() as *const u16,
+            std::ptr::null_mut(),
+            SND_MEMORY | SND_ASYNC | SND_NODEFAULT,
+        )
+    };
     crate::paths::dbg(&format!("sound len={} ok={ok}", w.len()));
 }
 
@@ -228,7 +249,12 @@ pub(crate) fn mix_block(voices: &mut Vec<Voice>, out: &mut [i16]) {
 }
 
 fn pcm_of(wav: &[u8]) -> Vec<i16> {
-    wav[44..].chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]])).collect()
+    wav[44..]
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| i16::from_le_bytes([c[0], c[1]]))
+        .collect()
 }
 
 struct WaveOut {
@@ -247,9 +273,18 @@ struct WaveOut {
 impl WaveOut {
     fn open() -> Option<WaveOut> {
         use windows_sys::Win32::Media::Audio::*;
-        let fmt = WAVEFORMATEX { wFormatTag: 1, nChannels: 1, nSamplesPerSec: RATE, nAvgBytesPerSec: RATE * 2, nBlockAlign: 2, wBitsPerSample: 16, cbSize: 0 };
+        let fmt = WAVEFORMATEX {
+            wFormatTag: 1,
+            nChannels: 1,
+            nSamplesPerSec: RATE,
+            nAvgBytesPerSec: RATE * 2,
+            nBlockAlign: 2,
+            wBitsPerSample: 16,
+            cbSize: 0,
+        };
         let mut hwo: HWAVEOUT = std::ptr::null_mut();
-        let event = unsafe { windows_sys::Win32::System::Threading::CreateEventW(std::ptr::null(), 0, 0, std::ptr::null()) };
+        let event =
+            unsafe { windows_sys::Win32::System::Threading::CreateEventW(std::ptr::null(), 0, 0, std::ptr::null()) };
         let r = unsafe { waveOutOpen(&mut hwo, WAVE_MAPPER, &fmt, event as usize, 0, CALLBACK_EVENT) };
         crate::paths::dbg(&format!("waveOutOpen={r}"));
         if r != 0 {
@@ -268,12 +303,23 @@ impl WaveOut {
                 return None;
             }
         }
-        Some(WaveOut { hwo, hdr, _bufs: bufs, queued: vec![false; 4], next: 0, event, last_feed: std::time::Instant::now(), underruns: 0 })
+        Some(WaveOut {
+            hwo,
+            hdr,
+            _bufs: bufs,
+            queued: vec![false; 4],
+            next: 0,
+            event,
+            last_feed: std::time::Instant::now(),
+            underruns: 0,
+        })
     }
 
     /// Quantos blocos ainda estão tocando no driver.
     fn in_flight(&self) -> usize {
-        (0..self.hdr.len()).filter(|&i| self.queued[i] && self.hdr[i].dwFlags & windows_sys::Win32::Media::Audio::WHDR_DONE == 0).count()
+        (0..self.hdr.len())
+            .filter(|&i| self.queued[i] && self.hdr[i].dwFlags & windows_sys::Win32::Media::Audio::WHDR_DONE == 0)
+            .count()
     }
 
     /// Enche todos os blocos livres e, se ainda há som, espera o driver terminar um bloco (máx. 20 ms).
@@ -333,7 +379,7 @@ pub fn init() {
             .collect();
         let mut out = WaveOut::open();
         let mut voices: Vec<Voice> = vec![];
-        let mut add = |m: Msg, voices: &mut Vec<Voice>| match m {
+        let add = |m: Msg, voices: &mut Vec<Voice>| match m {
             Msg::Startup => play_mem(startup),
             Msg::Fx(s) => {
                 if voices.len() >= MAX_VOICES {
@@ -386,7 +432,7 @@ pub fn sfx_for(a: crate::input::Act, closes_screen: bool) -> Sfx {
 
 /// Toca um efeito (não bloqueia). Nos primeiros segundos fica quieto para não cortar a música de abertura.
 pub fn play(s: Sfx) {
-    if BORN.get().map_or(true, |b| b.elapsed() < Duration::from_millis(3200)) {
+    if BORN.get().is_none_or(|b| b.elapsed() < Duration::from_millis(3200)) {
         return;
     }
     if let Some(tx) = TX.get() {
@@ -400,16 +446,29 @@ use std::time::Duration;
 mod tests {
     #[test]
     fn sfx_are_short_and_valid() {
-        for s in [super::Sfx::Move, super::Sfx::Select, super::Sfx::Back, super::Sfx::Tab, super::Sfx::Open, super::Sfx::Fav] {
+        for s in [
+            super::Sfx::Move,
+            super::Sfx::Select,
+            super::Sfx::Back,
+            super::Sfx::Tab,
+            super::Sfx::Open,
+            super::Sfx::Fav,
+        ] {
             let w = super::sfx_wav(s);
             assert_eq!(&w[0..4], b"RIFF");
             assert!(w.len() > 1000 && w.len() < 40_000, "{s:?} {}", w.len());
         }
     }
 
-    fn u32at(w: &[u8], o: usize) -> u32 { u32::from_le_bytes([w[o], w[o + 1], w[o + 2], w[o + 3]]) }
-    fn u16at(w: &[u8], o: usize) -> u16 { u16::from_le_bytes([w[o], w[o + 1]]) }
-    fn samples(w: &[u8]) -> Vec<i16> { w[44..].chunks(2).map(|c| i16::from_le_bytes([c[0], c[1]])).collect() }
+    fn u32at(w: &[u8], o: usize) -> u32 {
+        u32::from_le_bytes([w[o], w[o + 1], w[o + 2], w[o + 3]])
+    }
+    fn u16at(w: &[u8], o: usize) -> u16 {
+        u16::from_le_bytes([w[o], w[o + 1]])
+    }
+    fn samples(w: &[u8]) -> Vec<i16> {
+        w[44..].chunks(2).map(|c| i16::from_le_bytes([c[0], c[1]])).collect()
+    }
 
     /// O que o PlaySoundW exige: cabeçalho coerente com o tamanho real do arquivo.
     fn assert_playable(w: &[u8], channels: u16) {
@@ -429,7 +488,14 @@ mod tests {
 
     #[test]
     fn every_effect_is_a_playable_audible_wav() {
-        for s in [super::Sfx::Move, super::Sfx::Select, super::Sfx::Back, super::Sfx::Tab, super::Sfx::Open, super::Sfx::Fav] {
+        for s in [
+            super::Sfx::Move,
+            super::Sfx::Select,
+            super::Sfx::Back,
+            super::Sfx::Tab,
+            super::Sfx::Open,
+            super::Sfx::Fav,
+        ] {
             let w = super::sfx_wav(s);
             assert_playable(&w, 1);
             let peak = samples(&w).iter().map(|&x| (x as i32).abs()).max().unwrap();
@@ -443,12 +509,23 @@ mod tests {
     #[test]
     fn no_effect_clicks_or_pops() {
         // um "estalo" é um degrau brusco entre amostras vizinhas (início sem subida, fim cortado, soma estourada)
-        for s in [super::Sfx::Move, super::Sfx::Select, super::Sfx::Back, super::Sfx::Tab, super::Sfx::Open, super::Sfx::Fav] {
+        for s in [
+            super::Sfx::Move,
+            super::Sfx::Select,
+            super::Sfx::Back,
+            super::Sfx::Tab,
+            super::Sfx::Open,
+            super::Sfx::Fav,
+        ] {
             let x = samples(&super::sfx_wav(s));
             let step = x.windows(2).map(|w| (w[1] as i32 - w[0] as i32).abs()).max().unwrap();
             assert!(step < 9000, "{s:?}: degrau de {step} (estalo)");
             assert!(x[0].abs() < 900, "{s:?}: começa em {} (estalo no início)", x[0]);
-            assert!(x[x.len() - 1].abs() < 300, "{s:?}: termina em {} (estalo no fim)", x[x.len() - 1]);
+            assert!(
+                x[x.len() - 1].abs() < 300,
+                "{s:?}: termina em {} (estalo no fim)",
+                x[x.len() - 1]
+            );
         }
     }
 
@@ -462,15 +539,29 @@ mod tests {
         // sem notas longas nem varreduras de frequência (soavam "travados").
         let tick = samples(&super::sfx_wav(super::Sfx::Move));
         let tick_peak = tick.iter().map(|&v| (v as i32).abs()).max().unwrap() as f64;
-        for s in [super::Sfx::Select, super::Sfx::Back, super::Sfx::Tab, super::Sfx::Open, super::Sfx::Fav] {
+        for s in [
+            super::Sfx::Select,
+            super::Sfx::Back,
+            super::Sfx::Tab,
+            super::Sfx::Open,
+            super::Sfx::Fav,
+        ] {
             let x = samples(&super::sfx_wav(s));
             let secs = x.len() as f32 / super::RATE as f32;
             assert!(secs < 0.26, "{s:?} dura {secs}s: longo demais");
             let peak = x.iter().map(|&v| (v as i32).abs()).max().unwrap() as f64;
-            assert!(peak <= tick_peak * 1.1 && peak >= tick_peak * 0.45, "{s:?}: volume {peak} fora da faixa do tique ({tick_peak})");
+            assert!(
+                peak <= tick_peak * 1.1 && peak >= tick_peak * 0.45,
+                "{s:?}: volume {peak} fora da faixa do tique ({tick_peak})"
+            );
             // a energia cai depressa: nos últimos 40% do som quase não resta nada (nada de nota "sustentada")
             let tail = &x[x.len() * 6 / 10..];
-            assert!(rms(tail) < rms(&x) * 0.35, "{s:?}: o som se sustenta (rms final {} de {})", rms(tail), rms(&x));
+            assert!(
+                rms(tail) < rms(&x) * 0.35,
+                "{s:?}: o som se sustenta (rms final {} de {})",
+                rms(tail),
+                rms(&x)
+            );
         }
     }
 
@@ -489,7 +580,15 @@ mod tests {
         use crate::input::Act;
         let name = |s: super::Sfx| format!("{s:?}");
         // navegação (inclui ◄► e cima/baixo da tela de Configurações) = tique aprovado
-        for a in [Act::Up, Act::Down, Act::Left, Act::Right, Act::PageUp, Act::PageDown, Act::Letter] {
+        for a in [
+            Act::Up,
+            Act::Down,
+            Act::Left,
+            Act::Right,
+            Act::PageUp,
+            Act::PageDown,
+            Act::Letter,
+        ] {
             assert_eq!(name(super::sfx_for(a, false)), "Move", "{a:?}");
         }
         assert_eq!(name(super::sfx_for(Act::Accept, false)), "Select");
@@ -504,7 +603,17 @@ mod tests {
 
     #[test]
     fn effects_are_different_from_each_other() {
-        let all: Vec<Vec<u8>> = [super::Sfx::Move, super::Sfx::Select, super::Sfx::Back, super::Sfx::Tab, super::Sfx::Open, super::Sfx::Fav].into_iter().map(super::sfx_wav).collect();
+        let all: Vec<Vec<u8>> = [
+            super::Sfx::Move,
+            super::Sfx::Select,
+            super::Sfx::Back,
+            super::Sfx::Tab,
+            super::Sfx::Open,
+            super::Sfx::Fav,
+        ]
+        .into_iter()
+        .map(super::sfx_wav)
+        .collect();
         for i in 0..all.len() {
             for j in i + 1..all.len() {
                 assert_ne!(all[i], all[j], "efeitos {i} e {j} iguais");
@@ -522,7 +631,10 @@ mod tests {
         let peak = s.iter().map(|&x| (x as i32).abs()).max().unwrap();
         assert!(peak > 20000 && peak < 32767, "volume {peak}");
         // os dois canais têm som (estéreo de verdade) e o final desaparece sem estalo
-        let (l, r): (Vec<i16>, Vec<i16>) = (s.iter().step_by(2).copied().collect(), s.iter().skip(1).step_by(2).copied().collect());
+        let (l, r): (Vec<i16>, Vec<i16>) = (
+            s.iter().step_by(2).copied().collect(),
+            s.iter().skip(1).step_by(2).copied().collect(),
+        );
         assert!(l.iter().any(|&x| x.abs() > 3000) && r.iter().any(|&x| x.abs() > 3000));
         assert!(s[s.len() - 20..].iter().all(|&x| x.abs() < 300), "corte seco no fim");
     }
@@ -530,7 +642,14 @@ mod tests {
     #[test]
     fn effects_are_silent_until_the_jingle_has_started_and_never_panic() {
         // sem init()/start_startup() (como num teste ou com AURORA_MUTE) tocar não pode quebrar nada
-        for s in [super::Sfx::Move, super::Sfx::Select, super::Sfx::Back, super::Sfx::Tab, super::Sfx::Open, super::Sfx::Fav] {
+        for s in [
+            super::Sfx::Move,
+            super::Sfx::Select,
+            super::Sfx::Back,
+            super::Sfx::Tab,
+            super::Sfx::Open,
+            super::Sfx::Fav,
+        ] {
             super::play(s);
         }
         super::start_startup();
@@ -564,7 +683,14 @@ mod tests {
 
     #[test]
     fn every_effect_decodes_to_samples() {
-        for s in [super::Sfx::Move, super::Sfx::Select, super::Sfx::Back, super::Sfx::Tab, super::Sfx::Open, super::Sfx::Fav] {
+        for s in [
+            super::Sfx::Move,
+            super::Sfx::Select,
+            super::Sfx::Back,
+            super::Sfx::Tab,
+            super::Sfx::Open,
+            super::Sfx::Fav,
+        ] {
             let pcm = super::pcm_of(&super::sfx_wav(s));
             assert!(pcm.len() > 2000 && pcm.iter().any(|&x| x.abs() > 8000), "{s:?}");
             assert!(super::effect_index(s) < 6);
@@ -580,7 +706,10 @@ mod tests {
         let tab: &'static [i16] = Box::leak(super::pcm_of(&super::sfx_wav(super::Sfx::Tab)).into_boxed_slice());
         let mut result = vec![];
         for old_style in [true, false] {
-            let Some(mut w) = super::WaveOut::open() else { println!("sem dispositivo de áudio"); return };
+            let Some(mut w) = super::WaveOut::open() else {
+                println!("sem dispositivo de áudio");
+                return;
+            };
             let mut voices: Vec<super::Voice> = vec![];
             let t0 = std::time::Instant::now();
             let (mut ticks, mut tabs) = (0, 0);
@@ -603,7 +732,16 @@ mod tests {
                     w.pump(&mut voices);
                 }
             }
-            println!("{}: picotes {}, vozes restantes {}", if old_style { "laço antigo (sleep)" } else { "laço novo (evento do driver)" }, w.underruns, voices.len());
+            println!(
+                "{}: picotes {}, vozes restantes {}",
+                if old_style {
+                    "laço antigo (sleep)"
+                } else {
+                    "laço novo (evento do driver)"
+                },
+                w.underruns,
+                voices.len()
+            );
             result.push((w.underruns, voices.len()));
             std::thread::sleep(std::time::Duration::from_millis(300));
         }

@@ -32,18 +32,21 @@ fn a_game_save_goes_to_the_cloud_by_itself_and_comes_back_on_a_new_pc() {
         std::fs::write(data.join("config.toml"), toml).unwrap();
     });
     let sav = rom.with_extension("sav");
-    let in_cloud = |c: &PathBuf| {
-        walkdir_find(c, "Jogo de Teste (USA).sav").map(|p| std::fs::read(p).unwrap_or_default())
-    };
+    let in_cloud =
+        |c: &PathBuf| walkdir_find(c, "Jogo de Teste (USA).sav").map(|p| std::fs::read(p).unwrap_or_default());
     // 1) o jogo roda, grava o save, e o Aurora o envia para a nuvem sem ninguém pedir
-    wait_until(30, "o save chegar na pasta da nuvem", || in_cloud(&cloud).as_deref() == Some(b"SAVE".as_slice()));
+    wait_until(30, "o save chegar na pasta da nuvem", || {
+        in_cloud(&cloud).as_deref() == Some(b"SAVE".as_slice())
+    });
     assert!(sav.exists());
     // 2) PC novo: some o save local, o Aurora é reaberto (sem roteiro) e baixa da nuvem sozinho
     let _ = run.child.kill();
     let _ = run.child.wait();
     std::fs::remove_file(&sav).unwrap();
     run.child = spawn(&run.data, "");
-    wait_until(30, "o save voltar da nuvem", || std::fs::read(&sav).map_or(false, |b| b == b"SAVE"));
+    wait_until(30, "o save voltar da nuvem", || {
+        std::fs::read(&sav).is_ok_and(|b| b == b"SAVE")
+    });
     assert!(!run.data.join("crash.log").exists());
 }
 
@@ -71,16 +74,24 @@ fn e2e_cloud_buttons_send_and_get_the_saves_by_hand() {
     if skip() {
         return;
     }
-    let mut r = start_with("cloud-manual", "settings,to:Enviar saves,accept,wait,wait,wait,wait", cloud_setup(false));
+    let mut r = start_with(
+        "cloud-manual",
+        "settings,to:Enviar saves,accept,wait,wait,wait,wait",
+        cloud_setup(false),
+    );
     let cloud = r.data.parent().unwrap().join("OneDrive");
     let sav = r.data.parent().unwrap().join("roms/GBA/Jogo (USA).sav");
-    wait_until(20, "o save subir pelo botão 'Enviar saves'", || walkdir_find(&cloud, "Jogo (USA).sav").is_some());
+    wait_until(20, "o save subir pelo botão 'Enviar saves'", || {
+        walkdir_find(&cloud, "Jogo (USA).sav").is_some()
+    });
     // some o save local; o outro botão traz de volta
     let _ = r.child.kill();
     let _ = r.child.wait();
     std::fs::remove_file(&sav).unwrap();
     r.child = spawn(&r.data, "settings,to:Baixar da nuvem,accept,wait,wait,wait,wait");
-    wait_until(20, "o save voltar pelo botão 'Baixar da nuvem'", || std::fs::read(&sav).map_or(false, |b| b == b"LOCAL"));
+    wait_until(20, "o save voltar pelo botão 'Baixar da nuvem'", || {
+        std::fs::read(&sav).is_ok_and(|b| b == b"LOCAL")
+    });
 }
 
 #[test]
@@ -92,7 +103,10 @@ fn e2e_automatic_cloud_off_keeps_saves_local() {
     wait_log(&mut r, "exited after", 30);
     std::thread::sleep(Duration::from_millis(1500));
     let cloud = r.data.parent().unwrap().join("OneDrive");
-    assert!(walkdir_find(&cloud, "Jogo (USA).sav").is_none(), "com a sincronização desligada nada deveria subir sozinho");
+    assert!(
+        walkdir_find(&cloud, "Jogo (USA).sav").is_none(),
+        "com a sincronização desligada nada deveria subir sozinho"
+    );
 }
 
 #[test]
@@ -100,10 +114,16 @@ fn e2e_update_library_finds_games_added_while_open() {
     if skip() {
         return;
     }
-    let mut r = start_with("rescan", "settings,to:Atualizar biblioteca,wait,wait,wait,wait,accept,wait,wait,wait,wait,wait,wait,back", library_setup);
+    let mut r = start_with(
+        "rescan",
+        "settings,to:Atualizar biblioteca,wait,wait,wait,wait,accept,wait,wait,wait,wait,wait,wait,back",
+        library_setup,
+    );
     let roms = r.data.parent().unwrap().join("roms");
     wait_log(&mut r, "screen settings", 20);
     std::fs::write(roms.join("GBA/Delta (USA).gba"), b"rom").unwrap(); // chegou um jogo novo enquanto o Aurora está aberto
     wait_log(&mut r, "script done", 30);
-    wait_until(10, "o jogo novo entrar na biblioteca", || std::fs::read_to_string(r.data.join("library.json")).map_or(false, |l| l.contains("Delta")));
+    wait_until(10, "o jogo novo entrar na biblioteca", || {
+        std::fs::read_to_string(r.data.join("library.json")).is_ok_and(|l| l.contains("Delta"))
+    });
 }

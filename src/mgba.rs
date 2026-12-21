@@ -3,14 +3,25 @@ use std::path::{Path, PathBuf};
 
 const SECTION: &str = "[gba.input.SDLB]";
 /// Botões do controle XInput, na numeração do SDL: A, B, LB, RB, Back e Start.
-const KEYS: [(&str, u8); 6] = [("keyA", 0), ("keyB", 1), ("keyL", 4), ("keyR", 5), ("keySelect", 6), ("keyStart", 7)];
+const KEYS: [(&str, u8); 6] = [
+    ("keyA", 0),
+    ("keyB", 1),
+    ("keyL", 4),
+    ("keyR", 5),
+    ("keySelect", 6),
+    ("keyStart", 7),
+];
 
 fn config_file(exe: &Path) -> Option<PathBuf> {
     let dir = exe.parent()?;
     if dir.join("portable.ini").is_file() {
         return Some(dir.join("config.ini"));
     }
-    Some(PathBuf::from(std::env::var_os("APPDATA")?).join("mGBA").join("config.ini"))
+    Some(
+        PathBuf::from(std::env::var_os("APPDATA")?)
+            .join("mGBA")
+            .join("config.ini"),
+    )
 }
 
 /// Direcional (hat 0) do controle. Os números são as teclas do GBA no mGBA: direita 4, esquerda 5, cima 6, baixo 7.
@@ -28,9 +39,14 @@ fn add_buttons(ini: &str) -> Option<String> {
             lines.len()
         }
     };
-    let end = lines[start..].iter().position(|l| l.starts_with('[')).map_or(lines.len(), |n| start + n);
+    let end = lines[start..]
+        .iter()
+        .position(|l| l.starts_with('['))
+        .map_or(lines.len(), |n| start + n);
     let name = |l: &String| l.split('=').next().map(|k| k.trim().to_string()).unwrap_or_default();
-    let has_buttons = lines[start..end].iter().any(|l| KEYS.iter().any(|(k, _)| name(l) == *k));
+    let has_buttons = lines[start..end]
+        .iter()
+        .any(|l| KEYS.iter().any(|(k, _)| name(l) == *k));
     let has_move = lines[start..end].iter().any(|l| name(l).starts_with("hat"));
     if has_buttons && has_move {
         return None; // o mapeamento é do usuário (ou já foi feito)
@@ -67,12 +83,18 @@ mod tests {
     fn adds_once_and_keeps_user_mapping() {
         let new = add_buttons("[ports.qt]\nfullscreen=1\n").unwrap();
         assert!(new.starts_with("[ports.qt]") && new.contains("[gba.input.SDLB]\nkeyA=0\nkeyB=1"));
-        assert!(new.contains("hat0Up=6") && new.contains("hat0Right=4") && !new.contains("axis"), "a seta também, e sem analógico: {new}");
+        assert!(
+            new.contains("hat0Up=6") && new.contains("hat0Right=4") && !new.contains("axis"),
+            "a seta também, e sem analógico: {new}"
+        );
         assert!(add_buttons(&new).is_none());
         // quem já tem só os botões (versão anterior) ganha o direcional, sem perder os botões
         let old = "[gba.input.SDLB]\nkeyA=0\nkeyB=1\n";
         let fixed = add_buttons(old).unwrap();
-        assert!(fixed.contains("keyA=0") && fixed.contains("hat0Right=4") && !fixed.contains("keyL="), "{fixed}");
+        assert!(
+            fixed.contains("keyA=0") && fixed.contains("hat0Right=4") && !fixed.contains("keyL="),
+            "{fixed}"
+        );
         // mapeamento completo do usuário (botões e direcional): intocado
         assert!(add_buttons("[gba.input.SDLB]\nkeyA=3\nhat0Up=6\n").is_none());
     }

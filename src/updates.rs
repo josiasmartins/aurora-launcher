@@ -18,7 +18,9 @@ pub struct Update {
 
 /// "v1.2.3" -> [1, 2, 3]
 fn numbers(v: &str) -> Vec<u64> {
-    v.split(|c: char| !c.is_ascii_digit()).filter_map(|p| p.parse().ok()).collect()
+    v.split(|c: char| !c.is_ascii_digit())
+        .filter_map(|p| p.parse().ok())
+        .collect()
 }
 
 pub fn newer(latest: &str, current: &str) -> bool {
@@ -44,18 +46,30 @@ pub fn check(installed: &[(String, bool)], known: &HashMap<String, String>) -> (
         if ROLLING.contains(&id.as_str()) {
             continue;
         }
-        let Some(p) = PKGS.iter().find(|p| p.id == id) else { continue };
+        let Some(p) = PKGS.iter().find(|p| p.id == id) else {
+            continue;
+        };
         let Some(tag) = latest(id, &cache) else { continue };
         match known.get(id) {
             None => base.push((id.clone(), tag)),
-            Some(k) if newer(&tag, k) => ups.push(Update { id: id.clone(), name: p.name.to_string(), tag, managed: *managed }),
+            Some(k) if newer(&tag, k) => ups.push(Update {
+                id: id.clone(),
+                name: p.name.to_string(),
+                tag,
+                managed: *managed,
+            }),
             _ => {}
         }
     }
     if let Some(tag) = store::github_latest_tag(APP_REPO) {
         let dismissed = known.get(APP_ID).map_or(env!("CARGO_PKG_VERSION"), String::as_str);
         if newer(&tag, env!("CARGO_PKG_VERSION")) && newer(&tag, dismissed) {
-            ups.push(Update { id: APP_ID.into(), name: "Aurora".into(), tag, managed: false });
+            ups.push(Update {
+                id: APP_ID.into(),
+                name: "Aurora".into(),
+                tag,
+                managed: false,
+            });
         }
     }
     (ups, base)

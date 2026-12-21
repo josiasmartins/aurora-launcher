@@ -5,8 +5,13 @@ use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
 use windows::core::Interface;
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_UNKNOWN;
-use windows::Win32::Graphics::Direct3D11::{D3D11CreateDevice, ID3D11Device, D3D11_CREATE_DEVICE_FLAG, D3D11_SDK_VERSION};
-use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1, IDXGIOutput1, IDXGIOutputDuplication, IDXGIResource, DXGI_ERROR_WAIT_TIMEOUT, DXGI_OUTDUPL_FRAME_INFO};
+use windows::Win32::Graphics::Direct3D11::{
+    D3D11CreateDevice, ID3D11Device, D3D11_CREATE_DEVICE_FLAG, D3D11_SDK_VERSION,
+};
+use windows::Win32::Graphics::Dxgi::{
+    CreateDXGIFactory1, IDXGIFactory1, IDXGIOutput1, IDXGIOutputDuplication, IDXGIResource, DXGI_ERROR_WAIT_TIMEOUT,
+    DXGI_OUTDUPL_FRAME_INFO,
+};
 use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, HWND, RECT, WAIT_TIMEOUT};
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::Performance::*;
@@ -25,12 +30,28 @@ impl Frames {
                 let adapter = factory.EnumAdapters1(a).ok()?;
                 for o in 0.. {
                     let Ok(output) = adapter.EnumOutputs(o) else { break };
-                    if output.GetDesc().ok()?.Monitor.0 != monitor as _ {
+                    if !std::ptr::eq(output.GetDesc().ok()?.Monitor.0, monitor) {
                         continue;
                     }
                     let mut device: Option<ID3D11Device> = None;
-                    D3D11CreateDevice(&adapter, D3D_DRIVER_TYPE_UNKNOWN, None, D3D11_CREATE_DEVICE_FLAG(0), None, D3D11_SDK_VERSION, Some(&mut device), None, None).ok()?;
-                    return output.cast::<IDXGIOutput1>().ok()?.DuplicateOutput(&device?).ok().map(Frames);
+                    D3D11CreateDevice(
+                        &adapter,
+                        D3D_DRIVER_TYPE_UNKNOWN,
+                        None,
+                        D3D11_CREATE_DEVICE_FLAG(0),
+                        None,
+                        D3D11_SDK_VERSION,
+                        Some(&mut device),
+                        None,
+                        None,
+                    )
+                    .ok()?;
+                    return output
+                        .cast::<IDXGIOutput1>()
+                        .ok()?
+                        .DuplicateOutput(&device?)
+                        .ok()
+                        .map(Frames);
                 }
             }
             None
@@ -43,7 +64,11 @@ impl Frames {
         let mut res: Option<IDXGIResource> = None;
         match unsafe { self.0.AcquireNextFrame(ms, &mut info, &mut res) } {
             Ok(()) => {
-                let n = if info.LastPresentTime != 0 { info.AccumulatedFrames } else { 0 };
+                let n = if info.LastPresentTime != 0 {
+                    info.AccumulatedFrames
+                } else {
+                    0
+                };
                 drop(res);
                 unsafe { self.0.ReleaseFrame() }.ok()?;
                 Some(n)
@@ -115,10 +140,19 @@ impl Gpu {
                 let len = (0..).take_while(|&i| *it.szName.add(i) != 0).count();
                 let name = String::from_utf16_lossy(std::slice::from_raw_parts(it.szName, len));
                 // nome: pid_N_luid_0xAAAA_0xBBBB_phys_0_eng_0_engtype_3D
-                let adapter = name.split("luid_").nth(1).and_then(|r| r.split("_phys").next()).unwrap_or("").to_string();
+                let adapter = name
+                    .split("luid_")
+                    .nth(1)
+                    .and_then(|r| r.split("_phys").next())
+                    .unwrap_or("")
+                    .to_string();
                 *per_gpu.entry(adapter).or_default() += it.FmtValue.Anonymous.doubleValue;
             }
-            per_gpu.values().copied().fold(None, |m: Option<f64>, v| Some(m.map_or(v, |m| m.max(v)))).map(|v| v.min(100.0))
+            per_gpu
+                .values()
+                .copied()
+                .fold(None, |m: Option<f64>, v| Some(m.map_or(v, |m| m.max(v))))
+                .map(|v| v.min(100.0))
         }
     }
 }
@@ -140,7 +174,20 @@ impl Panel {
             wc.lpszClassName = class.as_ptr();
             RegisterClassW(&wc);
             let ex = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-            let h = CreateWindowExW(ex, class.as_ptr(), class.as_ptr(), WS_POPUP, 0, 0, 1, 1, null_mut(), null_mut(), null_mut(), null());
+            let h = CreateWindowExW(
+                ex,
+                class.as_ptr(),
+                class.as_ptr(),
+                WS_POPUP,
+                0,
+                0,
+                1,
+                1,
+                null_mut(),
+                null_mut(),
+                null_mut(),
+                null(),
+            );
             if h.is_null() {
                 return None;
             }
@@ -162,9 +209,26 @@ impl Panel {
             let mut size = std::mem::zeroed();
             GetTextExtentPoint32W(dc, text.as_ptr(), len, &mut size);
             let (w, hh, pad) = (size.cx + h, size.cy + h / 3, h / 2);
-            SetWindowPos(self.0, HWND_TOPMOST, area.left + pad, area.top + pad, w, hh, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            SetWindowPos(
+                self.0,
+                HWND_TOPMOST,
+                area.left + pad,
+                area.top + pad,
+                w,
+                hh,
+                SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            );
             let brush = CreateSolidBrush(0x0018_1210);
-            FillRect(dc, &RECT { left: 0, top: 0, right: w, bottom: hh }, brush);
+            FillRect(
+                dc,
+                &RECT {
+                    left: 0,
+                    top: 0,
+                    right: w,
+                    bottom: hh,
+                },
+                brush,
+            );
             SetBkMode(dc, TRANSPARENT as _);
             SetTextColor(dc, 0x00F0_F0F0);
             TextOutW(dc, pad, h / 6, text.as_ptr(), len);
@@ -217,7 +281,7 @@ fn run(pid: u32) {
             continue;
         }
         let monitor = unsafe { MonitorFromWindow(front, MONITOR_DEFAULTTONEAREST) };
-        if frames.as_ref().map_or(true, |f| f.0 != monitor) {
+        if frames.as_ref().is_none_or(|f| f.0 != monitor) {
             frames = Frames::new(monitor).map(|f| (monitor, f));
         }
         match frames.as_ref().map(|f| f.1.next(100)) {
@@ -233,13 +297,21 @@ fn run(pid: u32) {
         // o tempo de kernel já inclui o ocioso
         let total = now.1.saturating_sub(last.1).max(1);
         let cpu = 100.0 * total.saturating_sub(now.0.saturating_sub(last.0)) as f64 / total as f64;
-        let fps = frames.as_ref().map_or("—".to_string(), |_| format!("{:.0}", count as f64 / dt));
-        let gpu = gpu.as_ref().and_then(Gpu::usage).map_or("—".to_string(), |v| format!("{v:.0}%"));
+        let fps = frames
+            .as_ref()
+            .map_or("—".to_string(), |_| format!("{:.0}", count as f64 / dt));
+        let gpu = gpu
+            .as_ref()
+            .and_then(Gpu::usage)
+            .map_or("—".to_string(), |v| format!("{v:.0}%"));
         let (used, all) = ram();
         let mut info: MONITORINFO = unsafe { std::mem::zeroed() };
         info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
         unsafe { GetMonitorInfoW(monitor, &mut info) };
-        panel.show(&format!("FPS {fps}   CPU {cpu:.0}%   GPU {gpu}   RAM {used:.1}/{all:.0} GB"), info.rcMonitor);
+        panel.show(
+            &format!("FPS {fps}   CPU {cpu:.0}%   GPU {gpu}   RAM {used:.1}/{all:.0} GB"),
+            info.rcMonitor,
+        );
         (count, since, last) = (0, Instant::now(), now);
     }
     unsafe { CloseHandle(process) };

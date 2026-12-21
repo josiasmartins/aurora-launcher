@@ -17,12 +17,19 @@ fn from_sfo(sfo: &[u8], icon: Option<Vec<u8>>) -> Option<Meta> {
     if title_id.len() != 9 || !title_id.chars().all(|c| c.is_ascii_alphanumeric()) {
         return None;
     }
-    let title = crate::library::sfo_get(sfo, "TITLE").map(|t| t.replace(['®', '™'], "").replace('\n', " ").trim().to_string()).filter(|t| !t.is_empty());
+    let title = crate::library::sfo_get(sfo, "TITLE")
+        .map(|t| t.replace(['®', '™'], "").replace('\n', " ").trim().to_string())
+        .filter(|t| !t.is_empty());
     Some(Meta { title_id, title, icon })
 }
 
 fn entry(archive: &Path, name: &str) -> Option<Vec<u8>> {
-    let o = crate::archives::tar().arg("-xOf").arg(archive).arg(name).output().ok()?;
+    let o = crate::archives::tar()
+        .arg("-xOf")
+        .arg(archive)
+        .arg(name)
+        .output()
+        .ok()?;
     (o.status.success() && !o.stdout.is_empty()).then_some(o.stdout)
 }
 
@@ -33,11 +40,17 @@ pub fn read(path: &Path) -> Option<Meta> {
         if !path.join("eboot.bin").is_file() {
             return None;
         }
-        return from_sfo(&std::fs::read(sce.join("param.sfo")).ok()?, std::fs::read(sce.join("icon0.png")).ok());
+        return from_sfo(
+            &std::fs::read(sce.join("param.sfo")).ok()?,
+            std::fs::read(sce.join("icon0.png")).ok(),
+        );
     }
     let list = crate::archives::tar().arg("-tf").arg(path).output().ok()?;
     let names = String::from_utf8_lossy(&list.stdout);
-    let sfo = names.lines().filter(|n| n.to_lowercase().ends_with("sce_sys/param.sfo")).min_by_key(|n| n.len())?;
+    let sfo = names
+        .lines()
+        .filter(|n| n.to_lowercase().ends_with("sce_sys/param.sfo"))
+        .min_by_key(|n| n.len())?;
     let icon = format!("{}icon0.png", &sfo[..sfo.len() - "param.sfo".len()]);
     from_sfo(&entry(path, sfo)?, entry(path, &icon))
 }
@@ -57,7 +70,17 @@ fn set_key(text: &str, key: &str, value: &str) -> String {
     let line = format!("{key}: {value}");
     let prefix = format!("{key}:");
     let mut found = false;
-    let mut out: Vec<String> = text.lines().map(|l| if l.starts_with(&prefix) { found = true; line.clone() } else { l.to_string() }).collect();
+    let mut out: Vec<String> = text
+        .lines()
+        .map(|l| {
+            if l.starts_with(&prefix) {
+                found = true;
+                line.clone()
+            } else {
+                l.to_string()
+            }
+        })
+        .collect();
     if !found {
         out.push(line);
     }
@@ -73,7 +96,14 @@ pub fn prepare(exe: &Path) {
     new = set_key(&new, "discord-rich-presence", "false");
     let pref = pref_dir(exe);
     let _ = std::fs::create_dir_all(&pref);
-    new = set_key(&new, "pref-path", &format!("\"{}/\"", pref.to_string_lossy().replace('\\', "/").trim_end_matches('/')));
+    new = set_key(
+        &new,
+        "pref-path",
+        &format!(
+            "\"{}/\"",
+            pref.to_string_lossy().replace('\\', "/").trim_end_matches('/')
+        ),
+    );
     if new != text {
         let _ = std::fs::write(&file, new);
     }
@@ -90,7 +120,9 @@ fn firmware_urls(xml: &str) -> Vec<String> {
         .iter()
         .filter_map(|kind| {
             xml.split(['<', '>']).map(str::trim).find(|u| {
-                u.strip_prefix(HOST).map_or(false, |rest| rest.split('/').nth(1).map_or(false, |d| d.starts_with(kind))) && u.contains("PSP2UPDAT.PUP")
+                u.strip_prefix(HOST)
+                    .is_some_and(|rest| rest.split('/').nth(1).is_some_and(|d| d.starts_with(kind)))
+                    && u.contains("PSP2UPDAT.PUP")
             })
         })
         .map(str::to_string)
@@ -99,9 +131,17 @@ fn firmware_urls(xml: &str) -> Vec<String> {
 
 /// Baixa o firmware oficial e instala pela linha de comando do Vita3K (não abre janela).
 pub fn install_firmware(exe: &Path, work: &Path) -> Result<(), String> {
-    let ag = ureq::AgentBuilder::new().timeout_connect(std::time::Duration::from_secs(10)).timeout(std::time::Duration::from_secs(900)).build();
+    let ag = ureq::AgentBuilder::new()
+        .timeout_connect(std::time::Duration::from_secs(10))
+        .timeout(std::time::Duration::from_secs(900))
+        .build();
     let net = |_| "PS Vita: sem conexão com o servidor da Sony".to_string();
-    let xml = ag.get(LIST).call().map_err(net)?.into_string().map_err(|_| "PS Vita: lista de firmware ilegível".to_string())?;
+    let xml = ag
+        .get(LIST)
+        .call()
+        .map_err(net)?
+        .into_string()
+        .map_err(|_| "PS Vita: lista de firmware ilegível".to_string())?;
     let urls = firmware_urls(&xml);
     if urls.len() != 2 {
         return Err("PS Vita: a Sony mudou a lista de firmware".into());
@@ -110,14 +150,16 @@ pub fn install_firmware(exe: &Path, work: &Path) -> Result<(), String> {
     for url in urls {
         let pup = work.join("PSP2UPDAT.PUP");
         let resp = ag.get(&url).call().map_err(net)?;
-        let ok = std::fs::File::create(&pup).and_then(|mut f| crate::firmware::copy_with_progress(resp, &mut f)).is_ok();
+        let ok = std::fs::File::create(&pup)
+            .and_then(|mut f| crate::firmware::copy_with_progress(resp, &mut f))
+            .is_ok();
         let done = ok
             && Command::new(exe)
                 .args(["--frontend", "sdl", "--firmware"])
                 .arg(&pup)
                 .current_dir(exe.parent().unwrap_or(Path::new(".")))
                 .status()
-                .map_or(false, |s| s.success());
+                .is_ok_and(|s| s.success());
         let _ = std::fs::remove_file(&pup);
         crate::firmware::progress_next();
         if !done {
@@ -153,7 +195,14 @@ pub fn launch_args(exe: &Path, game: &Path, fullscreen: bool) -> Vec<std::ffi::O
         a.push("-F".into());
     }
     match read(game) {
-        Some(m) if pref_dir(exe).join("ux0").join("app").join(&m.title_id).join("eboot.bin").is_file() => {
+        Some(m)
+            if pref_dir(exe)
+                .join("ux0")
+                .join("app")
+                .join(&m.title_id)
+                .join("eboot.bin")
+                .is_file() =>
+        {
             a.push("-r".into());
             a.push(m.title_id.into());
         }
@@ -180,7 +229,7 @@ pub(crate) mod tests {
         let key_at = 20 + table.len() as u32;
         let mut out = b"\0PSF".to_vec();
         for n in [0x101, key_at, key_at + keys.len() as u32, pairs.len() as u32] {
-            out.extend((n as u32).to_le_bytes());
+            out.extend(n.to_le_bytes());
         }
         out.extend(table);
         out.extend(keys);
@@ -201,18 +250,36 @@ pub(crate) mod tests {
         let app = base.join("PCSA99999");
         std::fs::create_dir_all(app.join("sce_sys")).unwrap();
         std::fs::write(app.join("eboot.bin"), "x").unwrap();
-        std::fs::write(app.join("sce_sys").join("param.sfo"), sfo(&[("TITLE", "Jogo de Teste"), ("TITLE_ID", "PCSA99999")])).unwrap();
+        std::fs::write(
+            app.join("sce_sys").join("param.sfo"),
+            sfo(&[("TITLE", "Jogo de Teste"), ("TITLE_ID", "PCSA99999")]),
+        )
+        .unwrap();
         let m = read(&app).unwrap();
-        assert_eq!((m.title_id.as_str(), m.title.as_deref()), ("PCSA99999", Some("Jogo de Teste")));
+        assert_eq!(
+            (m.title_id.as_str(), m.title.as_deref()),
+            ("PCSA99999", Some("Jogo de Teste"))
+        );
         let vpk = base.join("t.vpk");
-        assert!(crate::archives::tar().args(["--format", "zip", "-cf"]).arg(&vpk).arg("-C").arg(&app).args(["eboot.bin", "sce_sys"]).status().unwrap().success());
+        assert!(crate::archives::tar()
+            .args(["--format", "zip", "-cf"])
+            .arg(&vpk)
+            .arg("-C")
+            .arg(&app)
+            .args(["eboot.bin", "sce_sys"])
+            .status()
+            .unwrap()
+            .success());
         assert_eq!(read(&vpk).unwrap().title_id, "PCSA99999");
         let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]
     fn config_and_sony_urls() {
-        assert_eq!(set_key("a: 1\ninitial-setup: false\n", "initial-setup", "true"), "a: 1\ninitial-setup: true\n");
+        assert_eq!(
+            set_key("a: 1\ninitial-setup: false\n", "initial-setup", "true"),
+            "a: 1\ninitial-setup: true\n"
+        );
         let xml = format!("<image>{HOST}2022/rel_x/PSP2UPDAT.PUP?dest=us</image><image>{HOST}2022/sd_y/PSP2UPDAT.PUP</image><image>http://evil/rel_/PSP2UPDAT.PUP</image>");
         assert_eq!(firmware_urls(&xml).len(), 2);
     }

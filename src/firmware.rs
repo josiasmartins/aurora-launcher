@@ -12,7 +12,11 @@ const BAR: &str = "Firmware Installer";
 const PS3_HOST: &str = "http://dus01.ps3.update.playstation.net/update/ps3/image/";
 
 fn agent() -> ureq::Agent {
-    ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(10)).timeout(Duration::from_secs(900)).user_agent("Aurora-Launcher/1.0").build()
+    ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(10))
+        .timeout(Duration::from_secs(900))
+        .user_agent("Aurora-Launcher/1.0")
+        .build()
 }
 
 /// Grava a OpenBIOS na pasta de BIOS do DuckStation. Só aceita o arquivo exato (conferido pela soma).
@@ -29,23 +33,38 @@ pub fn openbios(bios_dir: &Path) -> Result<(), String> {
     if format!("{:x}", Sha256::digest(&buf)) != OPENBIOS_SHA256 {
         return Err("PS1: a OpenBIOS baixada não confere e foi descartada".into());
     }
-    std::fs::create_dir_all(bios_dir).and_then(|_| std::fs::write(bios_dir.join("openbios.bin"), &buf)).map_err(|e| format!("PS1: {e}"))
+    std::fs::create_dir_all(bios_dir)
+        .and_then(|_| std::fs::write(bios_dir.join("openbios.bin"), &buf))
+        .map_err(|e| format!("PS1: {e}"))
 }
 
 pub fn ps3_missing(exe: &Path) -> bool {
-    exe.parent().map_or(false, |d| !d.join("dev_flash").join("vsh").join("module").join("vsh.self").is_file())
+    exe.parent().is_some_and(|d| {
+        !d.join("dev_flash")
+            .join("vsh")
+            .join("module")
+            .join("vsh.self")
+            .is_file()
+    })
 }
 
 /// Endereço do pacote completo na lista oficial (só aceita o servidor da Sony).
 fn pup_url(list: &str) -> Option<&str> {
-    list.split([';', '\n']).filter_map(|f| f.trim().strip_prefix("CDN=")).find(|u| u.starts_with(PS3_HOST) && u.ends_with("/PS3UPDAT.PUP"))
+    list.split([';', '\n'])
+        .filter_map(|f| f.trim().strip_prefix("CDN="))
+        .find(|u| u.starts_with(PS3_HOST) && u.ends_with("/PS3UPDAT.PUP"))
 }
 
 /// Baixa o firmware e o instala no RPCS3, mostrando apenas a barra de progresso. O RPCS3 confere a integridade do pacote.
 pub fn ps3_install(exe: &Path, work: &Path) -> Result<(), String> {
     let net = |_| "PS3: sem conexão com o servidor da Sony".to_string();
     let ag = agent();
-    let list = ag.get(PS3_LIST).call().map_err(net)?.into_string().map_err(|_| "PS3: lista de firmware ilegível".to_string())?;
+    let list = ag
+        .get(PS3_LIST)
+        .call()
+        .map_err(net)?
+        .into_string()
+        .map_err(|_| "PS3: lista de firmware ilegível".to_string())?;
     let url = pup_url(&list).ok_or("PS3: a Sony mudou a lista de firmware")?;
     let pup = work.join("PS3UPDAT.PUP");
     let resp = ag.get(url).call().map_err(net)?;
@@ -81,7 +100,12 @@ pub fn progress_begin(steps: u64) {
 /// Percentual geral (0-100) do que já foi baixado.
 pub fn progress_pct() -> u32 {
     use std::sync::atomic::Ordering::Relaxed;
-    let (d, t, s, n) = (DONE.load(Relaxed), TOTAL.load(Relaxed), STEP.load(Relaxed), STEPS.load(Relaxed));
+    let (d, t, s, n) = (
+        DONE.load(Relaxed),
+        TOTAL.load(Relaxed),
+        STEP.load(Relaxed),
+        STEPS.load(Relaxed),
+    );
     let cur = if t > 0 { (d as f64 / t as f64).min(1.0) } else { 0.0 };
     (((s as f64 + cur) / n as f64) * 100.0) as u32
 }
@@ -90,7 +114,10 @@ pub fn progress_pct() -> u32 {
 pub fn copy_with_progress(resp: ureq::Response, f: &mut std::fs::File) -> std::io::Result<u64> {
     use std::io::{Read, Write};
     use std::sync::atomic::Ordering::Relaxed;
-    let total = resp.header("Content-Length").and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+    let total = resp
+        .header("Content-Length")
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(0);
     TOTAL.store(total, Relaxed);
     DONE.store(0, Relaxed);
     let mut r = resp.into_reader().take(600_000_000);
@@ -134,7 +161,12 @@ fn run_installer(exe: &Path, pup: &Path) -> Result<(), String> {
     let dir = exe.parent().ok_or("PS3: pasta do RPCS3 inválida")?;
     quiet_gui(exe);
 
-    let mut child = std::process::Command::new(exe).arg("--installfw").arg(pup).current_dir(dir).spawn().map_err(|e| format!("PS3: {e}"))?;
+    let mut child = std::process::Command::new(exe)
+        .arg("--installfw")
+        .arg(pup)
+        .current_dir(dir)
+        .spawn()
+        .map_err(|e| format!("PS3: {e}"))?;
     let pid = child.id();
     let start = Instant::now();
     let mut done_since = None;
