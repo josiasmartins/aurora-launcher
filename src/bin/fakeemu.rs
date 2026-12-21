@@ -1,6 +1,56 @@
 //! Emulador de mentira para os testes de ponta a ponta: registra como foi aberto, "joga" por um instante e grava um save.
 //! Escreve "args.txt" (um argumento por linha) ao lado do próprio exe e "<jogo>.sav" (conteúdo de FAKE_SAVE) ao lado do jogo.
+/// "ontop.txt" ao lado do exe: abre uma janela em tela cheia, sempre por cima, que volta ao topo a cada 300 ms.
+/// É o que o bsnes faz em tela cheia; o menu do Aurora tem que continuar visível por cima dela.
+#[cfg(windows)]
+fn always_on_top_window() {
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::UI::WindowsAndMessaging::*;
+    unsafe {
+        let class: Vec<u16> = "FakeEmuTopmost\0".encode_utf16().collect();
+        let mut wc: WNDCLASSW = std::mem::zeroed();
+        wc.lpfnWndProc = Some(DefWindowProcW);
+        wc.lpszClassName = class.as_ptr();
+        RegisterClassW(&wc);
+        let (w, h) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+        let hwnd: HWND = CreateWindowExW(
+            WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
+            class.as_ptr(),
+            class.as_ptr(),
+            WS_POPUP | WS_VISIBLE,
+            0,
+            0,
+            w,
+            h,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null(),
+        );
+        let mut msg: MSG = std::mem::zeroed();
+        let mut last = std::time::Instant::now();
+        loop {
+            while PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+            if last.elapsed().as_millis() >= 300 {
+                last = std::time::Instant::now();
+                SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+}
+
 fn main() {
+    #[cfg(windows)]
+    if std::env::current_exe()
+        .ok()
+        .is_some_and(|e| e.with_file_name("ontop.txt").exists())
+    {
+        std::thread::spawn(always_on_top_window);
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Some(dir) = std::env::current_exe()
         .ok()

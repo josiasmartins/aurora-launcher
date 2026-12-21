@@ -59,6 +59,45 @@ fn e2e_in_game_menu_opens_on_top_of_always_on_top_emulators_and_lets_go_after() 
     );
 }
 
+/// O bsnes em tela cheia é uma janela sempre-por-cima que volta ao topo sozinha. O menu do Aurora tem que continuar
+/// VISÍVEL (nenhuma outra janela cobrindo o centro dele) durante todo o tempo em que fica aberto, não só no começo.
+#[test]
+fn e2e_in_game_menu_stays_visible_over_an_emulator_that_keeps_reclaiming_the_top() {
+    if skip() {
+        return;
+    }
+    let setup = running_game_setup("pv");
+    let mut r = start_with(
+        "pause-visible",
+        "accept,hotkey,wait,wait,wait,wait,wait,wait,wait,wait,wait,wait,back",
+        move |data, roms| {
+            setup(data, roms);
+            std::fs::write(data.join("emulators").join("mgba").join("ontop.txt"), "1").unwrap();
+        },
+    );
+    let log = wait_log(&mut r, "script done", 60);
+    let samples: Vec<bool> = log
+        .lines()
+        .filter_map(|l| l.split("menu visivel = ").nth(1))
+        .map(|v| v.trim() == "true")
+        .collect();
+    assert!(
+        samples.len() >= 4,
+        "o menu quase não foi medido ({} medições)\n{log}",
+        samples.len()
+    );
+    let ok = samples.iter().filter(|v| **v).count();
+    assert!(
+        ok * 10 >= samples.len() * 8,
+        "menu escondido atrás do jogo: visível em {ok}/{}\n{log}",
+        samples.len()
+    );
+    assert!(
+        samples[samples.len() - 3..].iter().all(|v| *v),
+        "o menu sumiu depois de alguns segundos\n{log}"
+    );
+}
+
 #[test]
 fn e2e_in_game_menu_back_returns_to_the_game_without_closing_it() {
     if skip() {

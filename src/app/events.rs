@@ -86,6 +86,18 @@ impl App {
     pub(crate) fn poll_events(&mut self, ctx: &Context) {
         self.poll_store();
         self.poll_selfupdate(ctx);
+        if self.screen == Screen::Pause && self.running.is_some() {
+            // o bsnes volta ao topo sozinho a cada poucos segundos: o menu se reafirma sem roubar o foco
+            ctx.request_repaint_after(Duration::from_millis(100));
+            if self.top_at.elapsed() >= Duration::from_millis(100) {
+                self.top_at = Instant::now();
+                winutil::keep_on_top();
+                self.menu_checks += 1;
+                if self.menu_checks % 3 == 0 {
+                    paths::dbg(&format!("menu visivel = {}", winutil::menu_visible()));
+                }
+            }
+        }
         while self.sig_rx.try_recv().is_ok() {
             if self.running.is_some() {
                 self.screen = Screen::Pause;

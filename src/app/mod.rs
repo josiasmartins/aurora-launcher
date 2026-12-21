@@ -136,6 +136,9 @@ pub struct App {
     pub(crate) sig_rx: Receiver<()>,
     pub(crate) running_flag: Arc<AtomicBool>,
     /// PID do Mesen em primeiro plano a quem o controle vira teclado (0 = ponte desligada).
+    /// Última vez que o menu em jogo foi reafirmado por cima de tudo.
+    pub(crate) top_at: Instant,
+    pub(crate) menu_checks: u32,
     pub(crate) bridge_pid: Arc<std::sync::atomic::AtomicU32>,
     pub(crate) cloud_tx: crossbeam_channel::Sender<String>,
     pub(crate) cloud_rx: Receiver<String>,
@@ -362,6 +365,8 @@ impl App {
             sig_rx,
             running_flag,
             bridge_pid,
+            top_at: Instant::now(),
+            menu_checks: 0,
             cloud_tx,
             cloud_rx,
             relaunch_tx,

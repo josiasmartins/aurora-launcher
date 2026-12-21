@@ -47,6 +47,37 @@ pub fn show_over_everything() {
     crate::paths::dbg(&format!("menu em jogo: janela por cima de tudo = {}", is_topmost()));
 }
 
+/// Mantém o Aurora acima das janelas "sempre por cima" que se reafirmam (o bsnes faz isso a cada poucos segundos).
+/// Não rouba o foco. Chamar de tempos em tempos enquanto o menu em jogo está aberto.
+pub fn keep_on_top() {
+    unsafe {
+        let h = hwnd();
+        if !h.is_null() {
+            SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
+    }
+}
+
+/// O centro da janela do Aurora está de fato visível (nenhuma outra janela cobre esse ponto)?
+pub fn menu_visible() -> bool {
+    use windows_sys::Win32::Foundation::POINT;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetAncestor, WindowFromPoint, GA_ROOT};
+    unsafe {
+        let h = hwnd();
+        if h.is_null() {
+            return false;
+        }
+        let mut r: RECT = std::mem::zeroed();
+        GetWindowRect(h, &mut r);
+        let p = POINT {
+            x: (r.left + r.right) / 2,
+            y: (r.top + r.bottom) / 2,
+        };
+        let top = WindowFromPoint(p);
+        !top.is_null() && GetAncestor(top, GA_ROOT) == h
+    }
+}
+
 /// O Aurora volta a ser uma janela comum (depois de `bring_to_front`).
 pub fn release_topmost() {
     unsafe {
