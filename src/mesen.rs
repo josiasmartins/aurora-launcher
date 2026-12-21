@@ -12,7 +12,8 @@ const CONFIG: &str = "{\n  \"Version\": \"2.1.1\",\n  \"ConfigUpgrade\": 1,\n  \
 /// Liga `Preferences.AllowBackgroundInput` num `settings.json` já existente. `None` se já estava ligada ou se o
 /// arquivo não é um JSON de objeto (nesse caso nada é mudado).
 pub fn with_background_input(json: &str) -> Option<String> {
-    let mut v: serde_json::Value = serde_json::from_str(json).ok()?;
+    // o Mesen grava o settings.json em UTF-8 com BOM, que o serde_json rejeita
+    let mut v: serde_json::Value = serde_json::from_str(json.trim_start_matches('\u{feff}')).ok()?;
     let root = v.as_object_mut()?;
     let prefs = root
         .entry("Preferences")
@@ -70,6 +71,12 @@ mod tests {
         let v: serde_json::Value = serde_json::from_str(&with_background_input("{\"a\":1}").unwrap()).unwrap();
         assert_eq!(v["Preferences"]["AllowBackgroundInput"], true);
         assert_eq!(v["a"], 1);
+        // o arquivo que o próprio Mesen grava começa com BOM (UTF-8): tem que funcionar igual
+        let o = with_background_input("\u{feff}{\"Preferences\":{\"AllowBackgroundInput\":false}}").unwrap();
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&o).unwrap()["Preferences"]["AllowBackgroundInput"],
+            true
+        );
         // já ligado, ou lixo: nada a fazer
         assert_eq!(
             with_background_input("{\"Preferences\":{\"AllowBackgroundInput\":true}}"),

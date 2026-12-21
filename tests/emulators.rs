@@ -134,9 +134,10 @@ fn e2e_emu_mesen_gets_background_input_and_keeps_the_rest_of_its_settings() {
         rom: "Jogo.nes",
     };
     let (_r, _, emu) = launch_case("emu-mesen-keep", &C, |_, _, emu| {
+        // com BOM, como o Mesen grava de verdade
         std::fs::write(
             emu.join("settings.json"),
-            "{\"ConfigUpgrade\":5,\"Nes\":{\"Port1\":{\"Mapping1\":{\"A\":4110,\"B\":4109}}},\"Preferences\":{\"AllowBackgroundInput\":false,\"Theme\":\"Dark\"}}",
+            "\u{feff}{\"ConfigUpgrade\":5,\"Nes\":{\"Port1\":{\"Mapping1\":{\"A\":4110,\"B\":4109}}},\"Preferences\":{\"AllowBackgroundInput\":false,\"Theme\":\"Dark\"}}",
         )
         .unwrap();
     });
