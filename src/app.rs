@@ -1436,6 +1436,7 @@ impl App {
         p.rect_filled(rect, 0.0, Color32::from_rgba_unmultiplied(6, 6, 12, 240));
         let panel = Rect::from_center_size(Pos2::new(rect.center().x, rect.center().y - 10.0 * u), Vec2::new(1280.0 * u, 820.0 * u));
         text(p, Pos2::new(panel.left(), panel.top() - 14.0 * u), Align2::LEFT_BOTTOM, "Configurações", bold(48.0 * u), Color32::WHITE);
+        text(p, Pos2::new(panel.right(), panel.top() - 18.0 * u), Align2::RIGHT_BOTTOM, &format!("Aurora {}", env!("CARGO_PKG_VERSION")), reg(20.0 * u), Color32::from_white_alpha(70));
         let items = self.items();
         let row_h = 74.0 * u;
         let vis = ((panel.height() / row_h) as usize).max(3);
