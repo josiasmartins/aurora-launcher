@@ -89,19 +89,19 @@ const PAD: [(&str, &str); 28] = [
     ("Select", "SDL-0/Back"),
     ("Start", "SDL-0/Start"),
     ("L1", "SDL-0/LeftShoulder"),
-    ("L2", "+SDL-0/LeftTrigger"),
+    ("L2", "SDL-0/+LeftTrigger"),
     ("R1", "SDL-0/RightShoulder"),
-    ("R2", "+SDL-0/RightTrigger"),
+    ("R2", "SDL-0/+RightTrigger"),
     ("L3", "SDL-0/LeftStick"),
     ("R3", "SDL-0/RightStick"),
-    ("LUp", "-SDL-0/LeftY"),
-    ("LRight", "+SDL-0/LeftX"),
-    ("LDown", "+SDL-0/LeftY"),
-    ("LLeft", "-SDL-0/LeftX"),
-    ("RUp", "-SDL-0/RightY"),
-    ("RRight", "+SDL-0/RightX"),
-    ("RDown", "+SDL-0/RightY"),
-    ("RLeft", "-SDL-0/RightX"),
+    ("LUp", "SDL-0/-LeftY"),
+    ("LRight", "SDL-0/+LeftX"),
+    ("LDown", "SDL-0/+LeftY"),
+    ("LLeft", "SDL-0/-LeftX"),
+    ("RUp", "SDL-0/-RightY"),
+    ("RRight", "SDL-0/+RightX"),
+    ("RDown", "SDL-0/+RightY"),
+    ("RLeft", "SDL-0/-RightX"),
     ("Type", "DualShock2"),
     ("Analog", "SDL-0/Guide"),
     ("LargeMotor", "SDL-0/LargeMotor"),
@@ -121,14 +121,41 @@ pub(crate) fn bind_pad(text: &str) -> Option<String> {
             up = x.split_once('=').map(|(_, v)| v.trim().to_string());
         }
     }
+    // O PCSX2 escreve o sinal do eixo depois da barra (`SDL-0/+LeftTrigger`). Com o sinal na frente ele recusa
+    // ("Invalid binding") e gatilhos e analógicos ficam mortos: conserta o que o Aurora 1.4.23 deixou assim.
+    let repaired = fix_axis_signs(&mut l);
     if up.as_deref().is_some_and(|v| !v.starts_with("Keyboard/")) {
-        return None; // já tem controle (ou outro mapeamento do usuário)
+        // já tem controle (ou outro mapeamento do usuário)
+        return repaired.then(|| l.join("\n") + "\n");
     }
     for (k, v) in PAD {
         crate::duck::set(&mut l, "Pad1", k, v);
     }
     crate::duck::set(&mut l, "InputSources", "SDL", "true");
     Some(l.join("\n") + "\n")
+}
+
+/// `L2 = +SDL-0/LeftTrigger` -> `L2 = SDL-0/+LeftTrigger` no [Pad1]. Devolve true se mudou algo.
+fn fix_axis_signs(l: &mut [String]) -> bool {
+    let mut in_pad = false;
+    let mut changed = false;
+    for x in l.iter_mut() {
+        if x.starts_with('[') {
+            in_pad = x.trim() == "[Pad1]";
+            continue;
+        }
+        let Some((k, v)) = x.split_once('=') else { continue };
+        let v = v.trim();
+        let Some(rest) = v.strip_prefix(['+', '-']) else {
+            continue;
+        };
+        if in_pad && rest.starts_with("SDL-") && rest.contains('/') {
+            let (dev, name) = rest.split_once('/').unwrap();
+            *x = format!("{} = {}/{}{}", k.trim(), dev, &v[..1], name);
+            changed = true;
+        }
+    }
+    changed
 }
 
 /// Antes de abrir um jogo de PS2. Devolve true se mexeu no arquivo.
@@ -234,7 +261,7 @@ mod tests {
         assert!(
             out.contains("Up = SDL-0/DPadUp")
                 && out.contains("Cross = SDL-0/A")
-                && out.contains("R2 = +SDL-0/RightTrigger"),
+                && out.contains("R2 = SDL-0/+RightTrigger"),
             "{out}"
         );
         assert!(out.contains("SDL = true") && !out.contains("Keyboard/"), "{out}");
@@ -244,6 +271,60 @@ mod tests {
             "mapeamento do usuário fica como está"
         );
         assert!(bind_pad("").is_some(), "ini novo, sem [Pad1]: também recebe o controle");
+    }
+
+    /// Gramática de um mapeamento do PCSX2 (conferida no emulog do PCSX2 2.8.2, que recusa o resto com
+    /// "Invalid binding"): `Keyboard/Tecla` ou `SDL-n/Nome`, com o sinal do eixo DEPOIS da barra.
+    fn valid_binding(v: &str) -> bool {
+        let Some((dev, name)) = v.trim().split_once('/') else {
+            return false;
+        };
+        let dev_ok = dev == "Keyboard"
+            || dev
+                .strip_prefix("SDL-")
+                .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
+        let name = name.strip_prefix(['+', '-']).unwrap_or(name);
+        dev_ok && !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric())
+    }
+
+    #[test]
+    fn every_pad_binding_aurora_writes_is_valid_for_pcsx2() {
+        for (k, v) in PAD.iter().filter(|(k, _)| *k != "Type") {
+            assert!(
+                valid_binding(v),
+                "{k} = {v}: o PCSX2 recusaria ('Invalid binding') e o botão ficaria morto"
+            );
+        }
+        assert!(
+            !valid_binding("+SDL-0/LeftTrigger") && !valid_binding("-SDL-0/LeftY"),
+            "sinal na frente é inválido"
+        );
+        assert!(valid_binding("SDL-0/+LeftTrigger") && valid_binding("SDL-0/-LeftY") && valid_binding("SDL-0/DPadUp"));
+    }
+
+    #[test]
+    fn a_file_the_old_aurora_wrote_with_the_sign_in_front_is_repaired() {
+        // o que estava de verdade no PCSX2.ini do usuário (1.4.23): botões certos, gatilhos e analógicos recusados
+        let ini = "[Pad1]\nType = DualShock2\nUp = SDL-0/DPadUp\nCross = SDL-0/FaceSouth\nL2 = +SDL-0/LeftTrigger\n\
+                   R2 = +SDL-0/RightTrigger\nLUp = -SDL-0/LeftY\nLRight = +SDL-0/LeftX\nRLeft = -SDL-0/RightX\n\n[Pad2]\nType = None\n";
+        let out = bind_pad(ini).expect("tem de consertar mesmo com o controle já mapeado");
+        for ok in [
+            "L2 = SDL-0/+LeftTrigger",
+            "R2 = SDL-0/+RightTrigger",
+            "LUp = SDL-0/-LeftY",
+            "LRight = SDL-0/+LeftX",
+            "RLeft = SDL-0/-RightX",
+        ] {
+            assert!(out.contains(ok), "faltou {ok}\n{out}");
+        }
+        assert!(
+            out.contains("Cross = SDL-0/FaceSouth") && out.contains("Up = SDL-0/DPadUp"),
+            "o resto fica como está\n{out}"
+        );
+        for l in out.lines().filter(|l| l.contains("SDL-")) {
+            assert!(valid_binding(l.split_once('=').unwrap().1), "{l}");
+        }
+        assert!(bind_pad(&out).is_none(), "depois de consertado, nada mais muda");
     }
 
     #[test]

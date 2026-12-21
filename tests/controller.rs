@@ -159,6 +159,77 @@ fn e2e_pad_pcsx2_player_one_leaves_the_keyboard_for_the_xbox_controller() {
         ini.contains("Cross = SDL-0/A") && ini.contains("Up = SDL-0/DPadUp") && !ini.contains("Keyboard/"),
         "o controle do PS2 ficaria sem resposta\n{ini}"
     );
+    // o PCSX2 recusa ("Invalid binding") o que não segue a gramática dele; gatilhos e analógicos ficavam mortos
+    assert_pcsx2_bindings_are_valid(&ini);
+}
+
+/// Gramática do PCSX2 (conferida no emulog do PCSX2 2.8.2): `Keyboard/Tecla` ou `SDL-n/Nome`, e o sinal do eixo
+/// vem DEPOIS da barra (`SDL-0/+LeftTrigger`). `+SDL-0/LeftTrigger` é recusado.
+fn assert_pcsx2_bindings_are_valid(ini: &str) {
+    let mut in_pad = false;
+    let mut axes = 0;
+    for l in ini.lines() {
+        if l.starts_with('[') {
+            in_pad = l.trim() == "[Pad1]";
+            continue;
+        }
+        let Some((k, v)) = l.split_once('=') else { continue };
+        let (k, v) = (k.trim(), v.trim());
+        if !in_pad || !v.contains('/') {
+            continue;
+        }
+        let (dev, name) = v.split_once('/').unwrap();
+        let dev_ok = dev == "Keyboard"
+            || dev
+                .strip_prefix("SDL-")
+                .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
+        let name = name.strip_prefix(['+', '-']).unwrap_or(name);
+        assert!(
+            dev_ok && !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric()),
+            "{k} = {v}: o PCSX2 recusa isto ('Invalid binding') e o botão fica morto\n{ini}"
+        );
+        if v.contains("/+") || v.contains("/-") {
+            axes += 1;
+        }
+    }
+    assert!(
+        axes >= 10,
+        "faltam gatilhos e analógicos (só {axes} eixos ligados)\n{ini}"
+    );
+}
+
+#[test]
+fn e2e_pad_pcsx2_repairs_the_triggers_and_sticks_the_old_aurora_wrote_wrong() {
+    if skip() {
+        return;
+    }
+    if !xbox_pad_connected() {
+        eprintln!("PULADO: ligue um controle Xbox para este teste");
+        return;
+    }
+    static C: Case = Case {
+        emu: "pcsx2",
+        exe: "pcsx2-qt.exe",
+        folder: "PS2",
+        rom: "Jogo.iso",
+    };
+    // o PCSX2.ini de verdade do usuário (Aurora 1.4.23): botões certos, gatilhos e analógicos com o sinal na frente
+    let real = "[Pad1]\nType = DualShock2\nUp = SDL-0/DPadUp\nCross = SDL-0/FaceSouth\nL1 = SDL-0/LeftShoulder\n\
+                L2 = +SDL-0/LeftTrigger\nR2 = +SDL-0/RightTrigger\nLUp = -SDL-0/LeftY\nLRight = +SDL-0/LeftX\n\
+                LDown = +SDL-0/LeftY\nLLeft = -SDL-0/LeftX\nRUp = -SDL-0/RightY\nRRight = +SDL-0/RightX\n\
+                RDown = +SDL-0/RightY\nRLeft = -SDL-0/RightX\n";
+    let (_r, _, emu) = launch_case("pad-pcsx2-old", &C, move |_, _, emu| {
+        std::fs::create_dir_all(emu.join("inis")).unwrap();
+        std::fs::write(emu.join("portable.ini"), "").unwrap();
+        std::fs::write(emu.join("inis/PCSX2.ini"), real).unwrap();
+    });
+    let ini = std::fs::read_to_string(emu.join("inis/PCSX2.ini")).unwrap();
+    assert!(
+        ini.contains("L2 = SDL-0/+LeftTrigger") && ini.contains("LUp = SDL-0/-LeftY"),
+        "{ini}"
+    );
+    assert!(ini.contains("Cross = SDL-0/FaceSouth"), "o resto fica como está\n{ini}");
+    assert_pcsx2_bindings_are_valid(&ini);
 }
 
 // ---- Controle: configuração antiga e mapeamento do próprio usuário ----
