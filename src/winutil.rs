@@ -6,9 +6,10 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     keybd_event, GetAsyncKeyState, KEYEVENTF_KEYUP, VK_CONTROL, VK_MENU,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, FindWindowW, GetForegroundWindow, GetSystemMetrics, GetWindowRect, IsIconic, PostMessageW,
-    SetCursorPos, SetForegroundWindow, ShowWindow, SM_CXSCREEN, SM_CYSCREEN, SW_MINIMIZE, SW_RESTORE, WM_KEYDOWN,
-    WM_KEYUP,
+    BringWindowToTop, FindWindowW, GetForegroundWindow, GetSystemMetrics, GetWindowLongW, GetWindowRect, IsIconic,
+    PostMessageW, SetCursorPos, SetForegroundWindow, SetWindowPos, ShowWindow, GWL_EXSTYLE, HWND_NOTOPMOST,
+    HWND_TOPMOST, SM_CXSCREEN, SM_CYSCREEN, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_MINIMIZE, SW_RESTORE,
+    WM_KEYDOWN, WM_KEYUP, WS_EX_TOPMOST,
 };
 
 fn hwnd() -> windows_sys::Win32::Foundation::HWND {
@@ -30,6 +31,38 @@ pub fn bring_to_front() {
         keybd_event(VK_MENU as u8, 0, KEYEVENTF_KEYUP, 0);
         SetForegroundWindow(h);
         BringWindowToTop(h);
+    }
+}
+
+/// Traz o Aurora para a frente para o menu em jogo. Alguns emuladores em tela cheia (o bsnes, por exemplo) ficam
+/// "sempre por cima": só ser a janela ativa não basta, o menu abriria escondido atrás do jogo.
+pub fn show_over_everything() {
+    bring_to_front();
+    unsafe {
+        let h = hwnd();
+        if !h.is_null() {
+            SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+        }
+    }
+    crate::paths::dbg(&format!("menu em jogo: janela por cima de tudo = {}", is_topmost()));
+}
+
+/// O Aurora volta a ser uma janela comum (depois de `bring_to_front`).
+pub fn release_topmost() {
+    unsafe {
+        let h = hwnd();
+        if !h.is_null() {
+            SetWindowPos(h, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
+    }
+    crate::paths::dbg(&format!("janela do Aurora por cima de tudo = {}", is_topmost()));
+}
+
+/// A janela do Aurora está acima de todas as outras (teste e diagnóstico).
+pub fn is_topmost() -> bool {
+    unsafe {
+        let h = hwnd();
+        !h.is_null() && (GetWindowLongW(h, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST) != 0
     }
 }
 

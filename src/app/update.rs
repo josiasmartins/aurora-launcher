@@ -84,6 +84,7 @@ impl eframe::App for App {
             let a = script_next(at.as_deref(), self.running.is_some());
             if HOTKEY.swap(false, std::sync::atomic::Ordering::SeqCst) && self.running.is_some() {
                 // o mesmo que SELECT+START com o jogo aberto
+                crate::winutil::show_over_everything();
                 self.screen = Screen::Pause;
                 self.pause_sel = 0;
                 self.pause_at = Instant::now();

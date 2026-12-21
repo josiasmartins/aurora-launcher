@@ -26,6 +26,10 @@ pub fn spawn_watcher(ctx: Context, tx: Sender<()>, running: Arc<AtomicBool>) {
                 if combo && !latched {
                     latched = true;
                     winutil::bring_to_front();
+                    crate::paths::dbg(&format!(
+                        "menu atalho: janela por cima de tudo = {}",
+                        winutil::is_topmost()
+                    ));
                     let _ = tx.send(());
                     ctx.request_repaint();
                 }
@@ -166,6 +170,7 @@ impl App {
         if self.screen == Screen::Pause {
             self.screen = Screen::Home;
         }
+        winutil::release_topmost();
         ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         // instância isolada (testes): o "emulador" de mentira roda ~2 s
         let min_run = if std::env::var_os("AURORA_DATA").is_some() {

@@ -249,6 +249,7 @@ impl App {
 
     pub(crate) fn resume_game(&mut self) {
         self.screen = Screen::Home;
+        winutil::release_topmost();
         winutil::minimize();
     }
 

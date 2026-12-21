@@ -39,6 +39,26 @@ fn e2e_in_game_menu_opens_and_closes_the_game() {
     assert!(log.contains("screen pause"), "o menu em jogo não abriu\n{log}");
 }
 
+/// Emuladores em tela cheia como o bsnes ficam "sempre por cima": o menu do Aurora tem que abrir acima deles, e
+/// voltar a ser uma janela comum quando o jogo retoma.
+#[test]
+fn e2e_in_game_menu_opens_on_top_of_always_on_top_emulators_and_lets_go_after() {
+    if skip() {
+        return;
+    }
+    let mut r = start_with(
+        "pause-top",
+        "accept,hotkey,wait,wait,wait,back",
+        running_game_setup("pt"),
+    );
+    let log = wait_log(&mut r, "script done", 30);
+    assert!(log.contains("screen pause"), "{log}");
+    assert!(
+        log.contains("janela por cima de tudo = true"),
+        "o menu abriu escondido atrás do jogo\n{log}"
+    );
+}
+
 #[test]
 fn e2e_in_game_menu_back_returns_to_the_game_without_closing_it() {
     if skip() {
