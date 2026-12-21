@@ -36,7 +36,7 @@ Dados (config, biblioteca, capas) ficam em `%LOCALAPPDATA%\aurora\Aurora\data`.
 
 ## Testes
 
-O teste `the_whole_app_walks_through_screens_and_launches_a_game` abre o exe real, aperta os botões por um roteiro (`AURORA_SCRIPT`) e abre um jogo com um emulador de mentira.
+Os testes de ponta a ponta (`tests/smoke.rs`) abrem o `Aurora.exe` real com dados isolados e apertam os botões por um roteiro (`AURORA_SCRIPT`, ex.: `settings,to:FPS,accept,back`; `to:texto` desce até a linha da Configuração). Conferem o que o programa registra (`AURORA_LOG`), grava (`config.toml`, `library.json`) ou faz. Cobrem: abrir, navegar entre jogos e consoles, favoritos (e depois de reabrir), configurações, busca, opções do jogo, sair, primeira abertura, abrir um jogo (emulador de mentira `fakeemu`), tempo de jogo, e o ciclo do save (sobe para a nuvem sozinho e volta num PC novo). Rodam em ~7 s. A instância de teste nunca toca no OneDrive de verdade.
 
 O Aurora tem uma suíte de testes automáticos para que nada que já funciona quebre sem aviso:
 

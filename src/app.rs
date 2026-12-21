@@ -143,6 +143,7 @@ pub struct App {
     pub(crate) splash_t0: Option<Instant>,
     pub(crate) splash_skip: Option<Instant>,
     pub(crate) skip_kill: bool,
+    pub(crate) last_screen_logged: Screen,
 }
 
 pub(crate) fn now_secs() -> u64 {
@@ -258,7 +259,7 @@ impl App {
             accent: [90.0, 80.0, 220.0], frame: 0, want_quit: false,
             ctx: ctx.clone(), browser: Browser::new(), osk: (0, 0), menu_sel: 0, menu_game: 0, pause_sel: 0, pause_at: Instant::now(),
             exit_tx, exit_rx, sig_rx, running_flag, cloud_tx, cloud_rx,
-            relaunch_tx, relaunch_rx, profile_tx, profile_rx, closing: false, skip_kill: false, quiet_until: None, cloud_check: Instant::now(), cloud_boot: false, osk_name: None, profile_tried: false, onboarding: false, uninstall_ask: None, uninstall_rx: None, fw: None, osk_caps: 0, setup_rx: None, pending_launch: None, updates: vec![], updates_rx: None, store_icons: HashMap::new(), last_act: None, store_sel: 0, store_info: HashMap::new(), store_info_rx: None, store_prog: None, store_rx: None, store_err: HashMap::new(), splash_t0: None, splash_skip: None,
+            relaunch_tx, relaunch_rx, profile_tx, profile_rx, closing: false, skip_kill: false, last_screen_logged: Screen::Home, quiet_until: None, cloud_check: Instant::now(), cloud_boot: false, osk_name: None, profile_tried: false, onboarding: false, uninstall_ask: None, uninstall_rx: None, fw: None, osk_caps: 0, setup_rx: None, pending_launch: None, updates: vec![], updates_rx: None, store_icons: HashMap::new(), last_act: None, store_sel: 0, store_info: HashMap::new(), store_info_rx: None, store_prog: None, store_rx: None, store_err: HashMap::new(), splash_t0: None, splash_skip: None,
         };
         app.rebuild_tabs();
         app.rebuild_view(None);
@@ -1024,10 +1025,15 @@ impl eframe::App for App {
             }
             acts.clear();
         }
-        if self.splash_t0.is_none() && self.running.is_none() && self.frame % 10 == 0 {
-            if let Some(a) = script_next() {
+        if self.splash_t0.is_none() && self.running.is_none() && self.frame % 8 == 0 && (!self.games.is_empty() || std::env::var_os("AURORA_SCRIPT_NOWAIT").is_some()) {
+            let at = if self.screen == Screen::Settings { self.items().get(self.set_sel).map(|(_, l, _)| l.clone()) } else { None };
+            if let Some(a) = script_next(at.as_deref()) {
                 acts.push(a);
             }
+        }
+        if self.screen != self.last_screen_logged {
+            self.last_screen_logged = self.screen;
+            paths::dbg(&format!("screen {}", screen_name(self.screen)));
         }
         for a in acts {
             if std::env::var_os("AURORA_LOG").is_some() {
@@ -1040,7 +1046,12 @@ impl eframe::App for App {
                 crate::sound::play(crate::sound::sfx_for(a, closes_screen(self.screen, a)));
             }
             self.apply(ctx, a);
-            paths::dbg(&format!("act {a:?} -> {}", screen_name(self.screen)));
+            if std::env::var_os("AURORA_LOG").is_some() {
+                let tab = self.tabs.get(self.tab).map(|t| self.tab_label(*t)).unwrap_or_default();
+                let sel = self.selected().map(|i| self.games[i].title.clone()).unwrap_or_default();
+                let item = if self.screen == Screen::Settings { self.items().get(self.set_sel).map(|(_, l, _)| l.clone()).unwrap_or_default() } else { String::new() };
+                paths::dbg(&format!("act {a:?} -> {} | tab={tab} | sel={sel} | n={} | item={item}", screen_name(self.screen), self.view.len()));
+            }
         }
         if self.want_quit {
             ctx.send_viewport_cmd(ViewportCommand::Close);
@@ -1542,20 +1553,36 @@ fn parse_act(n: &str) -> Option<Act> {
     })
 }
 
-/// Roteiro de botões para testes de ponta a ponta: AURORA_SCRIPT="right,down,settings,back,accept".
-/// Uma ação a cada 10 quadros; ao terminar registra "script done" no debug.log.
-fn script_next() -> Option<Act> {
+/// Roteiro de botões para testes de ponta a ponta: AURORA_SCRIPT="right,down,settings,to:FPS,accept,back".
+/// Uma ação a cada 8 quadros. "to:texto" desce na lista de Configurações até a linha que contém o texto.
+/// Ao terminar registra "script done" no debug.log.
+fn script_next(settings_item: Option<&str>) -> Option<Act> {
     use std::sync::Mutex;
-    static Q: Mutex<Option<(std::collections::VecDeque<Act>, bool)>> = Mutex::new(None);
+    static Q: Mutex<Option<(std::collections::VecDeque<String>, bool, u32)>> = Mutex::new(None);
     let mut g = Q.lock().ok()?;
     let q = g.get_or_insert_with(|| {
         let list = std::env::var("AURORA_SCRIPT").unwrap_or_default();
-        (list.split(',').filter_map(parse_act).collect(), std::env::var_os("AURORA_SCRIPT").is_none())
+        (list.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect(), std::env::var_os("AURORA_SCRIPT").is_none(), 0)
     });
-    let a = q.0.pop_front();
-    if a.is_none() && !q.1 {
+    while let Some(tok) = q.0.front().cloned() {
+        if let Some(want) = tok.strip_prefix("to:") {
+            let here = settings_item.unwrap_or("");
+            if here.to_lowercase().contains(&want.to_lowercase()) || q.2 > 80 {
+                q.0.pop_front();
+                q.2 = 0;
+                continue;
+            }
+            q.2 += 1;
+            return Some(Act::Down);
+        }
+        q.0.pop_front();
+        if let Some(a) = parse_act(&tok) {
+            return Some(a);
+        }
+    }
+    if !q.1 {
         q.1 = true;
         paths::dbg("script done");
     }
-    a
+    None
 }
