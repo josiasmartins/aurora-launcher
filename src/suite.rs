@@ -113,9 +113,9 @@ fn emulator_table_is_consistent() {
         }
         // o nome padrão do executável tem de ser reconhecido na busca automática
         assert!(
-            emulators::exe_matches(e, &format!("{}.exe", e.id)),
+            emulators::exe_matches(e, &format!("{}.exe", e.prefixes[0])),
             "{}.exe não é reconhecido",
-            e.id
+            e.prefixes[0]
         );
         assert!(
             EMUS.iter().all(|o| o.id == e.id || !o.prefixes.contains(&e.id)),
@@ -472,7 +472,7 @@ fn rescan_keeps_favorites_history_and_manual_choices() {
 }
 
 #[test]
-fn a_ps5_game_launches_through_sharpemu_with_its_eboot() {
+fn a_ps5_game_launches_through_kytyps5_with_its_folder() {
     let t = Tmp::new("ps5");
     t.file("PPSA1/eboot.bin", b"x");
     let g = Game {
@@ -489,13 +489,24 @@ fn a_ps5_game_launches_through_sharpemu_with_its_eboot() {
         hidden: false,
         cloud_off: false,
     };
-    assert!(g.launch_path().ends_with("eboot.bin"));
-    let e = emulators::by_id("sharpemu").unwrap();
-    assert_eq!(systems::by_id("ps5").unwrap().emus, ["sharpemu"]);
-    let cmd = emulators::build_command(Path::new("C:/x/SharpEmu.exe"), e, g.sys(), &g.launch_path(), true).unwrap();
+    assert_eq!(
+        g.launch_path(),
+        g.path,
+        "o KytyPS5 recebe a pasta do jogo, não o eboot.bin"
+    );
+    let e = emulators::by_id("kytyps5").unwrap();
+    assert_eq!(systems::by_id("ps5").unwrap().emus, ["kytyps5"]);
+    let cmd =
+        emulators::build_command(Path::new("C:/x/kyty_emulator.exe"), e, g.sys(), &g.launch_path(), true).unwrap();
     let args: Vec<_> = cmd.get_args().map(|a| a.to_string_lossy().to_string()).collect();
-    assert_eq!(args.len(), 1);
-    assert!(args[0].ends_with("eboot.bin"), "{args:?}");
+    assert_eq!(args[0], "--fullscreen", "{args:?}");
+    let i = args.iter().position(|a| a == "--game").expect("faltou --game");
+    assert!(args[i + 1].ends_with("PPSA1"), "{args:?}");
+    assert!(args.windows(2).any(|w| w == ["--screen-width", "1920"]), "{args:?}");
+    // o launcher e o atualizador do projeto não são o emulador
+    assert!(emulators::exe_matches(e, "kyty_emulator.exe"));
+    assert!(!emulators::exe_matches(e, "kyty_launcher.exe"));
+    assert!(!emulators::exe_matches(e, "kyty_updater.exe"));
 }
 
 #[test]

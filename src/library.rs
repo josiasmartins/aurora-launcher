@@ -42,7 +42,8 @@ impl Game {
     }
     /// Arquivo passado ao emulador.
     pub fn launch_path(&self) -> PathBuf {
-        if self.system == "ps4" || self.system == "ps5" {
+        // o KytyPS5 recebe a pasta do jogo; o shadPS4, o eboot.bin
+        if self.system == "ps4" {
             let e = self.path.join("eboot.bin");
             if e.exists() {
                 return e;

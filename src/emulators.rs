@@ -16,11 +16,12 @@ pub struct Emu {
 
 pub static EMUS: &[Emu] = &[
     Emu {
-        id: "sharpemu",
-        name: "SharpEmu (PS5, experimental)",
-        prefixes: &["sharpemu"],
-        args: &["{rom}"],
-        fs_args: &[],
+        id: "kytyps5",
+        name: "KytyPS5 (PS5, experimental)",
+        prefixes: &["kyty_emulator"],
+        // o launcher do projeto chama o emulador assim: --game <pasta do jogo>, com o tamanho da tela
+        args: &["--screen-width", "1920", "--screen-height", "1080", "--game", "{rom}"],
+        fs_args: &["--fullscreen"],
     },
     Emu {
         id: "eden",

@@ -31,10 +31,10 @@ pub static SYSTEMS: &[System] = &[
         name: "PlayStation 5",
         short: "PS5",
         exts: &[],
-        aliases: &["ps5", "playstation 5", "playstation5", "sharpemu"],
+        aliases: &["ps5", "playstation 5", "playstation5", "kytyps5"],
         thumbs: &["Sony - PlayStation 5"],
         color: [235, 235, 245],
-        emus: &["sharpemu"],
+        emus: &["kytyps5"],
     },
     System {
         id: "ps4",

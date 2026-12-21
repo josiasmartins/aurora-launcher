@@ -21,12 +21,12 @@ pub struct Pkg {
 
 pub static PKGS: &[Pkg] = &[
     Pkg {
-        id: "sharpemu",
-        name: "SharpEmu",
+        id: "kytyps5",
+        name: "KytyPS5",
         desc: "PlayStation 5 (experimental)",
-        icon: include_bytes!("../assets/emu/sharpemu.png"),
-        repo: "sharpemu/sharpemu",
-        want: &["win-x64"],
+        icon: include_bytes!("../assets/emu/kytyps5.png"),
+        repo: "KytyPS5/KytyPS5",
+        want: &["windows-x64"],
         deny: &[],
     },
     Pkg {
