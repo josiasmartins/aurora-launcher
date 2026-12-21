@@ -8,6 +8,13 @@ use std::time::{Duration, Instant};
 
 // ---- Menu em jogo (SELECT+START com o jogo aberto) ----
 
+/// Estes testes abrem a janela do Aurora no mesmo lugar da tela e disputam o "por cima de tudo": um de cada vez.
+static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
+    ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 fn running_game_setup(tag: &'static str) -> impl FnOnce(&PathBuf, &PathBuf) {
     move |data, roms| {
         library_setup(data, roms);
@@ -29,6 +36,7 @@ fn e2e_in_game_menu_opens_and_closes_the_game() {
     if skip() {
         return;
     }
+    let _one = one_at_a_time();
     // abre o jogo, aperta SELECT+START, escolhe "Fechar o jogo e voltar ao Aurora"
     let mut r = start_with(
         "pause-kill",
@@ -46,6 +54,7 @@ fn e2e_in_game_menu_opens_on_top_of_always_on_top_emulators_and_lets_go_after() 
     if skip() {
         return;
     }
+    let _one = one_at_a_time();
     let mut r = start_with(
         "pause-top",
         "accept,hotkey,wait,wait,wait,back",
@@ -66,6 +75,7 @@ fn e2e_in_game_menu_stays_visible_over_an_emulator_that_keeps_reclaiming_the_top
     if skip() {
         return;
     }
+    let _one = one_at_a_time();
     let setup = running_game_setup("pv");
     let mut r = start_with(
         "pause-visible",
@@ -103,6 +113,7 @@ fn e2e_in_game_menu_back_returns_to_the_game_without_closing_it() {
     if skip() {
         return;
     }
+    let _one = one_at_a_time();
     let mut r = start_with(
         "pause-back",
         "accept,hotkey,wait,wait,wait,back",
