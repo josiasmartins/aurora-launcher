@@ -148,6 +148,9 @@ fn e2e_emu_mesen_gets_background_input_and_keeps_the_rest_of_its_settings() {
     // o mapeamento do controle que o Mesen gravou continua igual
     assert_eq!(v["Nes"]["Port1"]["Mapping1"]["A"], 4110);
     assert_eq!(v["Nes"]["Port1"]["Mapping1"]["B"], 4109);
+    // o analógico esquerdo também controla (conjunto 3, a cruz continua no 1)
+    assert_eq!(v["Nes"]["Port1"]["Mapping3"]["Up"], 4119, "{v}");
+    assert_eq!(v["Nes"]["Port1"]["Mapping3"]["Right"], 4122, "{v}");
 }
 
 /// bsnes: abre em tela cheia e o Aurora liga o controle Xbox no arquivo de configuração dele, sem tocar no teclado.
