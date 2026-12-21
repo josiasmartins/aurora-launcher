@@ -869,3 +869,67 @@ fn e2e_update_library_finds_games_added_while_open() {
     wait_log(&mut r, "script done", 30);
     wait_until(10, "o jogo novo entrar na biblioteca", || std::fs::read_to_string(r.data.join("library.json")).map_or(false, |l| l.contains("Delta")));
 }
+
+// ---- Mapeamento do controle (só roda com um controle Xbox ligado) ----
+
+fn xbox_pad_connected() -> bool {
+    use windows_sys::Win32::UI::Input::XboxController::{XInputGetState, XINPUT_STATE};
+    (0..4u32).any(|i| {
+        let mut st: XINPUT_STATE = unsafe { std::mem::zeroed() };
+        unsafe { XInputGetState(i, &mut st) == 0 }
+    })
+}
+
+#[test]
+fn e2e_pad_mgba_buttons_are_mapped_for_the_xbox_controller() {
+    if skip() {
+        return;
+    }
+    if !xbox_pad_connected() {
+        eprintln!("PULADO: ligue um controle Xbox para este teste");
+        return;
+    }
+    static C: Case = Case { emu: "mgba", exe: "mGBA.exe", folder: "GBA", rom: "Jogo.gba" };
+    let (_r, _, emu) = launch_case("pad-mgba", &C, |_, _, emu| std::fs::write(emu.join("portable.ini"), "").unwrap());
+    let ini = std::fs::read_to_string(emu.join("config.ini")).unwrap();
+    assert!(ini.contains("[gba.input.SDLB]") && ini.contains("keyA=0") && ini.contains("keyStart=7"), "botões sem função no mGBA\n{ini}");
+}
+
+#[test]
+fn e2e_pad_dolphin_keyboard_pad_is_replaced_by_the_xbox_controller() {
+    if skip() {
+        return;
+    }
+    if !xbox_pad_connected() {
+        eprintln!("PULADO: ligue um controle Xbox para este teste");
+        return;
+    }
+    static C: Case = Case { emu: "dolphin", exe: "Dolphin.exe", folder: "GAMECUBE", rom: "Jogo.iso" };
+    let (_r, _, emu) = launch_case("pad-dolphin", &C, |_, _, emu| {
+        std::fs::write(emu.join("portable.txt"), "").unwrap();
+        std::fs::create_dir_all(emu.join("User/Config")).unwrap();
+        std::fs::write(emu.join("User/Config/GCPadNew.ini"), "[GCPad1]\nDevice = DInput/0/Keyboard Mouse\nButtons/A = `X`\n").unwrap();
+    });
+    let ini = std::fs::read_to_string(emu.join("User/Config/GCPadNew.ini")).unwrap();
+    assert!(ini.contains("Device = XInput/0/Gamepad") && ini.contains("Buttons/A = `Button A`"), "o Dolphin ficaria no teclado\n{ini}");
+}
+
+#[test]
+fn e2e_pad_rpcs3_player_one_is_moved_to_the_xbox_controller() {
+    if skip() {
+        return;
+    }
+    if !xbox_pad_connected() {
+        eprintln!("PULADO: ligue um controle Xbox para este teste");
+        return;
+    }
+    static C: Case = Case { emu: "rpcs3", exe: "rpcs3.exe", folder: "PS3", rom: "Jogo.iso" };
+    let (_r, _, emu) = launch_case("pad-rpcs3", &C, |d, r, emu| {
+        rpcs3_with_firmware(d, r, emu);
+        let g = emu.join("config/input_configs/global");
+        std::fs::create_dir_all(&g).unwrap();
+        std::fs::write(g.join("Default.yml"), "Player 1 Input:\n  Handler: SDL\n  Device: 'PS4 Controller'\n  Config:\n    Left Stick Left: LS X-\n  Buddy Device: \"\"\n").unwrap();
+    });
+    let y = std::fs::read_to_string(emu.join("config/input_configs/global/Default.yml")).unwrap();
+    assert!(y.contains("Handler: XInput") && y.contains("Device: 'XInput Pad #1'"), "o controle do PS3 ficaria sem resposta\n{y}");
+}
