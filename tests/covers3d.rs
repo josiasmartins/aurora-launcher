@@ -130,15 +130,18 @@ fn e2e_cover_3d_is_searched_only_for_consoles_with_a_source() {
         "GBA tem fonte\n{log}"
     );
     drop(r);
-    static WITHOUT: Setup = Setup {
+    static XBOX: Setup = Setup {
         cover_3d: true,
         system_dir: "X360",
         rom: "Jogo.xex",
         seed_3d: false,
     };
-    let mut r2 = start_with("c3d-nosrc", "wait,wait,wait", setup(&WITHOUT));
+    let mut r2 = start_with("c3d-x360", "wait,wait,wait", setup(&XBOX));
     let log2 = wait_log(&mut r2, "script done", 30);
-    assert!(!log2.contains("capa 3D: buscando"), "Xbox 360 não tem fonte 3D\n{log2}");
+    assert!(
+        log2.contains("capa 3D: buscando Jogo (x360)"),
+        "Xbox 360 tem fonte (LaunchBox)\n{log2}"
+    );
 }
 
 /// PSP, PS3, Vita, Switch e 3DS vêm do VGS Covers (pelo título): a busca também começa para eles.

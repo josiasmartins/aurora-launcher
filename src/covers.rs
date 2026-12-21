@@ -45,6 +45,21 @@ pub(crate) struct Entry {
 }
 pub(crate) type Index = Vec<Entry>;
 
+/// Letra sem acento ("Resurrección" = "Resurreccion"), para comparar nomes escritos de jeitos diferentes.
+fn fold_accent(c: char) -> char {
+    match c {
+        'à'..='å' | 'À'..='Å' => 'a',
+        'ç' | 'Ç' => 'c',
+        'è'..='ë' | 'È'..='Ë' => 'e',
+        'ì'..='ï' | 'Ì'..='Ï' => 'i',
+        'ñ' | 'Ñ' => 'n',
+        'ò'..='ö' | 'Ò'..='Ö' | 'ø' | 'Ø' => 'o',
+        'ù'..='ü' | 'Ù'..='Ü' => 'u',
+        'ý' | 'ÿ' | 'Ý' => 'y',
+        _ => c,
+    }
+}
+
 fn normalize(s: &str) -> String {
     let mut out = String::new();
     let mut depth = 0;
@@ -54,7 +69,7 @@ fn normalize(s: &str) -> String {
             ')' | ']' => depth = (depth - 1).max(0),
             _ if depth == 0 => {
                 if c.is_alphanumeric() {
-                    out.extend(c.to_lowercase());
+                    out.extend(fold_accent(c).to_lowercase());
                 } else {
                     out.push(' ');
                 }

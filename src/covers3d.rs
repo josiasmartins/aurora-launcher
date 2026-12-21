@@ -22,6 +22,7 @@ pub fn supported(system: &str) -> bool {
         system,
         "ps1" | "ps2" | "gc" | "wii" | "nes" | "snes" | "megadrive" | "gba" | "nds" | "dc"
     ) || vgs_source(system).is_some()
+        || system == "x360"
 }
 
 const VGS_OWNER: &str = "HarshitMaan";
@@ -60,7 +61,7 @@ pub fn file(id: &str) -> PathBuf {
 
 /// Marca de que o jogo não tem capa 3D online (não insiste a cada abertura; vale por duas semanas).
 pub fn missing_marker(id: &str) -> PathBuf {
-    paths::covers_dir().join(format!("{id}.no3d"))
+    paths::covers_dir().join(format!("{id}.no3d2"))
 }
 
 pub fn recently_missing(id: &str) -> bool {
@@ -160,7 +161,7 @@ pub fn gc_wii_id(path: &Path) -> Option<String> {
     let mut magic = [0u8; 4];
     f.read_exact(&mut magic).ok()?;
     let offset = match &magic {
-        b"WIA\x01" | b"RVZ\x01" => 0x48, // cópia do cabeçalho do disco dentro do arquivo
+        b"WIA\x01" | b"RVZ\x01" => 0x58, // cópia do cabeçalho do disco dentro do arquivo (conferido em .rvz reais)
         b"WBFS" => 0x200,
         _ => 0,
     };
@@ -417,6 +418,83 @@ fn vgs_games(ag: &ureq::Agent, repo: &str, platform: &str) -> Option<VgsList> {
     Some(list)
 }
 
+/// Xbox 360: a base do LaunchBox espelhada pelo xenia-manager (nome -> caixa 3D), pelo título do jogo.
+fn by_launchbox(ag: &ureq::Agent, job: &Job) -> Result<bool, ()> {
+    const BASE: &str = "https://raw.githubusercontent.com/xenia-manager/database/main/data/metadata/launchbox";
+    let cache = paths::index_dir().join("lb_x360_search.json");
+    let fresh = std::fs::metadata(&cache)
+        .ok()
+        .and_then(|m| m.modified().ok())
+        .and_then(|m| m.elapsed().ok())
+        .is_some_and(|a| a < Duration::from_secs(30 * 86400));
+    let text = match std::fs::read_to_string(&cache).ok().filter(|_| fresh) {
+        Some(t) => t,
+        None => {
+            let t = ag
+                .get(&format!("{BASE}/search.json"))
+                .call()
+                .ok()
+                .and_then(|r| r.into_string().ok())
+                .ok_or(())?;
+            let _ = std::fs::write(&cache, &t);
+            t
+        }
+    };
+    let list: Vec<serde_json::Value> = serde_json::from_str(&text).unwrap_or_default();
+    let mut owner: HashMap<String, String> = HashMap::new();
+    for e in &list {
+        if let (Some(n), Some(id)) = (e["Name"].as_str(), e["DatabaseID"].as_str()) {
+            owner.entry(n.to_string()).or_insert_with(|| id.to_string());
+        }
+    }
+    let idx = crate::covers::build_index(owner.keys().cloned().collect());
+    let Some(hit) = crate::covers::best_match(&[&job.title, &job.stem], &idx) else {
+        return Ok(false);
+    };
+    let Some(id) = owner.get(&hit.name) else {
+        return Ok(false);
+    };
+    let info: serde_json::Value = match ag.get(&format!("{BASE}/titles/{id}/info.json")).call() {
+        Ok(r) => r.into_json().map_err(|_| ())?,
+        Err(ureq::Error::Status(..)) => return Ok(false),
+        Err(_) => return Err(()),
+    };
+    let mut arts: Vec<(u8, String)> = info["Artwork"]["Box"]["3D"]
+        .as_array()
+        .map(|a| a.as_slice())
+        .unwrap_or(&[])
+        .iter()
+        .filter_map(|a| {
+            let url = a["URL"].as_str()?.replacen("http://", "https://", 1);
+            let rank = match a["Region"].as_str().unwrap_or("") {
+                "North America" => 0,
+                "World" => 1,
+                "Europe" => 2,
+                _ => 3,
+            };
+            Some((rank, url))
+        })
+        .collect();
+    arts.sort();
+    let mut offline = false;
+    for (_, url) in arts.into_iter().take(3) {
+        match fetch_png(ag, &url) {
+            Fetch::Got(b) => {
+                if save_png(&b, &job.id) {
+                    return Ok(true);
+                }
+            }
+            Fetch::Missing => {}
+            Fetch::Offline => offline = true,
+        }
+    }
+    if offline {
+        Err(())
+    } else {
+        Ok(false)
+    }
+}
+
 /// Caminho com cada trecho escapado (as barras ficam).
 fn escape_path(p: &str) -> String {
     p.split('/').map(crate::covers::pct).collect::<Vec<_>>().join("/")
@@ -534,7 +612,12 @@ pub fn process(ag: &ureq::Agent, job: &Job) -> Outcome {
     };
     if !got {
         // segunda chance (e fonte principal de PSP, PS3, Vita, PS4/PS5, Switch e 3DS): VGS Covers, pelo título
-        match by_vgs(ag, job) {
+        let r = if job.system == "x360" {
+            by_launchbox(ag, job)
+        } else {
+            by_vgs(ag, job)
+        };
+        match r {
             Ok(g) => got = g,
             Err(()) => offline = true,
         }
@@ -644,7 +727,7 @@ mod tests {
         wbfs.extend_from_slice(b"RSBE01");
         std::fs::write(dir.join("b.wbfs"), &wbfs).unwrap();
         let mut rvz = b"RVZ\x01".to_vec();
-        rvz.resize(0x48, 0);
+        rvz.resize(0x58, 0); // no .rvz real o ID do disco começa em 0x58 (conferido em arquivos reais)
         rvz.extend_from_slice(b"SMNE01");
         std::fs::write(dir.join("c.rvz"), &rvz).unwrap();
         std::fs::write(dir.join("d.iso"), b"not a disc at all, lower case").unwrap();
@@ -674,9 +757,8 @@ mod tests {
         for s in ["psp", "ps3", "switch", "3ds", "psvita", "ps4", "ps5"] {
             assert!(supported(s), "{s} vem do VGS Covers");
         }
-        for s in ["x360", "unknown"] {
-            assert!(!supported(s), "{s}");
-        }
+        assert!(supported("x360"), "Xbox 360 vem do LaunchBox (xenia-manager)");
+        assert!(!supported("unknown"));
     }
 
     #[test]
@@ -709,6 +791,13 @@ mod tests {
     }
 
     #[test]
+    fn accents_do_not_stop_a_title_from_matching() {
+        let idx = crate::covers::build_index(vec!["Bleach: Soul Resurrección".to_string()]);
+        let hit = crate::covers::best_match(&["BLEACH: Soul Resurreccion", "x"], &idx);
+        assert!(hit.is_some(), "Resurreccion = Resurrección");
+    }
+
+    #[test]
     fn vgs_paths_are_escaped_piece_by_piece() {
         assert_eq!(escape_path("art/psp/2/a b-c/box3d.png"), "art/psp/2/a%20b-c/box3d.png");
     }
@@ -735,7 +824,7 @@ mod tests {
         ] {
             assert!(vgs_source(s).is_some(), "{s}");
         }
-        assert!(vgs_source("x360").is_none());
+        assert!(vgs_source("x360").is_none(), "o Xbox 360 usa o LaunchBox, não o VGS");
     }
 
     #[test]
@@ -825,6 +914,33 @@ mod tests {
         assert_eq!(disc_serial(&dir.join("ps2.iso")).as_deref(), Some("SLUS-21306"));
         assert_eq!(disc_serial(&dir.join("ps1.iso")).as_deref(), Some("SLUS-00594"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Rede real: Xbox 360 (LaunchBox) e PS3 com acento no nome.
+    #[test]
+    #[ignore]
+    fn real_x360_and_accented_ps3_titles() {
+        let ag = agent();
+        for (sys, title) in [
+            ("x360", "Forza Horizon 2"),
+            ("x360", "Dante's Inferno (USA) (En,Fr,Es)"),
+            ("ps3", "BLEACH: Soul Resurreccion"),
+        ] {
+            let id = format!("netx-{}-{sys}", std::process::id());
+            let job = Job {
+                id: id.clone(),
+                title: title.to_string(),
+                stem: title.to_string(),
+                system: sys.to_string(),
+                thumb: None,
+                path: PathBuf::new(),
+            };
+            let ok = matches!(process(&ag, &job), Outcome::Got);
+            let size = image::open(file(&id)).map(|i| (i.width(), i.height(), i.color().has_alpha()));
+            println!("{sys:5} {title:40} -> {ok} {size:?}");
+            let _ = std::fs::remove_file(file(&id));
+            assert!(ok, "{sys}: {title}");
+        }
     }
 
     /// Rede real: para cada console do VGS pega títulos reais do manifesto e confere que a busca por título acha e baixa.
