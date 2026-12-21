@@ -1,0 +1,175 @@
+//! Eventos de fundo: vigia do jogo aberto e o que fazer quando ele fecha.
+use super::*;
+
+/// Observa o controle (Select+Start / Guide) e o teclado (Ctrl+Alt+Q) enquanto um jogo roda.
+/// Usa XInput direto: a leitura do gilrs só funciona com o Aurora em primeiro plano.
+pub fn spawn_watcher(ctx: Context, tx: Sender<()>, running: Arc<AtomicBool>) {
+    std::thread::spawn(move || {
+        let mut latched = false;
+        let mut conn = [true; 4];
+        let mut next_scan = Instant::now();
+        let mut last = 0u32;
+        let mut pad_at: Option<Instant> = None;
+        loop {
+            // controle em uso: o ponteiro some (alguns programas movem o mouse junto com o analógico)
+            if winutil::xinput_active(&conn) {
+                pad_at = Some(Instant::now());
+            }
+            if pad_at.is_some_and(|t| t.elapsed() < Duration::from_millis(600)) {
+                winutil::park_pointer();
+            }
+            if running.load(Ordering::Relaxed) {
+                // jogo aberto: procura o atalho do menu (Select+Start / Guide / Ctrl+Alt+Q)
+                std::thread::sleep(Duration::from_millis(30));
+                let b = winutil::xinput_buttons();
+                let combo = (b & 0x0030) == 0x0030 || (b & 0x0400) != 0 || winutil::menu_hotkey_down();
+                if combo && !latched {
+                    latched = true;
+                    winutil::bring_to_front();
+                    let _ = tx.send(());
+                    ctx.request_repaint();
+                }
+                if !combo {
+                    latched = false;
+                }
+                continue;
+            }
+            latched = false;
+            // Aurora aberto: acorda a interface só quando o controle muda (assim ela pode ficar parada sem gastar CPU/GPU)
+            let any = conn.iter().any(|c| *c);
+            std::thread::sleep(Duration::from_millis(if any { 12 } else { 700 }));
+            let rescan = Instant::now() >= next_scan;
+            if rescan {
+                next_scan = Instant::now() + Duration::from_secs(2);
+            }
+            let m = winutil::xinput_poll(&mut conn, rescan);
+            if m != last {
+                last = m;
+                ctx.request_repaint();
+            }
+        }
+    });
+}
+
+impl App {
+    // ---------------- eventos em segundo plano ----------------
+    pub(crate) fn poll_events(&mut self, ctx: &Context) {
+        self.poll_store();
+        while self.sig_rx.try_recv().is_ok() {
+            if self.running.is_some() {
+                self.screen = Screen::Pause;
+                self.pause_sel = 0;
+                self.pause_at = Instant::now();
+            }
+        }
+        if self.exit_rx.try_recv().is_ok() {
+            self.handle_exit(ctx);
+        }
+        while let Ok((name, xuid)) = self.profile_rx.try_recv() {
+            self.cfg.xenia_profiles.insert(name, xuid);
+            self.cfg.save();
+        }
+        if let Some((result, game)) = self.fw.as_ref().and_then(|(r, g)| r.try_recv().ok().map(|x| (x, *g))) {
+            self.fw = None;
+            match result {
+                Ok(()) => {
+                    let _ = self.relaunch_tx.send(game);
+                }
+                Err(e) => self.toast(e),
+            }
+        }
+        if self.setup_rx.as_ref().is_some_and(|r| r.try_recv().is_ok()) {
+            self.setup_rx = None;
+            while let Ok((name, xuid)) = self.profile_rx.try_recv() {
+                self.cfg.xenia_profiles.insert(name, xuid);
+                self.cfg.save();
+            }
+            if let Some(i) = self.pending_launch.take() {
+                // o perfil chega antes (mesma ordem de envio)
+                let _ = self.relaunch_tx.send(i);
+            }
+        }
+        if let Some((ups, base)) = self.updates_rx.as_ref().and_then(|r| r.try_recv().ok()) {
+            self.updates_rx = None;
+            if !base.is_empty() {
+                self.cfg.known_versions.extend(base);
+                self.cfg.save();
+            }
+            if let Some(u) = ups.first() {
+                self.toast(if ups.len() == 1 {
+                    format!("Nova versão: {} {} — veja em Configurações", u.name, u.tag)
+                } else {
+                    format!("{} atualizações disponíveis — veja em Configurações", ups.len())
+                });
+            }
+            self.updates = ups;
+        }
+        while let Ok(i) = self.relaunch_rx.try_recv() {
+            self.closing = false;
+            self.skip_kill = true;
+            self.launch(ctx, i);
+        }
+        while let Ok(m) = self.cloud_rx.try_recv() {
+            self.toast(m);
+        }
+        // ao abrir: puxa da nuvem o que for mais novo e envia o que só existe aqui (tudo automático)
+        if !self.cloud_boot && self.cfg.cloud_auto && self.cloud_target().is_some() && self.running.is_none() {
+            self.cloud_boot = true;
+            self.cloud_sync_all();
+        }
+        // conecta sozinho assim que o OneDrive aparecer
+        if self.cfg.cloud_dir.as_ref().is_none_or(|p| !p.is_dir())
+            && self.cloud_check.elapsed() > Duration::from_secs(5)
+        {
+            self.cloud_check = Instant::now();
+            if let Some(d) = cloud::detect_drive() {
+                self.cfg.cloud_dir = Some(d);
+                self.cfg.save();
+                self.toast("OneDrive conectado");
+            }
+        }
+    }
+
+    pub(crate) fn handle_exit(&mut self, ctx: &Context) {
+        let Some(r) = self.running.take() else { return };
+        self.running_flag.store(false, Ordering::Relaxed);
+        self.quiet_until = Some(std::time::Instant::now() + Duration::from_millis(1500));
+        let secs = r.since.elapsed().as_secs();
+        paths::dbg(&format!("exited after {secs}s"));
+        if let Some(g) = self.games.get_mut(r.game) {
+            g.last_played = crate::app::now_secs();
+            if secs > 10 {
+                g.play_secs += secs;
+            }
+        }
+        library::save(&self.games);
+        let keep = self.selected_id();
+        self.rebuild_view(keep);
+        if self.screen == Screen::Pause {
+            self.screen = Screen::Home;
+        }
+        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        // instância isolada (testes): o "emulador" de mentira roda ~2 s
+        let min_run = if std::env::var_os("AURORA_DATA").is_some() {
+            1
+        } else {
+            4
+        };
+        if secs < min_run {
+            let why = if r.emu == "vita3k" {
+                crate::vita::failure_reason(&r.exe)
+            } else {
+                None
+            };
+            self.toast(why.unwrap_or_else(|| {
+                "O emulador fechou logo ao abrir. Verifique o caminho em Configurações.".to_string()
+            }));
+        } else if self.cfg.cloud_auto
+            && self.cloud_target().is_some()
+            && self.games.get(r.game).is_some_and(|g| g.cloud_on())
+        {
+            let gr = self.game_ref(r.game);
+            self.cloud_job(false, vec![(r.emu.to_string(), r.exe.clone(), gr)], false);
+        }
+    }
+}
