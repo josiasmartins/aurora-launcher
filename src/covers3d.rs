@@ -50,6 +50,36 @@ fn vgs_source(system: &str) -> Option<(&'static str, &'static str)> {
     })
 }
 
+/// Ângulo (radianos) da caixa selecionada: ela chega virando (de lado até de frente) e depois balança devagar.
+/// `settle` vai de 0 a 1 desde que o jogo foi selecionado; `time` em segundos.
+pub fn yaw_for(settle: f32, time: f32) -> f32 {
+    let e = 1.0 - (1.0 - settle.clamp(0.0, 1.0)).powi(3); // desacelera ao chegar
+    let intro = (1.0 - e) * -1.1;
+    let sway = (time * 1.3).sin() * 0.17 * e;
+    intro + sway
+}
+
+/// Colunas de uma caixa girada em perspectiva em torno do eixo vertical do centro: para cada coluna,
+/// (u da textura, ponto de cima, ponto de baixo). Com `yaw` 0 é o próprio retângulo.
+pub fn turn_columns(rect: egui::Rect, yaw: f32, n: usize) -> Vec<(f32, egui::Pos2, egui::Pos2)> {
+    let (c, w, h) = (rect.center(), rect.width(), rect.height());
+    let dist = w * 2.6; // distância da "câmera": quanto menor, mais forte a perspectiva
+    (0..=n)
+        .map(|i| {
+            let u = i as f32 / n as f32;
+            let x = (u - 0.5) * w;
+            let z = x * yaw.sin(); // o lado que se afasta fica menor
+            let f = dist / (dist + z);
+            let sx = c.x + x * yaw.cos() * f;
+            (
+                u,
+                egui::Pos2::new(sx, c.y - h * 0.5 * f),
+                egui::Pos2::new(sx, c.y + h * 0.5 * f),
+            )
+        })
+        .collect()
+}
+
 /// Chave da textura/fila da capa 3D de um jogo.
 pub fn key(id: &str) -> String {
     format!("{id}.3d2")
@@ -844,6 +874,38 @@ mod tests {
             name_url("Nintendo - Game Boy Advance", "Advance Wars (USA)"),
             "https://raw.githubusercontent.com/Justme488/3-D-Box-Art/master/Nintendo%20-%20Game%20Boy%20Advance/Named_Boxarts/Advance%20Wars%20%28USA%29.png"
         );
+    }
+
+    #[test]
+    fn the_box_turns_in_from_the_side_then_sways_gently() {
+        assert!(yaw_for(0.0, 0.0) < -1.0, "começa de lado");
+        let end = yaw_for(1.0, 0.0);
+        assert!(end.abs() < 0.001, "termina de frente: {end}");
+        // parada, balança pouco (menos de 12 graus) e para os dois lados
+        let sways: Vec<f32> = (0..200).map(|i| yaw_for(1.0, i as f32 * 0.05)).collect();
+        assert!(sways.iter().all(|a| a.abs() < 0.2));
+        assert!(sways.iter().any(|a| *a > 0.1) && sways.iter().any(|a| *a < -0.1));
+        // a chegada nunca volta para trás
+        let mut last = yaw_for(0.0, 0.0);
+        for k in 1..=20 {
+            let a = yaw_for(k as f32 / 20.0, 0.0);
+            assert!(a >= last - 1e-6);
+            last = a;
+        }
+    }
+
+    #[test]
+    fn a_turned_box_is_narrower_and_the_far_side_is_shorter() {
+        let r = egui::Rect::from_min_size(egui::pos2(100.0, 50.0), egui::vec2(200.0, 300.0));
+        let flat = turn_columns(r, 0.0, 8);
+        assert_eq!(flat.first().unwrap().1, r.left_top());
+        assert_eq!(flat.last().unwrap().2, r.right_bottom());
+        let t = turn_columns(r, 0.8, 8);
+        let (a, b) = (t.first().unwrap(), t.last().unwrap());
+        assert!(b.1.x - a.1.x < r.width() * 0.8, "mais estreita de lado");
+        let (ha, hb) = (a.2.y - a.1.y, b.2.y - b.1.y);
+        assert!(ha > hb, "o lado que se afasta fica menor ({ha} x {hb})");
+        assert!((a.1.y + a.2.y) / 2.0 - r.center().y < 0.01, "centro vertical fixo");
     }
 
     #[test]

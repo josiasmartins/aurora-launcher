@@ -615,6 +615,17 @@ impl App {
                 Vec2::new(r.height() * 0.94 * ar, r.height() * 0.94)
             };
             let img = Rect::from_center_size(r.center(), fit);
+            // a caixa selecionada chega virando e depois balança; as outras ficam paradas
+            let selected = near > 0.5;
+            let settle = ui
+                .ctx()
+                .animate_bool_with_time(egui::Id::new(("turn3d", vi)), selected, 0.9);
+            let yaw = if selected {
+                ui.ctx().request_repaint();
+                crate::covers3d::yaw_for(settle, ui.ctx().input(|i| i.time) as f32)
+            } else {
+                0.0
+            };
             if near > 0.5 {
                 // brilho redondo e suave da cor do tema atrás da caixa (a silhueta da caixa não é um retângulo)
                 let c = img.center();
@@ -631,7 +642,7 @@ impl App {
             // sombra no chão
             let floor = Rect::from_center_size(
                 Pos2::new(img.center().x, img.bottom() + r.height() * 0.006),
-                Vec2::new(img.width() * 0.8, r.height() * 0.02),
+                Vec2::new(img.width() * 0.8 * yaw.cos().max(0.35), r.height() * 0.02),
             );
             for k in 0..3 {
                 let g = k as f32 * 2.5;
@@ -641,7 +652,28 @@ impl App {
                     Color32::from_black_alpha(70 - k as u8 * 22),
                 );
             }
-            p.image(t, img, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), tint);
+            if yaw == 0.0 {
+                p.image(t, img, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), tint);
+            } else {
+                let mut mesh = egui::Mesh::with_texture(t);
+                for (u, top, bottom) in crate::covers3d::turn_columns(img, yaw, 16) {
+                    mesh.vertices.push(egui::epaint::Vertex {
+                        pos: top,
+                        uv: Pos2::new(u, 0.0),
+                        color: tint,
+                    });
+                    mesh.vertices.push(egui::epaint::Vertex {
+                        pos: bottom,
+                        uv: Pos2::new(u, 1.0),
+                        color: tint,
+                    });
+                }
+                for i in 0..16u32 {
+                    let k = i * 2;
+                    mesh.indices.extend_from_slice(&[k, k + 1, k + 2, k + 1, k + 3, k + 2]);
+                }
+                p.add(egui::Shape::mesh(mesh));
+            }
             if fav {
                 star(
                     p,
