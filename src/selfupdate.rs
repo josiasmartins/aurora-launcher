@@ -82,15 +82,46 @@ pub fn parse_release(v: &serde_json::Value) -> Result<AppRelease, String> {
     })
 }
 
+/// Hash (sha256) que a página pública da versão mostra logo depois do link do arquivo `name`.
+pub fn web_digest(html: &str, repo: &str, tag: &str, name: &str) -> Option<String> {
+    let key = format!("/{repo}/releases/download/{tag}/{name}");
+    let rest = &html[html.find(&key)? + key.len()..];
+    let end = rest.find("/releases/download/").unwrap_or(rest.len());
+    let rest = &rest[..end];
+    let h = &rest[rest.find("sha256:")? + 7..];
+    let h: String = h.chars().take(64).collect();
+    (h.len() == 64 && h.chars().all(|c| c.is_ascii_hexdigit())).then(|| h.to_lowercase())
+}
+
+/// Plano B quando a API do GitHub recusa (limite de 60 consultas por hora): a página pública da versão.
+fn fetch_latest_web() -> Result<AppRelease, String> {
+    let repo = crate::updates::APP_REPO;
+    let tag = crate::store::web_latest_tag(repo).ok_or("sem conexão com o GitHub")?;
+    let html = crate::store::web_assets_html(repo, &tag)?;
+    let url = crate::store::parse_assets(&html, repo)
+        .into_iter()
+        .find(|(n, _)| n == ASSET)
+        .map(|(_, u)| u)
+        .ok_or("a versão não tem o arquivo do Aurora")?;
+    let sha256 = web_digest(&html, repo, &tag, ASSET).ok_or("a versão não publica o hash do arquivo")?;
+    Ok(AppRelease {
+        notes: vec![format!("Nova versão {tag}.")],
+        tag,
+        url,
+        sha256,
+        size: 0,
+    })
+}
+
 /// A versão mais recente publicada. Bloqueia (usar em thread).
 pub fn fetch_latest() -> Result<AppRelease, String> {
-    let v: serde_json::Value = agent()
-        .get(&api_url())
-        .call()
-        .map_err(|e| format!("não consegui consultar a versão nova ({e})"))?
-        .into_json()
-        .map_err(|e| e.to_string())?;
-    parse_release(&v)
+    let api = agent().get(&api_url()).call();
+    match api {
+        Ok(r) => parse_release(&r.into_json::<serde_json::Value>().map_err(|e| e.to_string())?),
+        // GitHub recusou (403/429: limite por hora): a página pública não tem esse limite. Servidor de teste: sem plano B.
+        Err(ureq::Error::Status(403 | 429, _)) if std::env::var_os("AURORA_UPDATE_API").is_none() => fetch_latest_web(),
+        Err(e) => Err(format!("não consegui consultar a versão nova ({e})")),
+    }
 }
 
 /// Pasta temporária do download.
@@ -238,5 +269,47 @@ mod tests {
             serde_json::json!({"tag_name":"v9","assets":[{"name":"Aurora-portable.exe","browser_download_url":"u"}]});
         assert!(parse_release(&no_hash).is_err(), "sem hash não atualiza");
         assert!(parse_release(&serde_json::json!({"tag_name":"v9","assets":[]})).is_err());
+    }
+}
+
+#[cfg(test)]
+mod web_tests {
+    use super::*;
+
+    const PAGE: &str = r#"<a href="/o/r/releases/download/v1.4.39/Aurora-portable.exe"><span>Aurora-portable.exe</span></a>
+      <span class="Truncate-text">sha256:b80e18683bf9f8485c19f6ffb7db7c71a5926e9954ec331e0b851e087bf09877</span>
+      <a href="/o/r/releases/download/v1.4.39/Aurora-Setup.exe">x</a>
+      <span class="Truncate-text">sha256:50d8a17c55d59e5d74071d763fec6c543a0ccdceb92a7b2f66a03cdc53000495</span>"#;
+
+    #[test]
+    fn the_public_page_gives_the_hash_of_the_right_file() {
+        assert_eq!(
+            web_digest(PAGE, "o/r", "v1.4.39", "Aurora-portable.exe").as_deref(),
+            Some("b80e18683bf9f8485c19f6ffb7db7c71a5926e9954ec331e0b851e087bf09877")
+        );
+        assert_eq!(
+            web_digest(PAGE, "o/r", "v1.4.39", "Aurora-Setup.exe").as_deref(),
+            Some("50d8a17c55d59e5d74071d763fec6c543a0ccdceb92a7b2f66a03cdc53000495")
+        );
+        assert_eq!(web_digest(PAGE, "o/r", "v1.4.39", "Outro.exe"), None);
+        assert_eq!(
+            web_digest(
+                "<a href=\"/o/r/releases/download/v1/Aurora-portable.exe\">",
+                "o/r",
+                "v1",
+                ASSET
+            ),
+            None
+        );
+    }
+
+    /// Fala com o GitHub de verdade: `cargo test -- --ignored real_web_update`.
+    #[test]
+    #[ignore]
+    fn real_web_update_fallback_finds_the_latest_release() {
+        let r = fetch_latest_web().unwrap();
+        assert!(r.url.ends_with("/Aurora-portable.exe"), "{}", r.url);
+        assert_eq!(r.sha256.len(), 64);
+        assert!(r.tag.starts_with('v'));
     }
 }

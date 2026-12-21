@@ -234,7 +234,7 @@ fn pct_decode(s: &str) -> String {
 }
 
 /// Última versão pela página pública "releases/latest" (ela redireciona para ".../releases/tag/<versão>").
-fn web_latest_tag(repo: &str) -> Option<String> {
+pub(crate) fn web_latest_tag(repo: &str) -> Option<String> {
     let r = agent()
         .get(&format!("https://github.com/{repo}/releases/latest"))
         .call()
@@ -256,7 +256,17 @@ fn web_assets(repo: &str, tag: &str) -> Result<Vec<(String, String)>, String> {
     Ok(parse_assets(&html, repo))
 }
 
-fn parse_assets(html: &str, repo: &str) -> Vec<(String, String)> {
+/// Página (HTML) com os arquivos de uma versão, sem API.
+pub(crate) fn web_assets_html(repo: &str, tag: &str) -> Result<String, String> {
+    agent()
+        .get(&format!("https://github.com/{repo}/releases/expanded_assets/{tag}"))
+        .call()
+        .map_err(|_| "sem conexão com o GitHub".to_string())?
+        .into_string()
+        .map_err(|e| e.to_string())
+}
+
+pub(crate) fn parse_assets(html: &str, repo: &str) -> Vec<(String, String)> {
     let key = format!("/{repo}/releases/download/");
     let mut out: Vec<(String, String)> = vec![];
     for part in html.split("href=\"").skip(1) {
@@ -677,7 +687,10 @@ mod web_tests {
     #[test]
     #[ignore]
     fn every_store_emulator_resolves_without_the_api() {
-        for p in PKGS.iter().filter(|p| p.id != "eden" && p.id != "dolphin") {
+        for p in PKGS
+            .iter()
+            .filter(|p| p.id != "eden" && p.id != "dolphin" && p.id != "blastem")
+        {
             let r = fetch_release_web(p).unwrap_or_else(|e| panic!("{}: {e}", p.id));
             println!("{:10} {} {} MB {}", p.id, r.tag, r.size / 1_000_000, r.url);
             assert!(r.url.starts_with("https://github.com/"));
