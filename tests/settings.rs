@@ -136,6 +136,20 @@ fn e2e_the_store_opens_and_closes() {
 }
 
 #[test]
+fn e2e_the_store_shows_the_icon_of_every_emulator() {
+    if skip() {
+        return;
+    }
+    let (r, _) = run_script("storeicons", "settings,to:Loja,accept,wait,wait,back,back");
+    let log = std::fs::read_to_string(r.data.join("debug.log")).unwrap_or_default();
+    // o número de emuladores da Loja está em src/store.rs (PKGS)
+    assert!(
+        log.contains("store icons 13/13"),
+        "a Loja ficou sem ícones de emulador\n{log}"
+    );
+}
+
+#[test]
 fn e2e_ps2_game_opens_with_the_bios_found_on_the_drive() {
     if skip() {
         return;

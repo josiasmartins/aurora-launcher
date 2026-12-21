@@ -261,6 +261,7 @@ impl App {
         let total = crate::store::PKGS.len();
         let first = self.store_sel.saturating_sub(vis / 2).min(total.saturating_sub(vis));
         let clip = p.with_clip_rect(panel.expand(40.0 * u));
+        let icons_before = self.store_icons.len();
         for pk in crate::store::PKGS.iter() {
             if !self.store_icons.contains_key(pk.id) {
                 if let Ok(img) = image::load_from_memory(pk.icon) {
@@ -275,6 +276,9 @@ impl App {
                     self.store_icons.insert(pk.id, h);
                 }
             }
+        }
+        if self.store_icons.len() != icons_before {
+            crate::paths::dbg(&format!("store icons {}/{}", self.store_icons.len(), total));
         }
         for (n, pk) in crate::store::PKGS.iter().enumerate().skip(first).take(vis) {
             let r = Rect::from_min_size(
