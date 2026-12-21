@@ -31,6 +31,18 @@ fn bios_dirs(rom_dirs: &[PathBuf]) -> Vec<PathBuf> {
             }
         }
     }
+    // a pasta de jogos pode ser o disco inteiro (D:\): procura "BIOS" também nas subpastas (D:\PS2\BIOS)
+    for r in rom_dirs {
+        let walk = walkdir::WalkDir::new(r).max_depth(3).into_iter().filter_entry(|e| {
+            let n = e.file_name().to_string_lossy().to_lowercase();
+            !(n.starts_with('$') || n == "windows" || n == "program files" || n == "program files (x86)" || n == "system volume information")
+        });
+        for e in walk.flatten() {
+            if e.file_type().is_dir() && e.file_name().to_string_lossy().eq_ignore_ascii_case("bios") && !out.contains(&e.path().to_path_buf()) && find_bios(e.path()).is_some() {
+                out.push(e.path().to_path_buf());
+            }
+        }
+    }
     out
 }
 
@@ -79,6 +91,34 @@ mod tests {
         assert!(out.contains("Bios = D:\\PS2\\BIOS") && out.contains("BIOS = scph77001-us.bin"), "{out}");
         assert!(out.contains("CheckAtStartup = false") && out.contains("Theme = darkfusionblue"));
         assert_eq!(configure(&out, Some((Path::new("D:\\PS2\\BIOS"), "scph77001-us.bin"))).trim(), out.trim(), "aplicar duas vezes não muda nada");
+    }
+
+    #[test]
+    fn it_finds_the_bios_when_the_games_folder_is_the_whole_drive() {
+        let t = std::env::temp_dir().join(format!("aurora-ps2drive-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&t);
+        std::fs::create_dir_all(t.join("PS2/BIOS")).unwrap();
+        std::fs::create_dir_all(t.join("PS2/games")).unwrap();
+        std::fs::create_dir_all(t.join("PSVITA/BIOS")).unwrap(); // sem .bin de PS2: ignorada
+        std::fs::write(t.join("PS2/BIOS/scph77001-us.bin"), vec![0u8; 4 * 1024 * 1024]).unwrap();
+        let dirs = bios_dirs(&[t.clone()]);
+        assert_eq!(dirs, vec![t.join("PS2/BIOS")], "{dirs:?}");
+        let _ = std::fs::remove_dir_all(&t);
+    }
+
+    #[test]
+    fn preparing_a_portable_pcsx2_points_it_to_the_bios_on_the_drive() {
+        let t = std::env::temp_dir().join(format!("aurora-ps2prep-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&t);
+        std::fs::create_dir_all(t.join("emu")).unwrap();
+        std::fs::create_dir_all(t.join("disk/PS2/BIOS")).unwrap();
+        std::fs::write(t.join("emu/portable.ini"), b"").unwrap();
+        std::fs::write(t.join("emu/pcsx2-qt.exe"), b"x").unwrap();
+        std::fs::write(t.join("disk/PS2/BIOS/scph77001-us.bin"), vec![0u8; 4 * 1024 * 1024]).unwrap();
+        assert!(prepare(&t.join("emu/pcsx2-qt.exe"), &[t.join("disk")]));
+        let ini = std::fs::read_to_string(t.join("emu/inis/PCSX2.ini")).unwrap();
+        assert!(ini.contains("scph77001-us.bin") && ini.contains("PS2") && ini.contains("SetupWizardIncomplete = false"), "{ini}");
+        let _ = std::fs::remove_dir_all(&t);
     }
 
     #[test]
