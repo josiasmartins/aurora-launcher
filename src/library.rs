@@ -543,6 +543,11 @@ fn is_wii_wad(p: &Path) -> bool {
 
 /// Código do jogo (TITLE_ID do PS3, DISC_ID do PSP), usado para separar os saves de cada jogo.
 pub fn game_code(g: &Game) -> Option<String> {
+    if g.system == "psvita" {
+        // jogo extraído: o código (PCSA00011) está no param.sfo da própria pasta
+        let bytes = std::fs::read(g.path.join("sce_sys").join("param.sfo")).ok()?;
+        return sfo_get(&bytes, "TITLE_ID").map(|c| c.trim().to_string()).filter(|c| !c.is_empty());
+    }
     let (dir, key) = match g.system.as_str() {
         "ps3" => ("PS3_GAME", "TITLE_ID"),
         "psp" => ("PSP_GAME", "DISC_ID"),

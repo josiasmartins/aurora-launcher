@@ -294,6 +294,10 @@ impl App {
                     self.cfg.save();
                     self.store_err.remove(&id);
                     self.toast(format!("{name} instalado ✓ — pronto para usar"));
+                    // PC novo: o emulador acabou de chegar, traz da nuvem os saves que já existem
+                    if self.cfg.cloud_auto {
+                        self.cloud_sync_all();
+                    }
                     let ctx = self.ctx.clone();
                     self.setup_accounts(&ctx);
                 }
@@ -574,7 +578,7 @@ impl App {
     // ---------------- nuvem ----------------
     pub(crate) fn game_ref(&self, gi: usize) -> cloud::GameRef {
         let g = &self.games[gi];
-        cloud::GameRef { system: g.sys().name.to_string(), title: g.title.clone(), code: library::game_code(g) }
+        cloud::GameRef { system: g.sys().name.to_string(), title: g.title.clone(), code: library::game_code(g), rom: Some(g.path.clone()) }
     }
 
     /// Emulador que abre o jogo (preferido pelo sistema) com o caminho do exe.
@@ -608,6 +612,8 @@ impl App {
         let tx = self.cloud_tx.clone();
         let ctx = self.ctx.clone();
         std::thread::spawn(move || {
+            let cloud::Target::Folder(dir) = &t;
+            cloud::ensure_onedrive_running(dir);
             let mut n = 0;
             let mut err = None;
             for (id, exe, g) in &emus {
@@ -632,7 +638,11 @@ impl App {
         let jobs = self.cloud_jobs();
         let (tx, ctx) = (self.cloud_tx.clone(), self.ctx.clone());
         std::thread::spawn(move || {
-            let down = cloud::restore_everything(&t, &emus).map(|r| r.1).unwrap_or(0);
+            let cloud::Target::Folder(dir) = &t;
+            cloud::ensure_onedrive_running(dir);
+            let mut down = cloud::restore_everything(&t, &emus).map(|r| r.1).unwrap_or(0);
+            // jogos que já estão na biblioteca: traz o save deles também (inclui os que ficam ao lado da ROM)
+            down += jobs.iter().map(|(id, exe, g)| cloud::restore_game(&t, id, exe, g).unwrap_or(0)).sum::<usize>();
             let up: usize = jobs.iter().map(|(id, exe, g)| cloud::backup_game(&t, id, exe, g).unwrap_or(0)).sum();
             if down + up > 0 {
                 let _ = tx.send(format!("Nuvem sincronizada: {down} baixado(s), {up} enviado(s)"));

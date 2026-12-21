@@ -43,7 +43,7 @@ pub fn read(path: &Path) -> Option<Meta> {
 }
 
 /// Pasta de dados do Vita3K (a do usuário, se ele escolheu uma; senão, "dados" ao lado do emulador).
-fn pref_dir(exe: &Path) -> PathBuf {
+pub(crate) fn pref_dir(exe: &Path) -> PathBuf {
     let beside = exe.parent().unwrap_or(Path::new("."));
     let cfg = std::fs::read_to_string(beside.join("config.yml")).unwrap_or_default();
     cfg.lines()

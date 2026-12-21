@@ -198,7 +198,18 @@ fn fetch_index(ag: &ureq::Agent, thumb: &str) -> Option<Index> {
     None
 }
 
+/// No repositório, algumas capas são "atalhos": o arquivo tem só o nome de outra capa (ex.: "Jogo (v1.01).png" -> "Jogo.png").
+fn symlink_target(b: &[u8]) -> Option<String> {
+    let t = std::str::from_utf8(b).ok()?.trim();
+    let name = t.strip_suffix(".png")?;
+    (b.len() < 300 && !t.contains('\n') && !name.is_empty()).then(|| name.rsplit('/').next().unwrap_or(name).to_string())
+}
+
 fn download(ag: &ureq::Agent, thumb: &str, name: &str) -> Option<Vec<u8>> {
+    download_depth(ag, thumb, name, 0)
+}
+
+fn download_depth(ag: &ureq::Agent, thumb: &str, name: &str, depth: u8) -> Option<Vec<u8>> {
     let repo = repo_name(thumb);
     let urls = [
         format!("https://raw.githubusercontent.com/libretro-thumbnails/{repo}/master/Named_Boxarts/{}.png", pct(name)),
@@ -208,8 +219,17 @@ fn download(ag: &ureq::Agent, thumb: &str, name: &str) -> Option<Vec<u8>> {
         if let Ok(r) = ag.get(&u).call() {
             let mut buf = vec![];
             use std::io::Read;
-            if r.into_reader().take(20_000_000).read_to_end(&mut buf).is_ok() && buf.len() > 500 {
-                return Some(buf);
+            if r.into_reader().take(20_000_000).read_to_end(&mut buf).is_ok() {
+                if buf.len() > 500 {
+                    return Some(buf);
+                }
+                if depth < 2 {
+                    if let Some(t) = symlink_target(&buf) {
+                        if let Some(b) = download_depth(ag, thumb, &t, depth + 1) {
+                            return Some(b);
+                        }
+                    }
+                }
             }
         }
     }
@@ -351,7 +371,8 @@ fn process(ag: &ureq::Agent, indexes: &Indexes, job: &Job) -> bool {
             }
         } else {
             names.push(job.stem.clone());
-            for r in ["USA", "World", "Europe", "Japan"] {
+            // sem o índice (a API do GitHub limita 60 pedidos por hora): tenta as regiões mais comuns
+            for r in ["USA", "USA, Europe", "USA, Australia", "World", "Europe", "Japan", "Japan, USA", "Europe, Australia"] {
                 names.push(format!("{} ({r})", job.title));
             }
         }
@@ -470,6 +491,14 @@ mod tests {
     }
 
     #[test]
+    fn follows_shortcut_covers() {
+        let t = b"Naruto Shippuden - Ultimate Ninja Impact (Europe) (En,Fr,De,Es,It).png";
+        assert_eq!(symlink_target(t).unwrap(), "Naruto Shippuden - Ultimate Ninja Impact (Europe) (En,Fr,De,Es,It)");
+        assert!(symlink_target(&[0x89, b'P', b'N', b'G', 0, 1, 2]).is_none());
+        assert!(symlink_target(b"").is_none());
+    }
+
+    #[test]
     fn rejects_cut_jpeg() {
         let mut ok = vec![0xFF, 0xD8];
         ok.resize(4000, 7);
@@ -496,6 +525,19 @@ mod tests {
             let b = x360_cover(&agent(), &job).expect(t);
             let img = image::load_from_memory(&b).unwrap();
             println!("{t}: {}x{}", img.width(), img.height());
+        }
+    }
+
+    /// Rede real: títulos do usuário que ficaram sem capa. Mostra o que o índice achou e se o download funciona.
+    #[test]
+    #[ignore]
+    fn real_missing_covers() {
+        let ag = agent();
+        for (thumb, title) in [("Nintendo - Game Boy Advance", "Super Mario Advance 2 - Super Mario World"), ("Nintendo - GameCube", "Battle Stadium D.O.N"), ("Sony - PlayStation Vita", "Gravity Rush"), ("Sony - PlayStation Portable", "NARUTO: Ultimate Ninja Impact")] {
+            let idx = fetch_index(&ag, thumb);
+            let m = idx.as_ref().and_then(|i| best_match(&[title], i)).map(|e| e.name.clone());
+            let got = m.as_ref().and_then(|n| download(&ag, thumb, n)).map(|b| b.len());
+            println!("{thumb} | {title} | indice: {} | achou: {:?} | bytes: {:?}", idx.as_ref().map_or(0, |i| i.len()), m, got);
         }
     }
 }
