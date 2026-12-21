@@ -388,3 +388,32 @@ fn e2e_playing_a_game_records_it_in_the_library() {
         lib.find("\"last_played\"").map_or(false, |i| !lib[i..].split(',').next().unwrap().trim().ends_with(": 0") && !lib[i..].split(',').next().unwrap().trim().ends_with(":0"))
     });
 }
+
+/// Ponta a ponta com a INTERNET de verdade (por isso `#[ignore]`: rode com `cargo test --release --test smoke -- --ignored`).
+/// Abre o Aurora com jogos conhecidos de vários consoles e confere que TODOS ganham capa de caixa, sem usar a API do GitHub.
+#[test]
+#[ignore]
+fn e2e_real_network_every_game_gets_a_box_cover() {
+    let games = [
+        ("GBA", "Super Mario Advance 2 - Super Mario World (USA, Australia).gba"),
+        ("GameCube", "Battle Stadium D.O.N (Japan).iso"),
+        ("PSP", "NARUTO SHIPPUDEN - Ultimate Ninja Impact.iso"),
+        ("PS2", "DragonBall Z - Budokai Tenkaichi 3.iso"),
+        ("PS2", "Naruto Shippuden - Ultimate Ninja 4.iso"),
+        ("PS2", "Naruto Shippuden - Ultimate Ninja 5.iso"),
+        ("GameCube", "Simpsons, The - Hit & Run.iso"),
+    ];
+    let mut r = start_with("covers", "noop", |data, roms| {
+        for (d, n) in games {
+            std::fs::create_dir_all(roms.join(d)).unwrap();
+            std::fs::write(roms.join(d).join(n), b"x").unwrap();
+        }
+        std::fs::write(data.join("config.toml"), format!("first_run_done = true\naccount_asked = true\nrom_dirs = [{:?}]\n", roms.to_string_lossy())).unwrap();
+    });
+    let covers = r.data.join("covers");
+    wait_until(120, "todas as capas de caixa chegarem", || {
+        assert!(r.child.try_wait().unwrap().is_none(), "o Aurora fechou");
+        let n = |ext: &str| std::fs::read_dir(&covers).map_or(0, |d| d.flatten().filter(|e| e.path().extension().map_or(false, |x| x == ext)).count());
+        n("jpg") == games.len() && n("box") == games.len()
+    });
+}

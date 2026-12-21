@@ -174,6 +174,18 @@ fn fetch_index(ag: &ureq::Agent, thumb: &str) -> Option<Index> {
             }
         }
     }
+    // 1) a lista que o próprio Aurora publica (arquivo simples, sem o limite de 60 consultas/hora da API do GitHub)
+    let own = format!("https://raw.githubusercontent.com/josiasmartins/aurora-launcher/main/covers-index/{repo}.txt");
+    if let Ok(r) = ag.get(&own).call() {
+        if let Ok(text) = r.into_string() {
+            let names: Vec<String> = text.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
+            if names.len() > 20 {
+                let _ = std::fs::write(&cache, names.join("\n"));
+                return Some(build_index(names));
+            }
+        }
+    }
+    // 2) a API do GitHub (só se a lista acima não estiver disponível)
     for branch in ["master", "main"] {
         let url = format!("https://api.github.com/repos/libretro-thumbnails/{repo}/git/trees/{branch}?recursive=1");
         if let Ok(resp) = ag.get(&url).set("Accept", "application/vnd.github+json").call() {

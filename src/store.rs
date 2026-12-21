@@ -62,8 +62,77 @@ fn agent() -> ureq::Agent {
 
 /// Última versão publicada (não pré-lançamento) de um repositório do GitHub.
 pub fn github_latest_tag(repo: &str) -> Option<String> {
-    let v: serde_json::Value = agent().get(&format!("https://api.github.com/repos/{repo}/releases/latest")).call().ok()?.into_json().ok()?;
-    v["tag_name"].as_str().map(str::to_string)
+    // a página pública de versões não tem o limite de 60 consultas por hora da API
+    web_latest_tag(repo).or_else(|| {
+        let v: serde_json::Value = agent().get(&format!("https://api.github.com/repos/{repo}/releases/latest")).call().ok()?.into_json().ok()?;
+        v["tag_name"].as_str().map(str::to_string)
+    })
+}
+
+fn pct_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).to_string()
+}
+
+/// Última versão pela página pública "releases/latest" (ela redireciona para ".../releases/tag/<versão>").
+fn web_latest_tag(repo: &str) -> Option<String> {
+    let r = agent().get(&format!("https://github.com/{repo}/releases/latest")).call().ok()?;
+    let url = r.get_url().to_string();
+    let tag = url.split("/releases/tag/").nth(1)?.split(['?', '#']).next()?;
+    Some(pct_decode(tag))
+}
+
+/// Arquivos de uma versão, lidos da página pública (sem API): (nome, endereço de download).
+fn web_assets(repo: &str, tag: &str) -> Result<Vec<(String, String)>, String> {
+    let url = format!("https://github.com/{repo}/releases/expanded_assets/{tag}");
+    let html = agent().get(&url).call().map_err(|_| "sem conexão com o GitHub".to_string())?.into_string().map_err(|e| e.to_string())?;
+    Ok(parse_assets(&html, repo))
+}
+
+fn parse_assets(html: &str, repo: &str) -> Vec<(String, String)> {
+    let key = format!("/{repo}/releases/download/");
+    let mut out: Vec<(String, String)> = vec![];
+    for part in html.split("href=\"").skip(1) {
+        let Some(href) = part.split('"').next() else { continue };
+        let Some(i) = href.find(&key) else { continue };
+        let rest = &href[i + key.len()..];
+        let Some((_, file)) = rest.split_once('/') else { continue };
+        let name = pct_decode(file.split('?').next().unwrap_or(file));
+        let url = format!("https://github.com{}", &href[i..]).replace("&amp;", "&");
+        if !out.iter().any(|(n, _)| *n == name) {
+            out.push((name, url));
+        }
+    }
+    out
+}
+
+fn pick_asset(p: &Pkg, assets: &[(String, String)]) -> Option<(String, String)> {
+    assets.iter().find(|(name, _)| {
+        let l = name.to_lowercase();
+        (l.ends_with(".zip") || l.ends_with(".7z")) && p.want.iter().all(|w| l.contains(w)) && !p.deny.iter().any(|d| l.contains(d))
+    }).cloned()
+}
+
+/// Versão e arquivo pela página pública do projeto (nunca usa a API, que limita 60 consultas por hora).
+fn fetch_release_web(p: &Pkg) -> Result<Release, String> {
+    let tag = web_latest_tag(p.repo).ok_or("sem conexão com o GitHub")?;
+    let assets = web_assets(p.repo, &tag)?;
+    let (_, url) = pick_asset(p, &assets).ok_or("nenhum pacote para Windows")?;
+    let size = agent().head(&url).call().ok().and_then(|r| r.header("Content-Length").and_then(|s| s.parse().ok())).unwrap_or(0);
+    Ok(Release { tag, url, size, sha256: None })
 }
 
 fn fetch_dolphin() -> Result<Release, String> {
@@ -88,6 +157,12 @@ fn fetch_dolphin() -> Result<Release, String> {
 pub fn fetch_release(p: &Pkg) -> Result<Release, String> {
     if p.id == "dolphin" {
         return fetch_dolphin();
+    }
+    // GitHub: primeiro a página pública do projeto (sem limite); a API só se a página falhar
+    if p.id != "eden" {
+        if let Ok(r) = fetch_release_web(p) {
+            return Ok(r);
+        }
     }
     // o Eden hospeda o código e as versões no próprio servidor (mesmo formato de API do GitHub)
     let host = if p.id == "eden" { "https://git.eden-emu.dev/api/v1" } else { "https://api.github.com" };
@@ -293,5 +368,43 @@ mod uninstall_tests {
         assert_eq!(managed_root(&e), None);
         assert_eq!(managed_root(Path::new("C:\\Program Files\\PCSX2\\pcsx2-qt.exe")), None);
         assert_eq!(managed_root(Path::new("D:\\PS3\\RPCS3\\rpcs3.exe")), None);
+    }
+}
+
+#[cfg(test)]
+mod web_tests {
+    use super::*;
+
+    #[test]
+    fn reads_assets_from_the_public_release_page() {
+        let html = r#"<li><a href="/azahar-emu/azahar/releases/download/2124.3/azahar-windows-msvc-2124.3.zip" rel="nofollow">azahar-windows-msvc-2124.3.zip</a></li>
+        <li><a href="/azahar-emu/azahar/releases/download/2124.3/azahar-installer-2124.3-windows-msvc.exe">x</a></li>
+        <li><a href="/azahar-emu/azahar/releases/download/2124.3/azahar-2124.3-windows-msvc-libretro.zip">y</a></li>
+        <a href="/azahar-emu/azahar/archive/refs/tags/2124.3.zip">source</a>"#;
+        let a = parse_assets(html, "azahar-emu/azahar");
+        assert_eq!(a.len(), 3, "{a:?}");
+        let pkg = PKGS.iter().find(|p| p.id == "azahar").unwrap();
+        let (name, url) = pick_asset(pkg, &a).unwrap();
+        assert_eq!(name, "azahar-windows-msvc-2124.3.zip");
+        assert!(url.starts_with("https://github.com/azahar-emu/azahar/releases/download/2124.3/"));
+    }
+
+    #[test]
+    fn percent_encoded_names_are_decoded() {
+        assert_eq!(pct_decode("Vita3K%20x%2Bb.zip"), "Vita3K x+b.zip");
+        assert_eq!(pct_decode("100%"), "100%");
+        assert_eq!(pct_decode("a%2"), "a%2");
+    }
+
+    /// Rede real: cada emulador da Loja precisa resolver pela página pública, sem a API.
+    #[test]
+    #[ignore]
+    fn every_store_emulator_resolves_without_the_api() {
+        for p in PKGS.iter().filter(|p| p.id != "eden" && p.id != "dolphin") {
+            let r = fetch_release_web(p).unwrap_or_else(|e| panic!("{}: {e}", p.id));
+            println!("{:10} {} {} MB {}", p.id, r.tag, r.size / 1_000_000, r.url);
+            assert!(r.url.starts_with("https://github.com/"));
+            assert!(r.size > 100_000, "{}: tamanho {}", p.id, r.size);
+        }
     }
 }
