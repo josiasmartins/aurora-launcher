@@ -328,6 +328,20 @@ fn mega_drive_roms_are_recognised_by_extension_and_folder() {
 }
 
 #[test]
+fn nes_roms_are_recognised_by_extension_and_folder() {
+    for e in ["nes", "unf", "unif", "fds"] {
+        assert_eq!(systems::candidates(e)[0].id, "nes", ".{e}");
+    }
+    let id = |p: &str| systems::hint_from_path(Path::new(p)).map(|s| s.id);
+    assert_eq!(id("D:\\Roms\\NES\\Jogo.zip"), Some("nes"));
+    assert_eq!(id("D:\\Roms\\Famicom\\Jogo.zip"), Some("nes"));
+    assert_eq!(systems::by_id("nes").unwrap().emus, ["mesen"]);
+    // o NES e o SNES não se confundem pelo nome da pasta
+    assert_eq!(id("D:\\Roms\\SNES\\Jogo.zip"), Some("snes"));
+    assert!(emulators::by_id("mesen").is_some());
+}
+
+#[test]
 fn snes_roms_are_recognised_by_extension_and_folder() {
     for e in ["sfc", "smc", "swc", "fig"] {
         assert_eq!(systems::candidates(e)[0].id, "snes", ".{e}");

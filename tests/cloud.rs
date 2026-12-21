@@ -305,7 +305,8 @@ fn e2e_cloud_save_reaches_the_folder_while_the_game_is_still_open() {
         std::fs::create_dir_all(&cloud).unwrap();
         std::fs::create_dir_all(roms.join("GBA")).unwrap();
         std::fs::write(roms.join("GBA").join("Jogo (USA).gba"), b"rom").unwrap();
-        let fake = data.join("fakeemu.exe");
+        // o Aurora fecha emuladores pelo nome do .exe: este teste usa um nome só dele
+        let fake = data.join("cloud_live_fakeemu.exe");
         std::fs::copy(env!("CARGO_BIN_EXE_fakeemu"), &fake).unwrap();
         // o "jogo" fica aberto 25 s
         std::fs::write(data.join("sleep_ms.txt"), "25000").unwrap();

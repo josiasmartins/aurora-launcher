@@ -97,6 +97,48 @@ fn e2e_emu_blastem_has_no_emulator_menu_shortcuts() {
     );
 }
 
+/// Mesen (NES): abre em tela cheia e o Aurora cria o `settings.json` antes (sem ele o Mesen abriria o assistente de
+/// primeira execução, uma janela). Um `settings.json` que já existe não é tocado.
+#[test]
+fn e2e_emu_mesen_opens_fullscreen_without_the_setup_wizard() {
+    if skip() {
+        return;
+    }
+    static C: Case = Case {
+        emu: "mesen",
+        exe: "Mesen.exe",
+        folder: "NES",
+        rom: "Jogo.nes",
+    };
+    let (r, args, emu) = launch_case("emu-mesen", &C, |_, _, _| {});
+    has(&args, &["--fullscreen", "Jogo.nes"]);
+    let cfg = std::fs::read_to_string(emu.join("settings.json")).expect("o Aurora não criou o settings.json");
+    assert!(cfg.contains("\"ConfigUpgrade\": 1"), "{cfg}");
+    assert!(cfg.contains("\"AutomaticallyCheckForUpdates\": false"), "{cfg}");
+    let log = std::fs::read_to_string(r.data.join("debug.log")).unwrap_or_default();
+    assert!(log.contains("(nes)"), "o jogo não foi reconhecido como NES\n{log}");
+}
+
+#[test]
+fn e2e_emu_mesen_keeps_the_settings_the_user_already_has() {
+    if skip() {
+        return;
+    }
+    static C: Case = Case {
+        emu: "mesen",
+        exe: "Mesen.exe",
+        folder: "NES",
+        rom: "Jogo.nes",
+    };
+    let (_r, _, emu) = launch_case("emu-mesen-keep", &C, |_, _, emu| {
+        std::fs::write(emu.join("settings.json"), "{\"meu\": true}").unwrap();
+    });
+    assert_eq!(
+        std::fs::read_to_string(emu.join("settings.json")).unwrap(),
+        "{\"meu\": true}"
+    );
+}
+
 /// bsnes: abre em tela cheia e o Aurora liga o controle Xbox no arquivo de configuração dele, sem tocar no teclado.
 #[test]
 fn e2e_emu_bsnes_opens_the_game_fullscreen_with_the_xbox_pad_wired() {

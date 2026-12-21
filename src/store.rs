@@ -138,6 +138,15 @@ pub static PKGS: &[Pkg] = &[
         deny: &["installer"],
     },
     Pkg {
+        id: "mesen",
+        name: "Mesen",
+        desc: "Nintendinho (NES / Famicom)",
+        icon: include_bytes!("../assets/emu/mesen.png"),
+        repo: "SourMesen/Mesen2",
+        want: &["windows"],
+        deny: &[],
+    },
+    Pkg {
         id: "bsnes",
         name: "bsnes",
         desc: "Super Nintendo (SNES)",

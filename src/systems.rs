@@ -157,6 +157,22 @@ pub static SYSTEMS: &[System] = &[
         emus: &["mgba"],
     },
     System {
+        id: "nes",
+        name: "Nintendinho (NES)",
+        short: "NES",
+        exts: &["nes", "unf", "unif", "fds"],
+        aliases: &[
+            "nes",
+            "famicom",
+            "nintendinho",
+            "nintendo entertainment system",
+            "mesen",
+        ],
+        thumbs: &["Nintendo - Nintendo Entertainment System"],
+        color: [210, 60, 50],
+        emus: &["mesen"],
+    },
+    System {
         id: "snes",
         name: "Super Nintendo",
         short: "SNES",

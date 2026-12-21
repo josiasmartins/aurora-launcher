@@ -15,7 +15,7 @@ A console-style game launcher written in Rust (egui + gilrs). You just press **J
 - Cover art downloaded automatically (libretro-thumbnails) with fuzzy name matching and a disk cache.
   PS3/PS4 games stored as folders use the game's own `ICON0.PNG`/`icon0.png` and the title from `PARAM.SFO`.
 - Detects on its own: Nintendo Switch (Eden), PPSSPP, RPCS3, PCSX2,
-  Xenia (Xbox 360), shadPS4 and KytyPS5 (PS5, experimental). Also Dolphin, DuckStation, Azahar, melonDS, mGBA, bsnes (Super Nintendo), BlastEm (Mega Drive), Flycast
+  Xenia (Xbox 360), shadPS4 and KytyPS5 (PS5, experimental). Also Dolphin, DuckStation, Azahar, melonDS, mGBA, Mesen (NES), bsnes (Super Nintendo), BlastEm (Mega Drive), Flycast
   One emulator per console.
 - Controllers: Xbox and any other SDL/HID gamepad (PlayStation, Switch Pro, generic), up to 8 at once, each with its own player profile.
 - Identifies ISOs (PSP/PS2/PS3/Xbox 360/GC/Wii) by their contents, even when they share one folder.
@@ -118,7 +118,7 @@ On start, Aurora shows an animation with the logo and plays the startup sound (a
 
 ## Emulator store
 
-Under **Settings → Emulator store** Aurora lists the supported emulators (Eden, Dolphin, RPCS3, PCSX2, DuckStation, PPSSPP, shadPS4, Xenia Canary, KytyPS5, Azahar, melonDS, mGBA, bsnes, BlastEm and Flycast), each with its icon. With **A** it downloads the latest version from the official repository (Dolphin and BlastEm from their official sites), checks the SHA-256 hash (when the project publishes one), extracts it into `%LOCALAPPDATA%\aurora\Aurora\data\emulators` and sets the path for you. Emulators you already have installed are not touched. Updating overwrites only the emulator's files, without deleting data.
+Under **Settings → Emulator store** Aurora lists the supported emulators (Eden, Dolphin, RPCS3, PCSX2, DuckStation, PPSSPP, shadPS4, Xenia Canary, KytyPS5, Azahar, melonDS, mGBA, Mesen, bsnes, BlastEm and Flycast), each with its icon. With **A** it downloads the latest version from the official repository (Dolphin and BlastEm from their official sites), checks the SHA-256 hash (when the project publishes one), extracts it into `%LOCALAPPDATA%\aurora\Aurora\data\emulators` and sets the path for you. Emulators you already have installed are not touched. Updating overwrites only the emulator's files, without deleting data.
 
 Eden (Switch) is downloaded from the project's own site (git.eden-emu.dev).
 

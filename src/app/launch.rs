@@ -192,6 +192,9 @@ impl App {
             }
             crate::xenia::set_logged(&exe, &logged);
         }
+        if emu.id == "mesen" {
+            crate::mesen::prepare(&exe);
+        }
         if emu.id == "bsnes" {
             crate::bsnes::prepare(&exe);
         }

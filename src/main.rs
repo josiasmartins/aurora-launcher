@@ -14,6 +14,7 @@ mod firmware;
 mod gfx;
 mod input;
 mod library;
+mod mesen;
 mod mgba;
 mod paths;
 mod pcsx2;

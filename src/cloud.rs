@@ -227,6 +227,11 @@ pub fn save_dirs_all(emu: &str, exe: &Path) -> Vec<(String, PathBuf)> {
             ));
         }
         "xenia" => v.push(("content".into(), dir.join("content"))),
+        // o Mesen (modo portátil) guarda tudo ao lado do .exe: saves e savestates de todos os jogos
+        "mesen" => {
+            v.push(("Saves".into(), dir.join("Saves")));
+            v.push(("SaveStates".into(), dir.join("SaveStates")));
+        }
         // o BlastEm guarda save e savestate de cada jogo em %LOCALAPPDATA%\blastem\<jogo>
         "blastem" => v.push(("blastem".into(), crate::blastem::data_dir())),
         "vita3k" => v.push((
@@ -746,6 +751,23 @@ mod tests {
         };
         survives_a_fresh_install("bsnes", &exe, &[(srm, b"metroid"), (state, b"estado")], &g);
         assert!(!cloud_has(&t.join("OneDrive"), "Outro Jogo.srm"));
+        let _ = std::fs::remove_dir_all(&t);
+    }
+
+    #[test]
+    fn nes_saves_and_states_live_next_to_the_mesen_exe_and_survive_a_reinstall() {
+        let t = tmp("mesen");
+        let exe = t.join("mesen/Mesen.exe");
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        let g = GameRef {
+            system: "Nintendinho (NES)".into(),
+            title: "Zelda".into(),
+            code: None,
+            rom: None,
+        };
+        let sav = t.join("mesen/Saves/Zelda.sav");
+        let st = t.join("mesen/SaveStates/Zelda_1.mss");
+        survives_a_fresh_install("mesen", &exe, &[(sav, b"zelda"), (st, b"estado")], &g);
         let _ = std::fs::remove_dir_all(&t);
     }
 

@@ -189,7 +189,7 @@ fn e2e_the_store_shows_the_icon_of_every_emulator() {
         .unwrap_or_else(|| panic!("a Loja não carregou os ícones\n{log}"));
     let (ok, all) = line.trim().split_once('/').expect("formato N/N");
     assert_eq!(ok, all, "a Loja ficou sem ícones de emulador\n{log}");
-    assert!(all.parse::<usize>().unwrap() >= 16, "faltam emuladores na Loja: {line}");
+    assert!(all.parse::<usize>().unwrap() >= 17, "faltam emuladores na Loja: {line}");
 }
 
 #[test]

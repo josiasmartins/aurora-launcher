@@ -125,6 +125,13 @@ pub static EMUS: &[Emu] = &[
         fs_args: &["-f"],
     },
     Emu {
+        id: "mesen",
+        name: "Mesen (NES)",
+        prefixes: &["mesen"],
+        args: &["{rom}"],
+        fs_args: &["--fullscreen"],
+    },
+    Emu {
         id: "bsnes",
         name: "bsnes (Super Nintendo)",
         prefixes: &["bsnes"],
