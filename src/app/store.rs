@@ -2,6 +2,32 @@
 use super::*;
 
 impl App {
+    /// Cria as texturas dos ícones embutidos dos emuladores (usadas na Loja e nas Configurações).
+    pub(crate) fn load_store_icons(&mut self, ctx: &Context) {
+        let all: Vec<(&'static str, &'static [u8])> = crate::store::PKGS
+            .iter()
+            .map(|p| (p.id, p.icon))
+            .chain(crate::store::EXTRA_ICONS.iter().copied())
+            .collect();
+        let before = self.store_icons.len();
+        for (id, bytes) in &all {
+            if !self.store_icons.contains_key(id) {
+                if let Ok(img) = image::load_from_memory(bytes) {
+                    let rgba = img.to_rgba8();
+                    let ci = egui::ColorImage::from_rgba_unmultiplied(
+                        [rgba.width() as usize, rgba.height() as usize],
+                        rgba.as_raw(),
+                    );
+                    let h = ctx.load_texture(format!("emu_{id}"), ci, egui::TextureOptions::LINEAR);
+                    self.store_icons.insert(id, h);
+                }
+            }
+        }
+        if self.store_icons.len() != before {
+            crate::paths::dbg(&format!("store icons {}/{}", self.store_icons.len(), all.len()));
+        }
+    }
+
     // ---------------- loja de emuladores ----------------
     pub(crate) fn open_store(&mut self, ctx: &Context) {
         self.screen = Screen::Store;
@@ -261,25 +287,7 @@ impl App {
         let total = crate::store::PKGS.len();
         let first = self.store_sel.saturating_sub(vis / 2).min(total.saturating_sub(vis));
         let clip = p.with_clip_rect(panel.expand(40.0 * u));
-        let icons_before = self.store_icons.len();
-        for pk in crate::store::PKGS.iter() {
-            if !self.store_icons.contains_key(pk.id) {
-                if let Ok(img) = image::load_from_memory(pk.icon) {
-                    let rgba = img.to_rgba8();
-                    let ci = egui::ColorImage::from_rgba_unmultiplied(
-                        [rgba.width() as usize, rgba.height() as usize],
-                        rgba.as_raw(),
-                    );
-                    let h = ui
-                        .ctx()
-                        .load_texture(format!("emu_{}", pk.id), ci, egui::TextureOptions::LINEAR);
-                    self.store_icons.insert(pk.id, h);
-                }
-            }
-        }
-        if self.store_icons.len() != icons_before {
-            crate::paths::dbg(&format!("store icons {}/{}", self.store_icons.len(), total));
-        }
+        self.load_store_icons(ui.ctx());
         for (n, pk) in crate::store::PKGS.iter().enumerate().skip(first).take(vis) {
             let r = Rect::from_min_size(
                 Pos2::new(panel.left(), panel.top() + 10.0 * u + (n - first) as f32 * row_h),

@@ -19,6 +19,13 @@ pub struct Pkg {
     pub deny: &'static [&'static str],
 }
 
+/// Ícones de emuladores que o Aurora usa mas não instala pela Loja (aparecem nas Configurações).
+pub static EXTRA_ICONS: &[(&str, &[u8])] = &[
+    ("ryujinx", include_bytes!("../assets/emu/ryujinx.png")),
+    ("suyu", include_bytes!("../assets/emu/suyu.png")),
+    ("retroarch", include_bytes!("../assets/emu/retroarch.png")),
+];
+
 pub static PKGS: &[Pkg] = &[
     Pkg {
         id: "eden",

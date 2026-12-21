@@ -706,18 +706,48 @@ impl App {
             Color32::WHITE,
         );
         let items = self.items();
-        let row_h = 74.0 * u;
-        let vis = ((panel.height() / row_h) as usize).max(3);
-        let first = self
-            .set_sel
-            .saturating_sub(vis / 2)
-            .min(items.len().saturating_sub(vis));
-        let clip = p.with_clip_rect(panel.expand(40.0 * u));
-        for (n, (item, label, val)) in items.iter().enumerate().skip(first).take(vis) {
-            let r = Rect::from_min_size(
-                Pos2::new(panel.left(), panel.top() + 10.0 * u + (n - first) as f32 * row_h),
-                Vec2::new(panel.width(), row_h - 8.0 * u),
-            );
+        let (row_h, head_h) = (74.0 * u, 50.0 * u);
+        // posição de cada linha; antes da primeira de cada seção entra o cabeçalho dela
+        let mut ys = Vec::with_capacity(items.len());
+        let mut heads: Vec<(f32, &'static str)> = vec![];
+        let (mut y, mut last) = (0.0_f32, "");
+        for (item, _, _) in &items {
+            let s = section_of(item);
+            if s != last {
+                heads.push((y, s));
+                y += head_h;
+                last = s;
+            }
+            ys.push(y);
+            y += row_h;
+        }
+        log_settings_layout(&items);
+        let view_h = panel.height() - 10.0 * u;
+        let sel_y = ys.get(self.set_sel).copied().unwrap_or(0.0);
+        let scroll = (sel_y + row_h / 2.0 - view_h / 2.0).clamp(0.0, (y - view_h).max(0.0));
+        let top = panel.top() + 10.0 * u - scroll;
+        let clip = p.with_clip_rect(panel);
+        for (hy, name) in &heads {
+            let cy = top + hy + head_h - 14.0 * u;
+            if cy > panel.top() - head_h && cy < panel.bottom() + head_h {
+                text(
+                    &clip,
+                    Pos2::new(panel.left() + 10.0 * u, cy),
+                    Align2::LEFT_BOTTOM,
+                    &name.to_uppercase(),
+                    bold(19.0 * u),
+                    rgba(accent, 230),
+                );
+            }
+        }
+        self.load_store_icons(ui.ctx());
+        let icons = ICONS_OK.load(Ordering::Relaxed);
+        for (n, (item, label, val)) in items.iter().enumerate() {
+            let ry = top + ys[n];
+            if ry + row_h < panel.top() || ry > panel.bottom() {
+                continue;
+            }
+            let r = Rect::from_min_size(Pos2::new(panel.left(), ry), Vec2::new(panel.width(), row_h - 8.0 * u));
             let sel = n == self.set_sel;
             clip.rect_filled(
                 r,
@@ -737,11 +767,58 @@ impl App {
                 );
             }
             let missing = matches!(item, Item::Emu(id) if self.cfg.emu_path(id).is_none());
+            let mut tx = r.left() + 26.0 * u;
+            if icons {
+                let sz = 46.0 * u;
+                let b =
+                    Rect::from_center_size(Pos2::new(r.left() + 20.0 * u + sz / 2.0, r.center().y), Vec2::splat(sz));
+                clip.rect_filled(
+                    b,
+                    cr(12.0 * u),
+                    if sel {
+                        rgba(accent, 120)
+                    } else {
+                        Color32::from_white_alpha(22)
+                    },
+                );
+                let col = if missing {
+                    Color32::from_rgb(255, 170, 120)
+                } else {
+                    Color32::WHITE
+                };
+                // emulador com ícone próprio mostra o dele; os demais, o ícone genérico
+                match item {
+                    Item::Emu(id) if self.store_icons.contains_key(id) => {
+                        let tint = if missing {
+                            Color32::from_white_alpha(130)
+                        } else {
+                            Color32::WHITE
+                        };
+                        clip.image(
+                            self.store_icons[id].id(),
+                            Rect::from_center_size(b.center(), Vec2::splat(sz * 0.8)),
+                            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                            tint,
+                        );
+                    }
+                    _ => {
+                        text(
+                            &clip,
+                            b.center(),
+                            Align2::CENTER_CENTER,
+                            &icon_of(item).to_string(),
+                            egui::FontId::new(26.0 * u, egui::FontFamily::Name("icons".into())),
+                            col,
+                        );
+                    }
+                }
+                tx = b.right() + 20.0 * u;
+            }
             let lf = bold(25.0 * u);
             let lab = ellipsize(p, label, &lf, panel.width() * 0.5);
             text(
                 &clip,
-                Pos2::new(r.left() + 26.0 * u, r.center().y),
+                Pos2::new(tx, r.center().y),
                 Align2::LEFT_CENTER,
                 &lab,
                 lf,
@@ -762,10 +839,43 @@ impl App {
                 vf,
                 col,
             );
-            if ui.interact(r, egui::Id::new(("set", n)), Sense::click()).clicked() {
+            if clip.clip_rect().intersects(r)
+                && ui
+                    .interact(r.intersect(panel), egui::Id::new(("set", n)), Sense::click())
+                    .clicked()
+            {
                 self.set_sel = n;
                 self.apply_settings(ui.ctx(), Act::Accept);
             }
         }
+    }
+}
+
+/// Registra (só com AURORA_LOG) como a lista de Configurações ficou agrupada: "Seção=linhas ...".
+fn log_settings_layout(items: &[(Item, String, String)]) {
+    static LAST: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+    if std::env::var_os("AURORA_LOG").is_none() {
+        return;
+    }
+    let mut parts: Vec<(&str, usize)> = vec![];
+    for (it, _, _) in items {
+        let s = section_of(it);
+        match parts.last_mut() {
+            Some((n, c)) if *n == s => *c += 1,
+            _ => parts.push((s, 1)),
+        }
+    }
+    let line = parts
+        .iter()
+        .map(|(n, c)| format!("{n}={c}"))
+        .collect::<Vec<_>>()
+        .join("|");
+    let mut last = LAST.lock().unwrap();
+    if *last != line {
+        crate::paths::dbg(&format!(
+            "settings layout {line} icons={}",
+            ICONS_OK.load(Ordering::Relaxed)
+        ));
+        *last = line;
     }
 }

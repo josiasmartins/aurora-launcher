@@ -136,6 +136,46 @@ fn e2e_the_store_opens_and_closes() {
 }
 
 #[test]
+fn e2e_settings_are_grouped_in_sections_and_every_row_has_an_icon() {
+    if skip() {
+        return;
+    }
+    let (r, _) = run_script("setlayout", "settings,back");
+    let log = std::fs::read_to_string(r.data.join("debug.log")).unwrap_or_default();
+    let line = log
+        .lines()
+        .filter(|l| l.contains("settings layout"))
+        .next_back()
+        .unwrap_or_else(|| panic!("a Configuração não registrou o agrupamento\n{log}"));
+    let layout = line.split("settings layout ").nth(1).unwrap();
+    let (sections, icons) = layout.rsplit_once(" icons=").unwrap();
+    assert_eq!(
+        icons.trim(),
+        "true",
+        "a fonte de ícones do Windows não foi carregada: linhas sem ícone\n{line}"
+    );
+    let names: Vec<&str> = sections
+        .split('|')
+        .map(|s| s.split('=').next().unwrap())
+        .filter(|n| *n != "Novidades")
+        .collect();
+    // uma seção por assunto, cada uma uma vez só e nesta ordem
+    assert_eq!(
+        names,
+        [
+            "Emuladores",
+            "Jogadores",
+            "Biblioteca de jogos",
+            "Tela e desempenho",
+            "Saves na nuvem",
+            "Caminho dos emuladores",
+            "Aurora"
+        ],
+        "{line}"
+    );
+}
+
+#[test]
 fn e2e_the_store_shows_the_icon_of_every_emulator() {
     if skip() {
         return;
@@ -144,7 +184,7 @@ fn e2e_the_store_shows_the_icon_of_every_emulator() {
     let log = std::fs::read_to_string(r.data.join("debug.log")).unwrap_or_default();
     // o número de emuladores da Loja está em src/store.rs (PKGS)
     assert!(
-        log.contains("store icons 13/13"),
+        log.contains("store icons 16/16"),
         "a Loja ficou sem ícones de emulador\n{log}"
     );
 }

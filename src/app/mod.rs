@@ -30,6 +30,7 @@ mod splash;
 mod store;
 mod update;
 
+pub(crate) use actions::{icon_of, section_of};
 pub(crate) use browser::{BrowseMode, Browser, FolderFor};
 pub(crate) use script::*;
 
@@ -202,6 +203,9 @@ pub(crate) fn is_box_art(size: Vec2) -> bool {
     (0.5..1.6).contains(&(size.x / size.y))
 }
 
+/// A fonte de ícones do Windows foi achada (só então as Configurações desenham os ícones).
+pub(crate) static ICONS_OK: AtomicBool = AtomicBool::new(false);
+
 pub fn setup_fonts(ctx: &Context) {
     let mut fonts = egui::FontDefinitions::default();
     let load = |name: &str| std::fs::read(format!("C:\\Windows\\Fonts\\{name}")).ok();
@@ -225,6 +229,16 @@ pub fn setup_fonts(ctx: &Context) {
             .insert("segoe_sym".into(), egui::FontData::from_owned(d).into());
         prop.push("segoe_sym".to_string());
         bold_fam.push("segoe_sym".to_string());
+    }
+    // ícones das Configurações (fonte de ícones do próprio Windows); sem ela as linhas ficam só com o texto
+    if let Some(d) = load("segmdl2.ttf").or_else(|| load("SegoeIcons.ttf")) {
+        fonts
+            .font_data
+            .insert("icons".into(), egui::FontData::from_owned(d).into());
+        fonts
+            .families
+            .insert(egui::FontFamily::Name("icons".into()), vec!["icons".to_string()]);
+        ICONS_OK.store(true, Ordering::Relaxed);
     }
     let base: Vec<String> = fonts
         .families

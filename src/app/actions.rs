@@ -182,6 +182,15 @@ impl App {
             "Loja de emuladores".to_string(),
             "Baixar e instalar com um botão".to_string(),
         ));
+        v.push((
+            Item::Detect,
+            "Detectar emuladores".into(),
+            if self.detect_rx.is_some() {
+                "Procurando…".into()
+            } else {
+                "Procura nos discos".into()
+            },
+        ));
         let mut pads = [true; 4];
         crate::winutil::xinput_poll(&mut pads, true);
         for i in 0..4 {
@@ -233,15 +242,6 @@ impl App {
                 format!("{hidden} oculto(s)"),
             ));
         }
-        v.push((
-            Item::Detect,
-            "Detectar emuladores".into(),
-            if self.detect_rx.is_some() {
-                "Procurando…".into()
-            } else {
-                "Procura nos discos".into()
-            },
-        ));
         v.push((
             Item::GameFs,
             "Jogos em tela cheia".into(),
@@ -436,5 +436,50 @@ impl App {
             }
             _ => {}
         }
+    }
+}
+
+/// Seção da Configuração a que cada linha pertence. A lista de `items()` vem agrupada nesta ordem, e o `match`
+/// sem curinga obriga quem criar um item novo a escolher a seção (e o ícone, em `icon_of`).
+pub(crate) fn section_of(i: &Item) -> &'static str {
+    match i {
+        Item::Update(_) => "Novidades",
+        Item::Store | Item::Detect => "Emuladores",
+        Item::Player(_) => "Jogadores",
+        Item::AddFolder | Item::RemoveFolder(_) | Item::Rescan | Item::Unhide => "Biblioteca de jogos",
+        Item::GameFs | Item::WinFs | Item::Stats | Item::GfxScale | Item::GfxBackend | Item::GfxVsync => {
+            "Tela e desempenho"
+        }
+        Item::CloudPick | Item::CloudAuto | Item::CloudBackup | Item::CloudRestore => "Saves na nuvem",
+        Item::Emu(_) => "Caminho dos emuladores",
+        Item::About | Item::Close | Item::Quit => "Aurora",
+    }
+}
+
+/// Ícone (fonte Segoe MDL2 Assets, do Windows) de cada linha da Configuração.
+pub(crate) fn icon_of(i: &Item) -> char {
+    match i {
+        Item::Update(_) => '\u{E735}',
+        Item::Store => '\u{E719}',
+        Item::Detect => '\u{E721}',
+        Item::Player(_) => '\u{E77B}',
+        Item::AddFolder => '\u{E8F4}',
+        Item::RemoveFolder(_) => '\u{E838}',
+        Item::Rescan => '\u{E72C}',
+        Item::Unhide => '\u{E7B3}',
+        Item::GameFs => '\u{E7FC}',
+        Item::WinFs => '\u{E740}',
+        Item::Stats => '\u{E9D9}',
+        Item::GfxScale => '\u{E7F4}',
+        Item::GfxBackend => '\u{E713}',
+        Item::GfxVsync => '\u{E916}',
+        Item::CloudPick => '\u{E753}',
+        Item::CloudAuto => '\u{E895}',
+        Item::CloudBackup => '\u{E898}',
+        Item::CloudRestore => '\u{E896}',
+        Item::Emu(_) => '\u{E8B9}',
+        Item::About => '\u{E946}',
+        Item::Close => '\u{E72B}',
+        Item::Quit => '\u{E7E8}',
     }
 }

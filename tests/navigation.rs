@@ -75,7 +75,7 @@ fn e2e_settings_toggles_are_saved() {
     }
     let (r, s) = run_script(
         "settings",
-        "settings,to:FPS,accept,to:Jogos em tela cheia,accept,to:Sincroniza,accept,back",
+        "settings,to:Jogos em tela cheia,accept,to:FPS,accept,to:Sincroniza,accept,back",
     );
     assert!(s.iter().any(|x| x.act == "Settings" && x.screen == "settings"));
     assert!(s.iter().any(|x| x.act == "Accept" && x.item.contains("FPS")), "{s:#?}");
