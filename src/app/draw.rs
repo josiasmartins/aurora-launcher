@@ -624,7 +624,7 @@ impl App {
                     p.circle_filled(
                         c,
                         base * f,
-                        Color32::from_rgba_unmultiplied(accent[0], accent[1], accent[2], 5 + k as u8),
+                        Color32::from_rgba_unmultiplied(accent[0], accent[1], accent[2], 2 + (k / 2) as u8),
                     );
                 }
             }

@@ -132,20 +132,32 @@ fn e2e_cover_3d_is_searched_only_for_consoles_with_a_source() {
     drop(r);
     static WITHOUT: Setup = Setup {
         cover_3d: true,
-        system_dir: "PSP",
-        rom: "Jogo.iso",
+        system_dir: "X360",
+        rom: "Jogo.xex",
         seed_3d: false,
     };
-    let mut r2 = start_with("c3d-nosrc", "wait,wait,wait", |d, roms| {
-        setup(&WITHOUT)(d, roms);
-        // um ISO de PSP precisa de PSP_GAME: usa uma extensão só do PSP
-        let _ = std::fs::remove_file(roms.join("PSP").join("Jogo.iso"));
-        std::fs::write(roms.join("PSP").join("Jogo.cso"), b"rom").unwrap();
-    });
+    let mut r2 = start_with("c3d-nosrc", "wait,wait,wait", setup(&WITHOUT));
     let log2 = wait_log(&mut r2, "script done", 30);
+    assert!(!log2.contains("capa 3D: buscando"), "Xbox 360 não tem fonte 3D\n{log2}");
+}
+
+/// PSP, PS3, Vita, Switch e 3DS vêm do VGS Covers (pelo título): a busca também começa para eles.
+#[test]
+fn e2e_cover_3d_is_searched_for_vgs_consoles_too() {
+    if skip() {
+        return;
+    }
+    static S: Setup = Setup {
+        cover_3d: true,
+        system_dir: "3DS",
+        rom: "Jogo Tres Ds Xyz.3ds",
+        seed_3d: false,
+    };
+    let mut r = start_with("c3d-vgs", "wait,wait,wait", setup(&S));
+    let log = wait_log(&mut r, "script done", 30);
     assert!(
-        !log2.contains("capa 3D: buscando"),
-        "PSP ainda não tem fonte 3D\n{log2}"
+        log.contains("capa 3D: buscando Jogo Tres Ds Xyz (3ds)"),
+        "3DS tem fonte (VGS)\n{log}"
     );
 }
 

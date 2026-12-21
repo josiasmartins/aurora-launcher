@@ -3,6 +3,8 @@
 //! - PS1 e PS2: `xlenore/psx-covers` e `xlenore/ps2-covers` (GitHub), pelo serial do jogo (SLUS-21306);
 //! - GameCube e Wii: GameTDB (`cover3D`), pelo ID de 6 letras gravado no próprio jogo (GALE01);
 //! - NES, SNES, Mega Drive, GBA, DS e Dreamcast: `Justme488/3-D-Box-Art` (GitHub), pelo nome do jogo.
+//! - PSP, PS3, Vita, PS4/PS5, Switch e 3DS (e como segunda chance para os outros): VGS Covers
+//!   (`HarshitMaan/vgs-covers-*`, GitHub), pelo título do jogo, a partir do manifesto de cada console.
 //! Sem capa 3D para o jogo, a capa plana continua valendo.
 use crate::covers::CoverEvent;
 use crate::library::Game;
@@ -19,7 +21,32 @@ pub fn supported(system: &str) -> bool {
     matches!(
         system,
         "ps1" | "ps2" | "gc" | "wii" | "nes" | "snes" | "megadrive" | "gba" | "nds" | "dc"
-    )
+    ) || vgs_source(system).is_some()
+}
+
+const VGS_OWNER: &str = "HarshitMaan";
+
+/// Repositório e console do VGS Covers para cada console do Aurora.
+fn vgs_source(system: &str) -> Option<(&'static str, &'static str)> {
+    Some(match system {
+        "psp" => ("vgs-covers-playstation-other", "psp"),
+        "ps3" => ("vgs-covers-playstation-other", "ps3"),
+        "psvita" => ("vgs-covers-playstation-other", "vita"),
+        "ps4" => ("vgs-covers-playstation-other", "ps4"),
+        "ps5" => ("vgs-covers-playstation-other", "ps5"),
+        "switch" => ("vgs-covers-nintendo", "switch"),
+        "wii" => ("vgs-covers-nintendo", "wii"),
+        "nes" => ("vgs-covers-nintendo", "nes"),
+        "snes" => ("vgs-covers-nintendo", "snes"),
+        "3ds" => ("vgs-covers-nintendo-handheld", "3ds"),
+        "nds" => ("vgs-covers-nintendo-handheld", "nds"),
+        "gba" => ("vgs-covers-nintendo-handheld", "gba"),
+        "megadrive" => ("vgs-covers-other", "genesis"),
+        "dc" => ("vgs-covers-other", "dc"),
+        "ps2" => ("vgs-covers-ps2", "ps2"),
+        "ps1" => ("vgs-covers-ps1", "ps1"),
+        _ => return None,
+    })
 }
 
 /// Chave da textura/fila da capa 3D de um jogo.
@@ -288,6 +315,159 @@ fn name_url(thumb: &str, name: &str) -> String {
     )
 }
 
+/// Um jogo do manifesto do VGS: títulos (o principal e os alternativos) e as caixas 3D por região.
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
+pub struct VgsGame {
+    pub t: Vec<String>,
+    pub a: Vec<(String, String)>,
+}
+
+/// Lê o manifesto v2 do VGS e guarda só o que interessa (títulos e caminho da imagem 3D de cada região).
+pub fn parse_vgs_manifest(text: &str) -> Vec<VgsGame> {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(text) else {
+        return vec![];
+    };
+    let mut out = vec![];
+    for g in v["games"].as_array().map(|a| a.as_slice()).unwrap_or(&[]) {
+        let mut titles: Vec<String> = vec![];
+        if let Some(t) = g["title"].as_str() {
+            titles.push(t.to_string());
+        }
+        for t in g["alt_titles"].as_array().map(|a| a.as_slice()).unwrap_or(&[]) {
+            if let Some(t) = t.as_str() {
+                titles.push(t.to_string());
+            }
+        }
+        let mut arts = vec![];
+        for r in g["releases"].as_array().map(|a| a.as_slice()).unwrap_or(&[]) {
+            let region = r["region"].as_str().unwrap_or("").to_string();
+            for a in r["assets"].as_array().map(|a| a.as_slice()).unwrap_or(&[]) {
+                if a["category"].as_str() == Some("box3d") {
+                    if let Some(p) = a["renditions"]["web1000"]["path"].as_str() {
+                        arts.push((region.clone(), p.to_string()));
+                    }
+                }
+            }
+        }
+        if !titles.is_empty() && !arts.is_empty() {
+            out.push(VgsGame { t: titles, a: arts });
+        }
+    }
+    out
+}
+
+/// Região preferida primeiro: EUA, mundo, Europa e o resto.
+fn vgs_region_rank(region: &str) -> u8 {
+    match region {
+        "ntsc-u" => 0,
+        "world" => 1,
+        "pal" => 2,
+        _ => 3,
+    }
+}
+
+type VgsList = Arc<Vec<VgsGame>>;
+
+fn vgs_games(ag: &ureq::Agent, repo: &str, platform: &str) -> Option<VgsList> {
+    static MEM: Mutex<Option<HashMap<String, VgsList>>> = Mutex::new(None);
+    let mut mem = MEM.lock().unwrap_or_else(|e| e.into_inner());
+    let mem = mem.get_or_insert_with(HashMap::new);
+    let k = format!("{repo}/{platform}");
+    if let Some(v) = mem.get(&k) {
+        return Some(v.clone());
+    }
+    let cache = paths::index_dir().join(format!("vgs_{repo}_{platform}.json"));
+    let fresh = std::fs::metadata(&cache)
+        .ok()
+        .and_then(|m| m.modified().ok())
+        .and_then(|m| m.elapsed().ok())
+        .is_some_and(|a| a < Duration::from_secs(30 * 86400));
+    if fresh {
+        if let Some(list) = std::fs::read_to_string(&cache)
+            .ok()
+            .and_then(|t| serde_json::from_str::<Vec<VgsGame>>(&t).ok())
+            .filter(|l| !l.is_empty())
+        {
+            let list = Arc::new(list);
+            mem.insert(k, list.clone());
+            return Some(list);
+        }
+    }
+    let base = format!("https://raw.githubusercontent.com/{VGS_OWNER}/{repo}/main");
+    let source: serde_json::Value = ag
+        .get(&format!("{base}/vgs-source.json"))
+        .call()
+        .ok()?
+        .into_json()
+        .ok()?;
+    let shard = source["shards"]
+        .as_array()?
+        .iter()
+        .find(|s| s["platform"].as_str() == Some(platform))?["path"]
+        .as_str()?
+        .to_string();
+    let text = ag.get(&format!("{base}/{shard}")).call().ok()?.into_string().ok()?;
+    let list = parse_vgs_manifest(&text);
+    if list.is_empty() {
+        return None;
+    }
+    let _ = std::fs::write(&cache, serde_json::to_string(&list).unwrap_or_default());
+    let list = Arc::new(list);
+    mem.insert(k, list.clone());
+    Some(list)
+}
+
+/// Caminho com cada trecho escapado (as barras ficam).
+fn escape_path(p: &str) -> String {
+    p.split('/').map(crate::covers::pct).collect::<Vec<_>>().join("/")
+}
+
+/// Procura o jogo pelo título no manifesto do VGS e baixa a caixa 3D. `Err(())` = sem rede.
+fn by_vgs(ag: &ureq::Agent, job: &Job) -> Result<bool, ()> {
+    let Some((repo, platform)) = vgs_source(&job.system) else {
+        return Ok(false);
+    };
+    let Some(list) = vgs_games(ag, repo, platform) else {
+        return Err(());
+    };
+    let mut owner: HashMap<String, usize> = HashMap::new();
+    for (i, g) in list.iter().enumerate() {
+        for t in &g.t {
+            owner.entry(t.clone()).or_insert(i);
+        }
+    }
+    let idx = crate::covers::build_index(owner.keys().cloned().collect());
+    let Some(hit) = crate::covers::best_match(&[&job.title, &job.stem], &idx) else {
+        return Ok(false);
+    };
+    let Some(&gi) = owner.get(&hit.name) else {
+        return Ok(false);
+    };
+    let mut arts = list[gi].a.clone();
+    arts.sort_by_key(|(r, _)| vgs_region_rank(r));
+    let mut offline = false;
+    for (_, path) in arts.into_iter().take(3) {
+        let url = format!(
+            "https://raw.githubusercontent.com/{VGS_OWNER}/{repo}/main/{}",
+            escape_path(&path)
+        );
+        match fetch_png(ag, &url) {
+            Fetch::Got(b) => {
+                if save_png(&b, &job.id) {
+                    return Ok(true);
+                }
+            }
+            Fetch::Missing => {}
+            Fetch::Offline => offline = true,
+        }
+    }
+    if offline {
+        Err(())
+    } else {
+        Ok(false)
+    }
+}
+
 #[derive(Clone)]
 pub struct Job {
     pub id: String,
@@ -330,7 +510,7 @@ pub fn process(ag: &ureq::Agent, job: &Job) -> Outcome {
             }
         }
     };
-    let got = match job.system.as_str() {
+    let mut got = match job.system.as_str() {
         "ps1" | "ps2" => {
             let repo = if job.system == "ps1" {
                 "psx-covers"
@@ -349,8 +529,16 @@ pub fn process(ag: &ureq::Agent, job: &Job) -> Outcome {
                 .into_iter()
                 .any(|r| try_url(&format!("https://art.gametdb.com/wii/cover3D/{r}/{id}.png")))
         }),
-        _ => by_name(ag, job, &mut try_url),
+        "nes" | "snes" | "megadrive" | "gba" | "nds" | "dc" => by_name(ag, job, &mut try_url),
+        _ => false,
     };
+    if !got {
+        // segunda chance (e fonte principal de PSP, PS3, Vita, PS4/PS5, Switch e 3DS): VGS Covers, pelo título
+        match by_vgs(ag, job) {
+            Ok(g) => got = g,
+            Err(()) => offline = true,
+        }
+    }
     if got {
         let _ = std::fs::remove_file(missing_marker(&job.id));
         Outcome::Got
@@ -483,9 +671,71 @@ mod tests {
         ] {
             assert!(supported(s), "{s}");
         }
-        for s in ["psp", "ps3", "switch", "x360", "3ds", "psvita"] {
+        for s in ["psp", "ps3", "switch", "3ds", "psvita", "ps4", "ps5"] {
+            assert!(supported(s), "{s} vem do VGS Covers");
+        }
+        for s in ["x360", "unknown"] {
             assert!(!supported(s), "{s}");
         }
+    }
+
+    #[test]
+    fn the_vgs_manifest_keeps_titles_and_only_the_3d_boxes() {
+        let manifest = r#"{"schema":"vgs-manifest/2","platform":"psp","games":[
+          {"title":"God of War: Chains of Olympus","alt_titles":["GoW CoO"],"releases":[
+            {"region":"pal","assets":[{"category":"box3d","renditions":{"web1000":{"path":"art/psp/g/god/box3d.pal.png"}}}]},
+            {"region":"ntsc-u","assets":[
+              {"category":"front","renditions":{"web1000":{"path":"art/psp/g/god/front.jpg"}}},
+              {"category":"box3d","renditions":{"web1000":{"path":"art/psp/g/god/box3d.ntsc-u.png"}}}]}]},
+          {"title":"Sem 3D","alt_titles":[],"releases":[{"region":"ntsc-u","assets":[{"category":"front","renditions":{"web1000":{"path":"x.jpg"}}}]}]},
+          {"title":"Sem Caminho","alt_titles":[],"releases":[{"region":"ntsc-u","assets":[{"category":"box3d","renditions":{"master":{"w":1}}}]}]}
+        ]}"#;
+        let l = parse_vgs_manifest(manifest);
+        assert_eq!(l.len(), 1, "só o jogo com caixa 3D e caminho entra");
+        assert_eq!(l[0].t, ["God of War: Chains of Olympus", "GoW CoO"]);
+        assert_eq!(l[0].a.len(), 2);
+        assert!(l[0]
+            .a
+            .iter()
+            .any(|(r, p)| r == "ntsc-u" && p.ends_with("box3d.ntsc-u.png")));
+        assert!(parse_vgs_manifest("isto não é json").is_empty());
+    }
+
+    #[test]
+    fn vgs_prefers_the_us_box_then_world_then_europe() {
+        assert!(vgs_region_rank("ntsc-u") < vgs_region_rank("world"));
+        assert!(vgs_region_rank("world") < vgs_region_rank("pal"));
+        assert!(vgs_region_rank("pal") < vgs_region_rank("ntsc-j"));
+    }
+
+    #[test]
+    fn vgs_paths_are_escaped_piece_by_piece() {
+        assert_eq!(escape_path("art/psp/2/a b-c/box3d.png"), "art/psp/2/a%20b-c/box3d.png");
+    }
+
+    #[test]
+    fn every_vgs_console_points_at_a_repository_and_a_shard() {
+        for s in [
+            "psp",
+            "ps3",
+            "psvita",
+            "ps4",
+            "ps5",
+            "switch",
+            "3ds",
+            "nds",
+            "gba",
+            "wii",
+            "nes",
+            "snes",
+            "megadrive",
+            "dc",
+            "ps1",
+            "ps2",
+        ] {
+            assert!(vgs_source(s).is_some(), "{s}");
+        }
+        assert!(vgs_source("x360").is_none());
     }
 
     #[test]
@@ -575,6 +825,39 @@ mod tests {
         assert_eq!(disc_serial(&dir.join("ps2.iso")).as_deref(), Some("SLUS-21306"));
         assert_eq!(disc_serial(&dir.join("ps1.iso")).as_deref(), Some("SLUS-00594"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Rede real: para cada console do VGS pega títulos reais do manifesto e confere que a busca por título acha e baixa.
+    #[test]
+    #[ignore]
+    fn real_vgs_sources_find_games_by_title() {
+        let ag = agent();
+        let mut miss = vec![];
+        for sys in ["psp", "ps3", "psvita", "switch", "3ds", "ps4"] {
+            let (repo, platform) = vgs_source(sys).unwrap();
+            let list = vgs_games(&ag, repo, platform).unwrap_or_else(|| panic!("manifesto de {sys}"));
+            // três títulos reais do manifesto, de pontos diferentes da lista
+            for k in [list.len() / 5, list.len() / 2, list.len() * 4 / 5] {
+                let title = list[k].t[0].clone();
+                let id = format!("netvgs-{}-{sys}-{k}", std::process::id());
+                let job = Job {
+                    id: id.clone(),
+                    title: title.clone(),
+                    stem: title.clone(),
+                    system: sys.to_string(),
+                    thumb: None,
+                    path: PathBuf::new(),
+                };
+                let ok = matches!(process(&ag, &job), Outcome::Got);
+                let size = image::open(file(&id)).map(|i| (i.width(), i.height(), i.color().has_alpha()));
+                println!("{sys:7} {title:50} -> {ok} {size:?}");
+                if !ok || size.is_err() {
+                    miss.push(format!("{sys}: {title}"));
+                }
+                let _ = std::fs::remove_file(file(&id));
+            }
+        }
+        assert!(miss.is_empty(), "sem capa 3D: {miss:?}");
     }
 
     /// Rede real: cada fonte entrega uma capa 3D de verdade (PNG com transparência) para um jogo conhecido.
