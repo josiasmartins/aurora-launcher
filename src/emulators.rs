@@ -16,44 +16,16 @@ pub struct Emu {
 
 pub static EMUS: &[Emu] = &[
     Emu {
-        id: "ryujinx",
-        name: "Ryujinx",
-        prefixes: &["ryujinx"],
+        id: "sharpemu",
+        name: "SharpEmu (PS5, experimental)",
+        prefixes: &["sharpemu"],
         args: &["{rom}"],
-        fs_args: &["-f"],
+        fs_args: &[],
     },
     Emu {
         id: "eden",
         name: "Eden",
         prefixes: &["eden"],
-        args: &["-g", "{rom}"],
-        fs_args: &["-f"],
-    },
-    Emu {
-        id: "yuzu",
-        name: "Yuzu",
-        prefixes: &["yuzu"],
-        args: &["-g", "{rom}"],
-        fs_args: &["-f"],
-    },
-    Emu {
-        id: "suyu",
-        name: "Suyu",
-        prefixes: &["suyu"],
-        args: &["-g", "{rom}"],
-        fs_args: &["-f"],
-    },
-    Emu {
-        id: "citron",
-        name: "Citron",
-        prefixes: &["citron"],
-        args: &["-g", "{rom}"],
-        fs_args: &["-f"],
-    },
-    Emu {
-        id: "sudachi",
-        name: "Sudachi",
-        prefixes: &["sudachi"],
         args: &["-g", "{rom}"],
         fs_args: &["-f"],
     },

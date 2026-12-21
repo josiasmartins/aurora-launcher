@@ -73,7 +73,13 @@ pub fn start_with(name: &str, script: &str, setup: impl FnOnce(&PathBuf, &PathBu
 }
 
 pub fn spawn(data: &PathBuf, script: &str) -> Child {
+    spawn_env(data, script, &[])
+}
+
+/// Como `spawn`, com variáveis de ambiente a mais (ex.: `AURORA_PADS`, que finge controles ligados).
+pub fn spawn_env(data: &PathBuf, script: &str, extra: &[(&str, &str)]) -> Child {
     Command::new(env!("CARGO_BIN_EXE_aurora"))
+        .envs(extra.iter().copied())
         .env("AURORA_DATA", data)
         .env("AURORA_MUTE", "1")
         .envs(if script.is_empty() {
@@ -202,6 +208,25 @@ pub fn library_setup(data: &PathBuf, roms: &PathBuf) {
         roms.to_string_lossy()
     );
     std::fs::write(data.join("config.toml"), toml).unwrap();
+}
+
+/// `run_script` com controles de mentira ligados (`AURORA_PADS`, ex.: "xbox,sdl:DualSense").
+pub fn run_script_pads(name: &str, script: &str, pads: &str) -> (Run, Vec<Step>) {
+    let root = std::env::temp_dir().join(format!("aurora-smoke-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let slot = Slot::take();
+    let (data, roms) = (root.join("data"), root.join("roms"));
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::create_dir_all(&roms).unwrap();
+    library_setup(&data, &roms);
+    let child = spawn_env(&data, script, &[("AURORA_PADS", pads)]);
+    let mut r = Run {
+        child,
+        data,
+        _slot: slot,
+    };
+    let log = wait_log(&mut r, "script done", 30);
+    (r, steps(&log))
 }
 
 /// Abre com a biblioteca de teste, roda o roteiro até o fim e devolve (execução, passos registrados).

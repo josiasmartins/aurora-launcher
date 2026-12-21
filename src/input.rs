@@ -24,6 +24,8 @@ pub enum Act {
 pub struct Pad {
     gilrs: Option<Gilrs>,
     pub name: Option<String>,
+    /// Todos os controles ligados (Xbox e SDL), até 8; a posição é a vaga do jogador.
+    pub pads: Vec<crate::controllers::Controller>,
     dirs: [bool; 4], // up, down, left, right
     stick: [bool; 4],
     dpad: [bool; 4],
@@ -113,13 +115,21 @@ pub(crate) fn repeat_interval_ms(held: Duration) -> Option<u64> {
     }
 }
 
+fn log_pads(pads: &[crate::controllers::Controller]) {
+    let list: Vec<String> = pads.iter().map(|c| format!("{}:{}", c.kind_label(), c.name)).collect();
+    crate::paths::dbg(&format!("controllers {}: {}", pads.len(), list.join(" | ")));
+}
+
 impl Pad {
     pub fn new() -> Pad {
         let gilrs = Gilrs::new().ok();
         let name = gilrs
             .as_ref()
             .and_then(|g| g.gamepads().next().map(|(_, p)| p.name().to_string()));
+        let pads = crate::controllers::detect(gilrs.as_ref());
+        log_pads(&pads);
         Pad {
+            pads,
             gilrs,
             name,
             dirs: [false; 4],
@@ -151,12 +161,16 @@ impl Pad {
                 .find(|(_, p)| p.is_connected())
                 .map(|(_, p)| p.name().to_string())
         });
-        let xi = gilrs_name.is_none() && {
-            let mut c = [false; 4];
-            crate::winutil::xinput_poll(&mut c, true);
-            c.iter().any(|&x| x)
-        };
+        let now = crate::controllers::detect(self.gilrs.as_ref());
+        if now != self.pads {
+            log_pads(&now);
+        }
+        self.pads = now;
+        let xi = gilrs_name.is_none() && self.pads.iter().any(|c| c.kind == crate::controllers::Kind::Xbox);
         self.name = pick_name(gilrs_name, xi);
+        if std::env::var_os("AURORA_PADS").is_some() {
+            self.name = self.pads.first().map(|c| c.name.clone());
+        }
     }
 
     /// Entrada do menu do Aurora: eventos do gilrs e, se o Windows não os entrega (janela sem foco

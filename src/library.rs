@@ -42,7 +42,7 @@ impl Game {
     }
     /// Arquivo passado ao emulador.
     pub fn launch_path(&self) -> PathBuf {
-        if self.system == "ps4" {
+        if self.system == "ps4" || self.system == "ps5" {
             let e = self.path.join("eboot.bin");
             if e.exists() {
                 return e;
@@ -300,7 +300,14 @@ fn folder_game(dir: &Path) -> Option<(&'static str, String, Option<PathBuf>)> {
     if find_ci(dir, "eboot.bin").is_some() {
         if let Some(sce) = find_ci(dir, "sce_sys") {
             let title = find_ci(&sce, "param.sfo").and_then(|p| read_sfo_title(&p));
-            return Some(("ps4", title.unwrap_or_default(), find_ci(&sce, "icon0.png")));
+            // PS5 e PS4 têm a mesma estrutura; o código do jogo (PPSAnnnnn x CUSAnnnnn) ou a pasta decide
+            let ps5 = crate::vita::read(dir).is_some_and(|m| m.title_id.starts_with("PPSA"))
+                || systems::hint_from_path(&dir.join("eboot.bin")).is_some_and(|s| s.id == "ps5");
+            return Some((
+                if ps5 { "ps5" } else { "ps4" },
+                title.unwrap_or_default(),
+                find_ci(&sce, "icon0.png"),
+            ));
         }
     }
     if find_ci(dir, "USRDIR").is_some() {

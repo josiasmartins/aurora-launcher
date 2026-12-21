@@ -191,10 +191,10 @@ impl App {
                 "Procura nos discos".into()
             },
         ));
-        let mut pads = [true; 4];
-        crate::winutil::xinput_poll(&mut pads, true);
-        for i in 0..4 {
-            if i > 0 && !pads[i] && self.cfg.player(i).is_none() {
+        let pads = &self.pad.pads;
+        for i in 0..crate::controllers::MAX {
+            let connected = pads.get(i);
+            if i > 0 && connected.is_none() && self.cfg.player(i).is_none() {
                 continue;
             }
             let who = match self.cfg.player(i) {
@@ -202,15 +202,16 @@ impl App {
                 None if i == 0 => crate::xenia::DEFAULT_NAME.to_string(),
                 None => "Sem perfil".to_string(),
             };
-            let state = if pads[i] {
-                "◄► trocar  •  A = novo perfil"
-            } else {
-                "controle desligado"
+            let kind = connected.map_or("desligado", |c| c.kind_label());
+            // controle SDL e jogadores 5 a 8: mostra o nome do aparelho para saber qual é qual
+            let device = match connected {
+                Some(c) if c.kind == crate::controllers::Kind::Sdl || i >= 4 => c.name.clone(),
+                _ => "◄► trocar  •  A = novo perfil".to_string(),
             };
             v.push((
                 Item::Player(i),
-                format!("Jogador {0} (controle {0}): perfil", i + 1),
-                format!("{who}   —   {state}"),
+                format!("Jogador {} ({kind}): perfil", i + 1),
+                format!("{who}   —   {device}"),
             ));
         }
         v.push((

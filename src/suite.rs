@@ -96,8 +96,8 @@ fn systems_table_is_consistent() {
 #[test]
 fn every_console_the_product_promises_is_there() {
     for id in [
-        "switch", "ps4", "ps3", "ps2", "psp", "psvita", "x360", "ps1", "gc", "wii", "3ds", "nds", "gba", "snes", "nes",
-        "n64", "genesis", "dc",
+        "switch", "ps5", "ps4", "ps3", "ps2", "psp", "psvita", "x360", "ps1", "gc", "wii", "3ds", "nds", "gba", "snes",
+        "nes", "n64", "genesis", "dc",
     ] {
         assert!(systems::by_id(id).is_some(), "console {id} sumiu");
     }
@@ -165,8 +165,7 @@ fn every_store_emulator_is_a_known_emulator() {
         assert!(
             s.emus
                 .iter()
-                .any(|e| *e == "retroarch" || PKGS.iter().any(|p| p.id == *e))
-                || s.emus.contains(&"yuzu"),
+                .any(|e| *e == "retroarch" || PKGS.iter().any(|p| p.id == *e)),
             "{} sem como instalar",
             s.id
         );
@@ -283,6 +282,28 @@ fn emulators_are_started_without_asking_the_user_anything() {
         let a = args_of(e, s, true);
         let dd = a.iter().position(|x| x == "--").expect("sem --");
         assert!(a.iter().position(|x| x.ends_with("jogo.iso")).unwrap() > dd, "{e}");
+    }
+}
+
+#[test]
+fn every_console_has_exactly_one_emulator() {
+    for s in SYSTEMS {
+        assert_eq!(
+            s.emus.len(),
+            1,
+            "{}: deve haver um único emulador, tem {:?}",
+            s.id,
+            s.emus
+        );
+    }
+    assert_eq!(systems::by_id("switch").unwrap().emus, ["eden"]);
+    // só o que algum console usa fica na lista de emuladores
+    for e in emulators::EMUS {
+        assert!(
+            SYSTEMS.iter().any(|s| s.emus.contains(&e.id)),
+            "{} não é usado por nenhum console",
+            e.id
+        );
     }
 }
 
@@ -416,6 +437,12 @@ fn scan_finds_every_kind_of_game_and_ignores_the_rest() {
         "PS4/CUSA00001/sce_sys/param.sfo",
         &sfo(&[("TITLE", "Jogo de PS4"), ("TITLE_ID", "CUSA00001")]),
     );
+    // pasta de PS5: o código do jogo começa com PPSA
+    t.file("PS5/PPSA00001/eboot.bin", b"x");
+    t.file(
+        "PS5/PPSA00001/sce_sys/param.sfo",
+        &sfo(&[("TITLE", "Jogo de PS5"), ("TITLE_ID", "PPSA00001")]),
+    );
     // pastas que nunca são varridas
     t.file("bios/scph1001.bin", b"x");
     t.file("PS3/dev_hdd0/game/lixo.nsp", b"x");
@@ -439,6 +466,7 @@ fn scan_finds_every_kind_of_game_and_ignores_the_rest() {
     assert_eq!(by("Jogo de Vita").system, "psvita");
     assert_eq!(by("Jogo de PS3").system, "ps3");
     assert_eq!(by("Jogo de PS4").system, "ps4");
+    assert_eq!(by("Jogo de PS5").system, "ps5");
     assert!(
         !games
             .iter()
@@ -454,7 +482,7 @@ fn scan_finds_every_kind_of_game_and_ignores_the_rest() {
         .any(|g| g.path.to_string_lossy().contains("emulators") || g.path.to_string_lossy().contains("dev_hdd0")));
     assert_eq!(
         games.len(),
-        9,
+        10,
         "{:?}",
         games.iter().map(|g| &g.title).collect::<Vec<_>>()
     );
@@ -484,6 +512,33 @@ fn rescan_keeps_favorites_history_and_manual_choices() {
     assert!(again[0].favorite && again[0].hidden && again[0].sys_locked);
     assert_eq!((again[0].last_played, again[0].play_secs), (123, 456));
     assert_eq!(again[0].system, "nes", "sistema escolhido pelo usuário foi desfeito");
+}
+
+#[test]
+fn a_ps5_game_launches_through_sharpemu_with_its_eboot() {
+    let t = Tmp::new("ps5");
+    t.file("PPSA1/eboot.bin", b"x");
+    let g = Game {
+        id: "1".into(),
+        path: t.0.join("PPSA1"),
+        title: "x".into(),
+        system: "ps5".into(),
+        local_cover: None,
+        favorite: false,
+        last_played: 0,
+        play_secs: 0,
+        gfx: None,
+        sys_locked: false,
+        hidden: false,
+        cloud_off: false,
+    };
+    assert!(g.launch_path().ends_with("eboot.bin"));
+    let e = emulators::by_id("sharpemu").unwrap();
+    assert_eq!(systems::by_id("ps5").unwrap().emus, ["sharpemu"]);
+    let cmd = emulators::build_command(Path::new("C:/x/SharpEmu.exe"), e, g.sys(), &g.launch_path(), true).unwrap();
+    let args: Vec<_> = cmd.get_args().map(|a| a.to_string_lossy().to_string()).collect();
+    assert_eq!(args.len(), 1);
+    assert!(args[0].ends_with("eboot.bin"), "{args:?}");
 }
 
 #[test]
@@ -574,7 +629,7 @@ fn a_profile_can_only_be_on_one_controller() {
     assert_eq!(c.players, vec!["Ana".to_string(), "Bia".to_string()]);
     c.set_player(1, ""); // sem perfil
     assert_eq!(c.player(1), None);
-    assert_eq!(c.slot_player.len(), 4);
+    assert_eq!(c.slot_player.len(), crate::controllers::MAX);
 }
 
 #[test]

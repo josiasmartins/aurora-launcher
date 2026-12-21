@@ -20,13 +20,18 @@ pub struct Pkg {
 }
 
 /// Ícones de emuladores que o Aurora usa mas não instala pela Loja (aparecem nas Configurações).
-pub static EXTRA_ICONS: &[(&str, &[u8])] = &[
-    ("ryujinx", include_bytes!("../assets/emu/ryujinx.png")),
-    ("suyu", include_bytes!("../assets/emu/suyu.png")),
-    ("retroarch", include_bytes!("../assets/emu/retroarch.png")),
-];
+pub static EXTRA_ICONS: &[(&str, &[u8])] = &[("retroarch", include_bytes!("../assets/emu/retroarch.png"))];
 
 pub static PKGS: &[Pkg] = &[
+    Pkg {
+        id: "sharpemu",
+        name: "SharpEmu",
+        desc: "PlayStation 5 (experimental)",
+        icon: include_bytes!("../assets/emu/sharpemu.png"),
+        repo: "sharpemu/sharpemu",
+        want: &["win-x64"],
+        deny: &[],
+    },
     Pkg {
         id: "eden",
         name: "Eden",

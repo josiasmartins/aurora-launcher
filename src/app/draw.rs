@@ -206,7 +206,14 @@ impl App {
             Color32::WHITE,
         );
         let (dot, label) = match &self.pad.name {
-            Some(n) => (Color32::from_rgb(80, 220, 120), n.chars().take(22).collect::<String>()),
+            Some(n) => {
+                let extra = self.pad.pads.len().saturating_sub(1);
+                let mut s: String = n.chars().take(22).collect();
+                if extra > 0 {
+                    s = format!("{s} +{extra}");
+                }
+                (Color32::from_rgb(80, 220, 120), s)
+            }
             None => (Color32::from_gray(110), "Sem controle".to_string()),
         };
         let lr2 = text(

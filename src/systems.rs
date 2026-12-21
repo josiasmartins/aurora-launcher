@@ -26,7 +26,18 @@ pub static SYSTEMS: &[System] = &[
         aliases: &["switch", "nsw", "yuzu", "ryujinx", "eden"],
         thumbs: &["Nintendo - Nintendo Switch", "Nintendo - Switch"],
         color: [230, 40, 60],
-        emus: &["ryujinx", "eden", "yuzu", "suyu", "citron", "sudachi"],
+        emus: &["eden"],
+        cores: &[],
+    },
+    System {
+        id: "ps5",
+        name: "PlayStation 5",
+        short: "PS5",
+        exts: &[],
+        aliases: &["ps5", "playstation 5", "playstation5", "sharpemu"],
+        thumbs: &["Sony - PlayStation 5"],
+        color: [235, 235, 245],
+        emus: &["sharpemu"],
         cores: &[],
     },
     System {
@@ -103,7 +114,7 @@ pub static SYSTEMS: &[System] = &[
         aliases: &["ps1", "psx", "psone", "playstation 1", "duckstation"],
         thumbs: &["Sony - PlayStation"],
         color: [150, 150, 170],
-        emus: &["duckstation", "retroarch"],
+        emus: &["duckstation"],
         cores: &["pcsx_rearmed", "swanstation", "mednafen_psx_hw"],
     },
     System {
@@ -147,7 +158,7 @@ pub static SYSTEMS: &[System] = &[
         aliases: &["nds", "nintendo ds", "melonds"],
         thumbs: &["Nintendo - Nintendo DS"],
         color: [170, 170, 190],
-        emus: &["melonds", "retroarch"],
+        emus: &["melonds"],
         cores: &["melonds", "desmume"],
     },
     System {
@@ -158,7 +169,7 @@ pub static SYSTEMS: &[System] = &[
         aliases: &["gba", "game boy advance", "gameboy advance"],
         thumbs: &["Nintendo - Game Boy Advance"],
         color: [130, 90, 200],
-        emus: &["mgba", "retroarch"],
+        emus: &["mgba"],
         cores: &["mgba", "vba_next"],
     },
     System {

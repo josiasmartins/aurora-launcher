@@ -184,7 +184,7 @@ fn e2e_the_store_shows_the_icon_of_every_emulator() {
     let log = std::fs::read_to_string(r.data.join("debug.log")).unwrap_or_default();
     // o número de emuladores da Loja está em src/store.rs (PKGS)
     assert!(
-        log.contains("store icons 16/16"),
+        log.contains("store icons 15/15"),
         "a Loja ficou sem ícones de emulador\n{log}"
     );
 }
@@ -221,4 +221,54 @@ fn e2e_ps2_game_opens_with_the_bios_found_on_the_drive() {
         ini.contains("BIOS = scph77001-us.bin") && ini.contains("PS2"),
         "sem BIOS: o PCSX2 mostraria o erro\n{ini}"
     );
+}
+
+fn debug_log(r: &Run) -> String {
+    std::fs::read_to_string(r.data.join("debug.log")).unwrap_or_default()
+}
+
+#[test]
+fn e2e_controllers_xbox_and_sdl_together_each_get_a_player_slot() {
+    if skip() {
+        return;
+    }
+    let (r, _) = run_script_pads(
+        "padsmix",
+        "settings,to:Jogador 3,back",
+        "xbox,sdl:DualSense,sdl:Switch Pro Controller",
+    );
+    let log = debug_log(&r);
+    assert!(
+        log.contains("controllers 3: Xbox:Controle Xbox | SDL:DualSense | SDL:Switch Pro Controller"),
+        "{log}"
+    );
+    // uma linha de jogador por controle, e a do SDL mostra o nome do aparelho
+    assert!(log.contains("Jogadores=3"), "{log}");
+}
+
+#[test]
+fn e2e_up_to_eight_controllers_are_accepted_and_the_ninth_is_ignored() {
+    if skip() {
+        return;
+    }
+    let (r, _) = run_script_pads(
+        "pads8",
+        "settings,to:Jogador 8,back",
+        "xbox,xbox,xbox,xbox,sdl:A,sdl:B,sdl:C,sdl:D,sdl:E,sdl:F",
+    );
+    let log = debug_log(&r);
+    assert!(log.contains("controllers 8: "), "{log}");
+    assert!(log.contains("Jogadores=8"), "{log}");
+    assert!(!log.contains("Jogador 9"), "{log}");
+}
+
+#[test]
+fn e2e_a_sdl_controller_can_choose_the_player_profile() {
+    if skip() {
+        return;
+    }
+    let (r, steps) = run_script_pads("padsprofile", "settings,to:Jogador 2,right,back", "xbox,sdl:DualSense");
+    assert!(steps.iter().any(|s| s.act == "Settings"));
+    let cfg = std::fs::read_to_string(r.data.join("config.toml")).unwrap_or_default();
+    assert!(cfg.contains("slot_player"), "o perfil da vaga 2 não foi gravado\n{cfg}");
 }

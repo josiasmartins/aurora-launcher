@@ -3,6 +3,7 @@ mod app;
 mod archives;
 mod cloud;
 mod config;
+mod controllers;
 mod covers;
 mod dolphin;
 mod duck;

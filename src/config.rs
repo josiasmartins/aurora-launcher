@@ -70,8 +70,8 @@ impl Config {
         self.slot_player.get(slot).map(String::as_str).filter(|n| !n.is_empty())
     }
     pub fn set_player(&mut self, slot: usize, name: &str) {
-        if self.slot_player.len() < 4 {
-            self.slot_player.resize(4, String::new());
+        if self.slot_player.len() < crate::controllers::MAX {
+            self.slot_player.resize(crate::controllers::MAX, String::new());
         }
         // o mesmo perfil não pode estar em dois controles
         for n in self.slot_player.iter_mut() {
