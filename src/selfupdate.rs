@@ -51,7 +51,7 @@ pub fn clean_notes(md: &str) -> Vec<String> {
         } else {
             l
         };
-        out.push(line);
+        out.push(line.replace('*', ""));
     }
     while out.last().is_some_and(String::is_empty) {
         out.pop();

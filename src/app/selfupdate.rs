@@ -167,17 +167,19 @@ impl App {
         let vis = (((box_r.bottom() - top) / line_h) as usize).max(1);
         match &st.rel {
             Some(r) => {
-                let max = r.notes.len().saturating_sub(vis);
+                // as linhas longas quebram em várias (nada de "…"): o texto inteiro fica à vista
+                let f = reg(23.0 * u);
+                let width = box_r.width() - 80.0 * u;
+                let lines: Vec<String> = r.notes.iter().flat_map(|l| wrap_line(p, l, &f, width)).collect();
+                let max = lines.len().saturating_sub(vis);
                 st.scroll = st.scroll.min(max);
-                for (i, l) in r.notes.iter().skip(st.scroll).take(vis).enumerate() {
-                    let f = reg(23.0 * u);
-                    let s = ellipsize(p, l, &f, box_r.width() - 80.0 * u);
+                for (i, l) in lines.iter().skip(st.scroll).take(vis).enumerate() {
                     text(
                         &clip,
                         Pos2::new(box_r.left() + 30.0 * u, top + i as f32 * line_h),
                         Align2::LEFT_TOP,
-                        &s,
-                        f,
+                        l,
+                        f.clone(),
                         Color32::from_gray(225),
                     );
                 }
@@ -264,5 +266,61 @@ impl App {
                 Color32::from_gray(200),
             );
         }
+    }
+}
+
+/// Quebra `line` em linhas que cabem em `width`, separando nas palavras. As continuações entram com recuo
+/// quando a linha é um item de lista ("• ").
+fn wrap_line(p: &egui::Painter, line: &str, f: &egui::FontId, width: f32) -> Vec<String> {
+    let w = |s: &str| crate::ui::text_width(p, s, f);
+    wrap_words(line, width, w)
+}
+
+/// Parte do `wrap_line` que não depende da tela (testável): `measure` dá a largura de um texto.
+pub(crate) fn wrap_words(line: &str, width: f32, measure: impl Fn(&str) -> f32) -> Vec<String> {
+    let indent = if line.starts_with("• ") { "   " } else { "" };
+    let mut out: Vec<String> = vec![];
+    let mut cur = String::new();
+    for word in line.split(' ') {
+        let try_line = if cur.is_empty() {
+            word.to_string()
+        } else {
+            format!("{cur} {word}")
+        };
+        if cur.is_empty() || measure(&try_line) <= width {
+            cur = try_line;
+        } else {
+            out.push(std::mem::take(&mut cur));
+            cur = format!("{indent}{word}");
+        }
+    }
+    out.push(cur);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::wrap_words;
+
+    #[test]
+    fn long_notes_wrap_into_lines_that_fit_and_lose_nothing() {
+        let line = "• Game details now match the right game and a very long sentence follows here until it is wider than the box";
+        let m = |s: &str| s.chars().count() as f32; // 1 unidade por letra
+        let out = wrap_words(line, 40.0, m);
+        assert!(out.len() > 2, "{out:?}");
+        assert!(out.iter().all(|l| m(l) <= 40.0), "toda linha cabe: {out:?}");
+        assert!(
+            out[1..].iter().all(|l| l.starts_with("   ")),
+            "continuação recuada: {out:?}"
+        );
+        let joined = out.iter().map(|l| l.trim()).collect::<Vec<_>>().join(" ");
+        assert_eq!(joined, line, "nenhuma palavra se perde");
+        assert_eq!(wrap_words("curta", 40.0, m), ["curta"]);
+        assert_eq!(wrap_words("", 40.0, m), [""], "linha vazia continua vazia");
+        // palavra maior que a largura não trava nem some
+        assert_eq!(
+            wrap_words("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa b", 10.0, m).len(),
+            2
+        );
     }
 }
