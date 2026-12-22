@@ -44,6 +44,7 @@ impl App {
             Screen::Browser => self.draw_browser(ui, &painter, rect, u, accent),
             Screen::Osk => self.draw_osk(ui, &painter, rect, u, accent),
             Screen::GameMenu => self.draw_menu(ui, &painter, rect, u, accent),
+            Screen::Details => self.draw_details(ui, &painter, rect, u, accent),
             _ => {}
         }
         self.draw_hints(&painter, rect, u);
@@ -551,6 +552,24 @@ impl App {
             if fr.clicked() && self.screen == Screen::Home {
                 self.toggle_fav();
             }
+            let info = Rect::from_min_size(Pos2::new(fav.right() + 16.0 * u, btn.top()), Vec2::splat(88.0 * u));
+            let ir = ui.interact(info, egui::Id::new("info"), Sense::click());
+            p.rect_filled(
+                info,
+                cr(44.0 * u),
+                Color32::from_white_alpha(if ir.hovered() { 60 } else { 28 }),
+            );
+            text(
+                p,
+                info.center(),
+                Align2::CENTER_CENTER,
+                "i",
+                bold(40.0 * u),
+                Color32::from_gray(if ir.hovered() { 235 } else { 170 }),
+            );
+            if ir.clicked() && self.screen == Screen::Home {
+                self.open_details(ui.ctx(), gi);
+            }
             text(
                 p,
                 Pos2::new(rect.right() - 80.0 * u, y0 + 150.0 * u),
@@ -828,6 +847,7 @@ impl App {
                 ("START", "Concluir"),
             ],
             Screen::GameMenu => &[("A", "Selecionar"), ("◄►", "Alterar"), ("B", "Voltar")],
+            Screen::Details => &[("A", "Jogar"), ("▲▼", "Rolar"), ("B", "Voltar")],
             Screen::Pause => &[("A", "Selecionar"), ("B", "Voltar ao jogo")],
         };
         for (b, l) in hints {

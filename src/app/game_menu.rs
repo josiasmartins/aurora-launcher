@@ -4,6 +4,7 @@ use super::*;
 #[derive(Clone, Copy, PartialEq)]
 pub enum MI {
     Play,
+    Details,
     Fav,
     GfxMode,
     GfxScale,
@@ -39,6 +40,7 @@ impl App {
         let g = &self.games[self.menu_game];
         let mut v = vec![
             (MI::Play, "Jogar".to_string(), String::new()),
+            (MI::Details, "Detalhes do jogo".into(), "Sinopse, gênero, ano".into()),
             (
                 MI::Fav,
                 "Favorito".into(),
@@ -105,6 +107,7 @@ impl App {
                         self.screen = Screen::Home;
                         self.launch(ctx, gi);
                     }
+                    MI::Details => self.open_details(ctx, gi),
                     MI::Fav => {
                         let id = self.games[gi].id.clone();
                         self.games[gi].favorite = !self.games[gi].favorite;

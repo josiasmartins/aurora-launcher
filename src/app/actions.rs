@@ -97,6 +97,7 @@ impl App {
             Screen::Browser => self.apply_browser(ctx, a),
             Screen::Osk => self.apply_osk(a),
             Screen::GameMenu => self.apply_menu(ctx, a),
+            Screen::Details => self.apply_details(ctx, a),
             Screen::Pause => self.apply_pause(a),
         }
     }

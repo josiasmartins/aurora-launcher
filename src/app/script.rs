@@ -10,6 +10,7 @@ pub(crate) fn closes_screen(screen: Screen, a: Act) -> bool {
             | (Screen::Update, Act::Settings)
             | (Screen::Browser, Act::Settings)
             | (Screen::GameMenu, Act::Menu | Act::Settings)
+            | (Screen::Details, Act::Menu | Act::Settings)
             | (Screen::Osk, Act::Settings | Act::Search)
     )
 }
@@ -21,6 +22,7 @@ pub(crate) fn screen_name(s: Screen) -> &'static str {
         Screen::Browser => "browser",
         Screen::Osk => "osk",
         Screen::GameMenu => "gamemenu",
+        Screen::Details => "details",
         Screen::Pause => "pause",
         Screen::Store => "store",
         Screen::Update => "update",

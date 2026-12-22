@@ -8,6 +8,7 @@ mod config;
 mod controllers;
 mod covers;
 mod covers3d;
+mod details;
 mod dolphin;
 mod duck;
 mod emulators;

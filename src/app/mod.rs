@@ -20,6 +20,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 mod actions;
 mod browser;
 mod cloud_sync;
+mod details_view;
 mod draw;
 mod events;
 mod game_menu;
@@ -50,6 +51,7 @@ pub(crate) enum Screen {
     Browser,
     Osk,
     GameMenu,
+    Details,
     Pause,
     Store,
     Update,
@@ -132,6 +134,10 @@ pub struct App {
     pub(crate) osk: (usize, usize),
     pub(crate) menu_sel: usize,
     pub(crate) menu_game: usize,
+    pub(crate) details: crate::details::Shared,
+    pub(crate) det_game: usize,
+    pub(crate) det_scroll: f32,
+    pub(crate) det_log: String,
     pub(crate) pause_sel: usize,
     pub(crate) pause_at: Instant,
     pub(crate) exit_tx: crossbeam_channel::Sender<()>,
@@ -363,6 +369,10 @@ impl App {
             osk: (0, 0),
             menu_sel: 0,
             menu_game: 0,
+            details: Default::default(),
+            det_game: 0,
+            det_scroll: 0.0,
+            det_log: String::new(),
             pause_sel: 0,
             pause_at: Instant::now(),
             exit_tx,
