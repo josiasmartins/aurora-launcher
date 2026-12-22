@@ -243,14 +243,75 @@ plain_emu!(
     ["--fullscreen", "Jogo.iso"]
 );
 
-plain_emu!(
-    e2e_emu_azahar_opens_the_game_fullscreen,
-    "azahar",
-    "azahar.exe",
-    "3DS",
-    "Jogo.3ds",
-    ["-f", "Jogo.3ds"]
-);
+/// O Azahar de fábrica só tem o teclado mapeado. O Aurora liga o controle (SDL, qualquer controle) no perfil em uso
+/// antes de abrir, sem tocar no que o usuário mapeou. A pasta `user` deixa o Azahar "portátil": o teste mexe só no
+/// arquivo da pasta temporária, nunca no `%APPDATA%\Azahar` de verdade.
+const AZAHAR_FACTORY: &str = "[Controls]\nprofile\\default=true\nprofile=0\nprofiles\\1\\name=Default\n\
+profiles\\1\\button_a\\default=true\nprofiles\\1\\button_a=\"code:65,engine:keyboard\"\nprofiles\\size=1\n";
+
+fn azahar_case(name: &str, ini: &'static str) -> (common::Run, Vec<String>, std::path::PathBuf) {
+    static C: Case = Case {
+        emu: "azahar",
+        exe: "azahar.exe",
+        folder: "3DS",
+        rom: "Jogo.3ds",
+    };
+    launch_case(name, &C, move |_, _, emu| {
+        let cfg = emu.join("user").join("config");
+        std::fs::create_dir_all(&cfg).unwrap();
+        if !ini.is_empty() {
+            std::fs::write(cfg.join("qt-config.ini"), ini).unwrap();
+        }
+    })
+}
+
+#[test]
+fn e2e_emu_azahar_opens_the_game_fullscreen() {
+    if skip() {
+        return;
+    }
+    let (_r, args, _) = azahar_case("emu-azahar", "");
+    has(&args, &["-f", "Jogo.3ds"]);
+}
+
+#[test]
+fn e2e_emu_azahar_gets_the_controller_mapped_without_a_window() {
+    if skip() {
+        return;
+    }
+    let (_r, args, emu) = azahar_case("emu-azahar-pad", AZAHAR_FACTORY);
+    has(&args, &["-f", "Jogo.3ds"]);
+    let ini = std::fs::read_to_string(emu.join("user/config/qt-config.ini")).unwrap();
+    assert!(
+        ini.contains("profiles\\1\\button_a\\default=false")
+            && ini.contains("profiles\\1\\button_a=\"api:controller,button:1,engine:sdl,maptype:all\""),
+        "o controle não foi mapeado\n{ini}"
+    );
+    assert!(
+        ini.contains("profiles\\1\\circle_pad=") && ini.contains("profiles\\1\\button_zl="),
+        "{ini}"
+    );
+    assert!(
+        emu.join("user/config/qt-config.ini.aurora.bak").is_file(),
+        "cópia do arquivo original"
+    );
+}
+
+#[test]
+fn e2e_emu_azahar_keeps_a_controller_mapping_the_user_made() {
+    if skip() {
+        return;
+    }
+    const OWN: &str = "[Controls]\nprofile=0\nprofiles\\1\\name=Default\n\
+profiles\\1\\button_a\\default=false\nprofiles\\1\\button_a=\"button:7,engine:sdl,guid:0300,port:0\"\nprofiles\\size=1\n";
+    let (_r, _, emu) = azahar_case("emu-azahar-own", OWN);
+    let ini = std::fs::read_to_string(emu.join("user/config/qt-config.ini")).unwrap();
+    assert_eq!(
+        ini.replace("\r\n", "\n"),
+        OWN,
+        "mapeamento do usuário: arquivo intocado"
+    );
+}
 
 plain_emu!(
     e2e_emu_melonds_opens_the_game_fullscreen,

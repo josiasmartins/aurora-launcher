@@ -207,6 +207,9 @@ impl App {
         if emu.id == "mgba" {
             crate::mgba::prepare(&exe);
         }
+        if emu.id == "azahar" {
+            crate::azahar::prepare(&exe);
+        }
         if emu.id == "rpcs3" {
             crate::firmware::quiet_gui(&exe);
         }

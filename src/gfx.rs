@@ -139,8 +139,9 @@ pub fn config_path(emu: &str, exe: &Path) -> Option<PathBuf> {
                 dir.join("user/config/qt-config.ini"),
                 appdata().join("Azahar/config/qt-config.ini"),
             );
+            // com a pasta `user` ao lado do programa o Azahar é portátil: só ela vale, o %APPDATA% é ignorado
             if dir.join("user").is_dir() {
-                vec![a, b]
+                vec![a]
             } else {
                 vec![b, a]
             }
