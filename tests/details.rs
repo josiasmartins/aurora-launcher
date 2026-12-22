@@ -32,7 +32,7 @@ fn setup(seed: bool) -> impl FnOnce(&PathBuf, &PathBuf) {
             std::fs::write(
                 data.join("details").join(format!("{id}.json")),
                 format!(
-                    r#"{{"title":"Jogo Detalhado","synopsis":"{long}","genres":["Aventura"],"developers":["Estúdio Teste"],"publishers":["Editora Teste"],"year":2004,"url":"https://exemplo.org","lang":"pt"}}"#
+                    r#"{{"title":"Jogo Detalhado","synopsis":"{long}","genres":["Aventura"],"developers":["Estúdio Teste"],"publishers":["Editora Teste"],"year":2004,"url":"https://exemplo.org","lang":"pt","v":2}}"#
                 ),
             )
             .unwrap();

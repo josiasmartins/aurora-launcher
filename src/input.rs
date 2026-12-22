@@ -38,6 +38,12 @@ pub struct Pad {
 
 const DIR_ACTS: [Act; 4] = [Act::Up, Act::Down, Act::Left, Act::Right];
 
+/// Rodando um roteiro (`AURORA_SCRIPT`)? Então a entrada real é ignorada.
+fn scripted() -> bool {
+    static S: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *S.get_or_init(|| std::env::var_os("AURORA_SCRIPT").is_some())
+}
+
 /// Nome do controle para mostrar: o do gilrs, ou "Controle Xbox" se só o XInput o enxerga.
 pub(crate) fn pick_name(gilrs: Option<String>, xinput_connected: bool) -> Option<String> {
     gilrs.or_else(|| xinput_connected.then(|| "Controle Xbox".to_string()))
@@ -176,6 +182,11 @@ impl Pad {
     /// Entrada do menu do Aurora: eventos do gilrs e, se o Windows não os entrega (janela sem foco
     /// para o gilrs, controle que ele não reconhece), a leitura direta do XInput.
     pub fn poll_menu(&mut self, out: &mut Vec<Act>, focused: bool) {
+        // execução com roteiro (testes): só vale o roteiro; o controle de verdade na mesa não interfere
+        if scripted() {
+            self.drain();
+            return;
+        }
         self.poll(out);
         self.refresh_name();
         if use_xinput(self.gilrs_has_pad(), focused) {
