@@ -12,7 +12,14 @@ impl App {
         self.det_log.clear();
         self.screen = Screen::Details;
         let g = &self.games[gi];
-        crate::details::request(&self.details, ctx, &g.id, &g.title);
+        let sys = g.sys();
+        crate::details::request(
+            &self.details,
+            ctx,
+            &g.id,
+            &g.title,
+            vec![sys.name.to_string(), sys.short.to_string()],
+        );
     }
 
     pub(crate) fn apply_details(&mut self, ctx: &Context, a: Act) {
@@ -189,7 +196,7 @@ impl App {
             }
             DState::NotFound | DState::Offline => {
                 let msg = if state == DState::Offline {
-                    "Sem internet agora. Tente de novo mais tarde."
+                    "Não consegui buscar agora (sem internet ou serviço ocupado). Tente de novo mais tarde."
                 } else {
                     "Não encontrei detalhes para este jogo."
                 };
