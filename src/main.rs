@@ -13,6 +13,7 @@ mod dolphin;
 mod duck;
 mod emulators;
 mod firmware;
+mod gamemusic;
 mod gfx;
 mod input;
 mod library;

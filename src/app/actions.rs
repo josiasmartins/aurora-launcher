@@ -289,6 +289,11 @@ impl App {
         ));
         v.push((Item::Cover3d, "Capas em 3D".into(), on(self.cfg.cover_3d)));
         v.push((
+            Item::GameMusic,
+            "Música do jogo (PSP e PS3)".into(),
+            on(self.cfg.game_music),
+        ));
+        v.push((
             Item::GfxScale,
             "Gráficos (todos os jogos): resolução".into(),
             gl.scale_label(),
@@ -416,6 +421,15 @@ impl App {
                         self.cfg.cover_3d = !self.cfg.cover_3d;
                         self.cfg.save();
                         self.queue_covers_3d();
+                    }
+                    Item::GameMusic => {
+                        self.cfg.game_music = !self.cfg.game_music;
+                        self.cfg.save();
+                        if !self.cfg.game_music {
+                            crate::gamemusic::stop();
+                            self.mus_playing = None;
+                            self.mus_want = None;
+                        }
                     }
                     Item::GfxScale => {
                         self.cfg.gfx_global.cycle_scale(d);
@@ -547,6 +561,7 @@ pub(crate) fn section_of(i: &Item) -> &'static str {
         | Item::WinFs
         | Item::Stats
         | Item::Cover3d
+        | Item::GameMusic
         | Item::GfxScale
         | Item::GfxBackend
         | Item::GfxVsync => "Tela e desempenho",
@@ -573,6 +588,7 @@ pub(crate) fn icon_of(i: &Item) -> char {
         Item::WinFs => '\u{E740}',
         Item::Stats => '\u{E9D9}',
         Item::Cover3d => '\u{E7C5}',
+        Item::GameMusic => '\u{E8D6}',
         Item::GfxScale => '\u{E7F4}',
         Item::GfxBackend => '\u{E713}',
         Item::GfxVsync => '\u{E916}',

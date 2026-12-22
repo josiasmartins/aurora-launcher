@@ -15,6 +15,8 @@ pub struct Config {
     pub show_stats: bool,
     /// Capas dos jogos desenhadas como caixas em 3D.
     pub cover_3d: bool,
+    /// Música do jogo (PSP e PS3) tocando enquanto ele está selecionado.
+    pub game_music: bool,
     pub window_fullscreen: bool,
     pub first_run_done: bool,
     pub gfx_global: crate::gfx::Gfx,
@@ -42,6 +44,7 @@ impl Default for Config {
             fullscreen_games: true,
             show_stats: false,
             cover_3d: false,
+            game_music: false,
             window_fullscreen: true,
             first_run_done: false,
             gfx_global: Default::default(),

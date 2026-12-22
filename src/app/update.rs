@@ -4,6 +4,7 @@ use super::*;
 impl eframe::App for App {
     fn update(&mut self, ctx: &Context, _f: &mut eframe::Frame) {
         self.frame += 1;
+        self.tick_music();
         if self.frame == 1 {
             if std::env::var_os("AURORA_NOSPLASH").is_none() {
                 self.splash_t0 = Some(Instant::now());

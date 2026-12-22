@@ -4,6 +4,9 @@ use super::*;
 impl App {
     // ---------- lançamento ----------
     pub(crate) fn launch(&mut self, ctx: &Context, idx: usize) {
+        crate::gamemusic::stop();
+        self.mus_playing = None;
+        self.mus_want = None;
         let g = self.games[idx].clone();
         let sys = g.sys();
         paths::dbg(&format!("launch {} ({})", g.title, sys.id));

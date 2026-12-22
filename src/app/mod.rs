@@ -26,6 +26,7 @@ mod events;
 mod game_menu;
 mod launch;
 mod maintenance;
+mod music;
 mod osk;
 mod script;
 mod selfupdate;
@@ -61,6 +62,7 @@ pub(crate) enum Screen {
 pub(crate) enum Item {
     Stats,
     Cover3d,
+    GameMusic,
     GfxScale,
     GfxBackend,
     GfxVsync,
@@ -138,6 +140,10 @@ pub struct App {
     pub(crate) det_game: usize,
     pub(crate) det_scroll: f32,
     pub(crate) det_log: String,
+    pub(crate) mus_want: Option<String>,
+    pub(crate) mus_since: Instant,
+    pub(crate) mus_playing: Option<String>,
+    pub(crate) mus_boot: Instant,
     pub(crate) pause_sel: usize,
     pub(crate) pause_at: Instant,
     pub(crate) exit_tx: crossbeam_channel::Sender<()>,
@@ -373,6 +379,10 @@ impl App {
             det_game: 0,
             det_scroll: 0.0,
             det_log: String::new(),
+            mus_want: None,
+            mus_since: Instant::now(),
+            mus_playing: None,
+            mus_boot: Instant::now(),
             pause_sel: 0,
             pause_at: Instant::now(),
             exit_tx,
