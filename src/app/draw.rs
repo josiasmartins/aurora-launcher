@@ -675,9 +675,11 @@ impl App {
                 p.add(egui::Shape::mesh(mesh));
             }
             if fav {
+                // a estrela fica em cima do canto da própria caixa e acompanha a virada
+                let corner = crate::covers3d::turn_columns(img, yaw, 1)[1].1;
                 star(
                     p,
-                    Pos2::new(r.right() - r.height() * 0.06, r.top() + r.height() * 0.06),
+                    Pos2::new(corner.x - img.width() * 0.1, corner.y + img.height() * 0.07),
                     r.height() * 0.035,
                     Color32::from_rgb(255, 205, 60),
                 );
