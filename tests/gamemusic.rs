@@ -1,4 +1,4 @@
-//! Música do jogo (PSP e PS3): lê o SND0.AT3 do ISO, decodifica e toca ao selecionar; some ao abrir o jogo.
+//! Música do jogo (PSP, PS3 e 3DS): lê o SND0.AT3 do ISO, decodifica e toca ao selecionar; some ao abrir o jogo.
 mod common;
 use common::*;
 use std::path::PathBuf;
@@ -205,4 +205,117 @@ fn e2e_settings_game_music_toggles_and_is_saved() {
         cfg2.contains("game_music = false"),
         "ligar e desligar volta ao começo\n{cfg2}"
     );
+}
+
+// ---- 3DS: o som do banner (CWAV) de um jogo descriptografado ----
+
+/// `.3ds` mínimo e descriptografado (ou não): NCSD -> NCCH -> ExeFS (`banner`) -> CBMD -> CWAV de 1 s, PCM16 estéreo.
+fn tiny_3ds(encrypted: bool) -> Vec<u8> {
+    let frames = 4800u32;
+    let pcm: Vec<u8> = (0..frames)
+        .flat_map(|i| (((i % 100) as i16 - 50) * 100).to_le_bytes())
+        .collect();
+    let mut info = vec![0u8; 0x60];
+    info[..4].copy_from_slice(b"INFO");
+    info[4..8].copy_from_slice(&0x60u32.to_le_bytes());
+    info[8] = 1; // PCM16
+    info[0x0C..0x10].copy_from_slice(&48_000u32.to_le_bytes());
+    info[0x14..0x18].copy_from_slice(&frames.to_le_bytes());
+    info[0x1C..0x20].copy_from_slice(&2u32.to_le_bytes());
+    let second = (pcm.len() as u32 + 0x1F) & !0x1F;
+    for (i, off) in [0x14u32, 0x28].iter().enumerate() {
+        info[0x20 + i * 8..0x22 + i * 8].copy_from_slice(&0x7100u16.to_le_bytes());
+        info[0x24 + i * 8..0x28 + i * 8].copy_from_slice(&off.to_le_bytes());
+    }
+    for (i, off) in [0u32, second].iter().enumerate() {
+        let ci = 0x34 + i * 0x14;
+        info[ci..ci + 2].copy_from_slice(&0x1F00u16.to_le_bytes());
+        info[ci + 4..ci + 8].copy_from_slice(&(0x18 + off).to_le_bytes());
+    }
+    let mut body = vec![0u8; 0x18];
+    body.extend_from_slice(&pcm);
+    body.resize(0x18 + second as usize, 0);
+    body.extend_from_slice(&pcm);
+    let mut data = b"DATA".to_vec();
+    data.extend_from_slice(&((body.len() + 8) as u32).to_le_bytes());
+    data.extend(body);
+    let mut cwav = b"CWAV".to_vec();
+    cwav.extend_from_slice(&[0xFF, 0xFE, 0x40, 0, 0, 0, 0, 1, 0, 0, 0, 0]);
+    cwav.extend_from_slice(&2u16.to_le_bytes());
+    cwav.extend_from_slice(&[0, 0]);
+    for (t, p, s) in [
+        (0x7000u16, 0x40u32, info.len() as u32),
+        (0x7001, 0x40 + info.len() as u32, data.len() as u32),
+    ] {
+        cwav.extend_from_slice(&t.to_le_bytes());
+        cwav.extend_from_slice(&[0, 0]);
+        cwav.extend_from_slice(&p.to_le_bytes());
+        cwav.extend_from_slice(&s.to_le_bytes());
+    }
+    cwav.resize(0x40, 0);
+    cwav.extend(info);
+    cwav.extend(data);
+    let mut banner = vec![0u8; 0x88];
+    banner[..4].copy_from_slice(b"CBMD");
+    banner[0x84..0x88].copy_from_slice(&0x88u32.to_le_bytes());
+    banner.extend(cwav);
+    let mut exefs = vec![0u8; 0x200];
+    exefs[..8].copy_from_slice(b".code\0\0\0");
+    exefs[12..16].copy_from_slice(&0x10u32.to_le_bytes());
+    exefs[16..24].copy_from_slice(b"banner\0\0");
+    exefs[24..28].copy_from_slice(&0x200u32.to_le_bytes());
+    exefs[28..32].copy_from_slice(&(banner.len() as u32).to_le_bytes());
+    exefs.resize(0x400, 0xAA);
+    exefs.extend(banner);
+    let mut ncch = vec![0u8; 0x200];
+    ncch[0x100..0x104].copy_from_slice(b"NCCH");
+    ncch[0x188 + 7] = if encrypted { 0 } else { 4 };
+    ncch[0x1A0..0x1A4].copy_from_slice(&1u32.to_le_bytes());
+    ncch[0x1A4..0x1A8].copy_from_slice(&(exefs.len() as u32).div_ceil(0x200).to_le_bytes());
+    ncch.extend(exefs);
+    let mut f = vec![0u8; 0x4000];
+    f[0x100..0x104].copy_from_slice(b"NCSD");
+    f[0x120..0x124].copy_from_slice(&(0x4000u32 / 0x200).to_le_bytes());
+    f.extend(ncch);
+    f
+}
+
+fn setup_3ds(encrypted: bool) -> impl FnOnce(&PathBuf, &PathBuf) {
+    move |data, roms| {
+        std::fs::create_dir_all(roms.join("3DS")).unwrap();
+        std::fs::write(roms.join("3DS").join("Jogo Portatil.3ds"), tiny_3ds(encrypted)).unwrap();
+        std::fs::write(
+            data.join("config.toml"),
+            format!(
+                "first_run_done = true\naccount_asked = true\ngame_music = true\nrom_dirs = [{:?}]\n",
+                roms.to_string_lossy()
+            ),
+        )
+        .unwrap();
+    }
+}
+
+#[test]
+fn e2e_game_music_plays_the_banner_sound_of_a_decrypted_3ds_game() {
+    if skip() {
+        return;
+    }
+    let mut r = start_with("mus-3ds", "wait,wait,wait", setup_3ds(false));
+    let log = wait_log(&mut r, "música: tocando Jogo Portatil", 25);
+    assert!(log.contains("música: tocando Jogo Portatil"), "tocou o banner\n{log}");
+    assert!(log.contains("48000 Hz"), "decodificou o CWAV (48 kHz)\n{log}");
+}
+
+#[test]
+fn e2e_game_music_leaves_an_encrypted_3ds_game_silent() {
+    if skip() {
+        return;
+    }
+    let mut r = start_with("mus-3ds-enc", "wait,wait,wait", setup_3ds(true));
+    let log = wait_log(&mut r, "sem som no banner", 25);
+    assert!(
+        log.contains("sem som no banner (criptografado)"),
+        "avisou o motivo\n{log}"
+    );
+    assert!(!log.contains("música: tocando"), "e não tocou nada\n{log}");
 }

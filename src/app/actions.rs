@@ -290,7 +290,7 @@ impl App {
         v.push((Item::Cover3d, "Capas em 3D".into(), on(self.cfg.cover_3d)));
         v.push((
             Item::GameMusic,
-            "Música do jogo (PSP e PS3)".into(),
+            "Música do jogo (PSP, PS3 e 3DS)".into(),
             on(self.cfg.game_music),
         ));
         v.push((

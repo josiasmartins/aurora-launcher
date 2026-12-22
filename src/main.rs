@@ -19,6 +19,7 @@ mod input;
 mod library;
 mod mesen;
 mod mgba;
+mod music3ds;
 mod padkeys;
 mod paths;
 mod pcsx2;

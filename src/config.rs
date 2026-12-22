@@ -15,7 +15,7 @@ pub struct Config {
     pub show_stats: bool,
     /// Capas dos jogos desenhadas como caixas em 3D.
     pub cover_3d: bool,
-    /// Música do jogo (PSP e PS3) tocando enquanto ele está selecionado.
+    /// Música do jogo (PSP, PS3 e 3DS) tocando enquanto ele está selecionado.
     pub game_music: bool,
     pub window_fullscreen: bool,
     pub first_run_done: bool,

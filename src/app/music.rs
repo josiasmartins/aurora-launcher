@@ -1,4 +1,4 @@
-//! Música do jogo selecionado (PSP e PS3): toca depois de uma pausa na seleção e para ao trocar para um jogo sem
+//! Música do jogo selecionado (PSP, PS3 e 3DS): toca depois de uma pausa na seleção e para ao trocar para um jogo sem
 //! música, ao abrir o jogo ou ao desligar a opção.
 use super::*;
 

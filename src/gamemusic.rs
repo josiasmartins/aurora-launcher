@@ -8,7 +8,7 @@ use std::sync::Mutex;
 
 /// Consoles cujo jogo guarda a música em `SND0.AT3`.
 pub fn supported(system: &str) -> bool {
-    folder_for(system).is_some()
+    folder_for(system).is_some() || system == "3ds"
 }
 
 fn folder_for(system: &str) -> Option<&'static str> {
@@ -218,13 +218,24 @@ pub fn play_game(path: std::path::PathBuf, system: String, title: String) {
     let my = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
     halt();
     std::thread::spawn(move || {
-        let Some(at3) = snd0_bytes(&path, &system) else {
-            crate::paths::dbg(&format!("música: {title} não tem SND0.AT3"));
-            return;
-        };
-        let Some(pcm) = decode(&at3) else {
-            crate::paths::dbg(&format!("música: não consegui decodificar a de {title}"));
-            return;
+        let pcm = if system == "3ds" {
+            match crate::music3ds::game_pcm(&path) {
+                Ok(p) => p,
+                Err(e) => {
+                    crate::paths::dbg(&format!("música: {title} sem som no banner ({e})"));
+                    return;
+                }
+            }
+        } else {
+            let Some(at3) = snd0_bytes(&path, &system) else {
+                crate::paths::dbg(&format!("música: {title} não tem SND0.AT3"));
+                return;
+            };
+            let Some(pcm) = decode(&at3) else {
+                crate::paths::dbg(&format!("música: não consegui decodificar a de {title}"));
+                return;
+            };
+            pcm
         };
         if GENERATION.load(Ordering::SeqCst) != my {
             return;
@@ -272,9 +283,9 @@ mod tests {
     }
 
     #[test]
-    fn only_psp_and_ps3_have_game_music() {
-        assert!(supported("psp") && supported("ps3"));
-        for s in ["ps2", "ps1", "gba", "switch", "x360", "psvita", "3ds"] {
+    fn only_psp_ps3_and_3ds_have_game_music() {
+        assert!(supported("psp") && supported("ps3") && supported("3ds"));
+        for s in ["ps2", "ps1", "gba", "switch", "x360", "psvita"] {
             assert!(!supported(s), "{s}");
         }
     }
