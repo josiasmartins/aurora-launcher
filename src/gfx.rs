@@ -104,6 +104,17 @@ fn appdata() -> PathBuf {
     std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_default()
 }
 
+/// Onde pode estar o `qt-config.ini` do Azahar, do mais provável ao menos. Com a pasta `user` ao lado do programa ele
+/// é portátil: só ela vale e o `%APPDATA%` é ignorado (mexer lá seria mexer na instalação de outro Azahar).
+pub(crate) fn azahar_candidates(dir: &Path, appdata: &Path) -> Vec<PathBuf> {
+    let portable = dir.join("user/config/qt-config.ini");
+    if dir.join("user").is_dir() {
+        vec![portable]
+    } else {
+        vec![appdata.join("Azahar/config/qt-config.ini"), portable]
+    }
+}
+
 pub fn config_path(emu: &str, exe: &Path) -> Option<PathBuf> {
     let dir = exe.parent()?;
     let c: Vec<PathBuf> = match emu {
@@ -134,18 +145,7 @@ pub fn config_path(emu: &str, exe: &Path) -> Option<PathBuf> {
                 vec![a, b]
             }
         }
-        "azahar" => {
-            let (a, b) = (
-                dir.join("user/config/qt-config.ini"),
-                appdata().join("Azahar/config/qt-config.ini"),
-            );
-            // com a pasta `user` ao lado do programa o Azahar é portátil: só ela vale, o %APPDATA% é ignorado
-            if dir.join("user").is_dir() {
-                vec![a]
-            } else {
-                vec![b, a]
-            }
-        }
+        "azahar" => azahar_candidates(dir, &appdata()),
         "xenia" => vec![dir.join("xenia-canary.config.toml"), dir.join("xenia.config.toml")],
         "ryujinx" => vec![dir.join("portable/Config.json"), appdata().join("Ryujinx/Config.json")],
         "eden" | "yuzu" | "suyu" | "citron" | "sudachi" => {
@@ -794,6 +794,24 @@ mod rpcs3_default_tests {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn azahar_next_to_a_user_folder_is_portable_and_never_reads_appdata() {
+        let root = std::env::temp_dir().join(format!("aurora-azcand-{}", std::process::id()));
+        let (emu, roaming) = (root.join("azahar"), root.join("Roaming"));
+        std::fs::create_dir_all(&emu).unwrap();
+        let portable = emu.join("user/config/qt-config.ini");
+        // sem a pasta `user`: o do %APPDATA% vem primeiro
+        let c = azahar_candidates(&emu, &roaming);
+        assert_eq!(c.first().unwrap(), &roaming.join("Azahar/config/qt-config.ini"));
+        assert!(c.contains(&portable));
+        // com a pasta `user`: só o portátil, mesmo que o do %APPDATA% exista
+        std::fs::create_dir_all(emu.join("user")).unwrap();
+        std::fs::create_dir_all(roaming.join("Azahar/config")).unwrap();
+        std::fs::write(roaming.join("Azahar/config/qt-config.ini"), "x").unwrap();
+        assert_eq!(azahar_candidates(&emu, &roaming), vec![portable]);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
     use super::*;
 
     fn dry(emu: &str, path: &str) {

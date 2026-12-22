@@ -253,4 +253,64 @@ profiles\\size=1\n\n[Camera]\ncamera_inner_name=blank\n";
         assert_eq!(outside(&text), outside(&new), "só a seção [Controls] mudou");
         assert!(with_controller(&new).is_none());
     }
+
+    #[test]
+    fn a_windows_file_with_crlf_line_endings_is_mapped_the_same() {
+        let crlf = FACTORY.replace('\n', "\r\n");
+        let new = with_controller(&crlf).expect("CRLF também");
+        assert!(
+            !new.contains('\r'),
+            "o arquivo volta com quebras simples, que o Qt lê igual"
+        );
+        assert!(line(&new, "profiles\\1\\button_a").unwrap().contains("engine:sdl"));
+        assert!(new.contains("[Camera]\ncamera_inner_name=blank"));
+    }
+
+    #[test]
+    fn buttons_the_aurora_menu_uses_or_the_console_lacks_stay_on_the_keyboard() {
+        // Home (Guide, que abre o menu do Aurora), Power, Debug e GPIO14 não entram na lista
+        let keys: Vec<&str> = WANTED.iter().map(|(k, _)| *k).collect();
+        for k in ["button_home", "button_power", "button_debug", "button_gpio14"] {
+            assert!(!keys.contains(&k), "{k}");
+        }
+        let with_home = FACTORY.replace(
+            "profiles\\size=1",
+            "profiles\\1\\button_home\\default=true\nprofiles\\1\\button_home=\"code:66,engine:keyboard\"\nprofiles\\size=1",
+        );
+        let out = with_controller(&with_home).unwrap();
+        assert_eq!(
+            line(&out, "profiles\\1\\button_home"),
+            Some("\"code:66,engine:keyboard\"")
+        );
+        assert_eq!(line(&out, "profiles\\1\\button_home\\default"), Some("true"));
+    }
+
+    #[test]
+    fn every_mapped_button_uses_the_official_sdl_numbers() {
+        // SDL_GameControllerButton: A0 B1 X2 Y3 Back4 Start6 LB9 RB10 cima11 baixo12 esquerda13 direita14
+        let want = [
+            ("button_a", "button:1"),
+            ("button_b", "button:0"),
+            ("button_x", "button:3"),
+            ("button_y", "button:2"),
+            ("button_select", "button:4"),
+            ("button_start", "button:6"),
+            ("button_l", "button:9"),
+            ("button_r", "button:10"),
+            ("button_up", "button:11"),
+            ("button_down", "button:12"),
+            ("button_left", "button:13"),
+            ("button_right", "button:14"),
+            ("button_zl", "axis:4"),
+            ("button_zr", "axis:5"),
+        ];
+        for (key, frag) in want {
+            let v = WANTED.iter().find(|(k, _)| *k == key).unwrap().1;
+            assert!(v.contains(frag), "{key}: {v}");
+            assert!(
+                v.contains("api:controller") && v.contains("maptype:all"),
+                "{key}: sem GUID, vale para qualquer controle"
+            );
+        }
+    }
 }
