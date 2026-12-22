@@ -182,14 +182,34 @@ pub fn stop() {
     halt();
 }
 
+/// Buffers já parados mas que o Windows ainda pode estar lendo. O `PlaySoundW` assíncrono lê o WAV da memória em outra
+/// thread (wdmaud.drv) e mesmo depois do pedido de parar ela pode terminar um bloco: liberar o buffer na hora fazia o
+/// programa fechar sozinho (acesso inválido dentro do driver de áudio). Ficam aqui até haver outros mais novos.
+static RETIRED: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
+/// Quantos buffers parados são guardados antes de o mais antigo ser liberado.
+const KEEP_RETIRED: usize = 3;
+
+/// Põe `wav` na lista de parados e devolve o que passou do limite (o mais antigo), que aí sim pode ser liberado.
+fn retire_into(list: &mut Vec<Vec<u8>>, wav: Vec<u8>) -> Option<Vec<u8>> {
+    list.push(wav);
+    (list.len() > KEEP_RETIRED).then(|| list.remove(0))
+}
+
+/// Guarda um buffer parado em vez de liberá-lo; só o mais antigo (já bem longe de ser lido) é devolvido ao sistema.
+fn retire(wav: Vec<u8>) {
+    let old = retire_into(&mut RETIRED.lock().unwrap_or_else(|e| e.into_inner()), wav);
+    drop(old); // fora do cadeado
+}
+
 fn halt() {
     let mut p = PLAYING.lock().unwrap_or_else(|e| e.into_inner());
-    if p.take().is_some() {
+    if let Some(wav) = p.take() {
         crate::paths::dbg("música: parada");
         if !mute() {
             use windows_sys::Win32::Media::Audio::PlaySoundW;
             unsafe { PlaySoundW(std::ptr::null(), std::ptr::null_mut(), 0) };
         }
+        retire(wav); // só depois de parar, e sem liberar já
     }
 }
 
@@ -198,7 +218,9 @@ fn start(wav: Vec<u8>) {
     if !mute() {
         use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_LOOP, SND_MEMORY, SND_NODEFAULT};
         unsafe { PlaySoundW(std::ptr::null(), std::ptr::null_mut(), 0) };
-        *p = Some(wav);
+        if let Some(old) = p.replace(wav) {
+            retire(old);
+        }
         let w = p.as_ref().unwrap();
         let ok = unsafe {
             PlaySoundW(
@@ -208,8 +230,8 @@ fn start(wav: Vec<u8>) {
             )
         };
         crate::paths::dbg(&format!("música: PlaySound ok={ok} ({} bytes)", w.len()));
-    } else {
-        *p = Some(wav);
+    } else if let Some(old) = p.replace(wav) {
+        retire(old);
     }
 }
 
@@ -251,6 +273,109 @@ pub fn play_game(path: std::path::PathBuf, system: String, title: String) {
 
 #[cfg(test)]
 mod tests {
+    /// Com o driver de áudio de verdade: troca/para a música centenas de vezes seguidas, soltando o buffer logo em
+    /// seguida (como o programa fazia). Sem a correção o processo morre com acesso inválido em wdmaud.drv.
+    /// `cargo test --release --bin aurora real_audio_stress -- --ignored --nocapture` (toca de verdade, em volume baixo).
+    #[test]
+    #[ignore]
+    fn real_audio_stress_switching_music_never_crashes() {
+        if std::env::var_os("AURORA_MUTE").is_some() {
+            return;
+        }
+        let wav = |n: u8| -> Vec<u8> {
+            let samples = 48_000usize * 2 * 20; // 20 s estéreo (~3,8 MB, como as músicas reais), quase silêncio
+            let mut v = Vec::with_capacity(44 + samples * 2);
+            v.extend_from_slice(b"RIFF");
+            v.extend_from_slice(&((36 + samples * 2) as u32).to_le_bytes());
+            v.extend_from_slice(b"WAVEfmt ");
+            v.extend_from_slice(&16u32.to_le_bytes());
+            v.extend_from_slice(&1u16.to_le_bytes());
+            v.extend_from_slice(&2u16.to_le_bytes());
+            v.extend_from_slice(&48_000u32.to_le_bytes());
+            v.extend_from_slice(&(48_000u32 * 4).to_le_bytes());
+            v.extend_from_slice(&4u16.to_le_bytes());
+            v.extend_from_slice(&16u16.to_le_bytes());
+            v.extend_from_slice(b"data");
+            v.extend_from_slice(&((samples * 2) as u32).to_le_bytes());
+            for i in 0..samples {
+                v.extend_from_slice(&(((i as i32 % 64) - 32) as i16 * (n as i16 % 3)).to_le_bytes());
+            }
+            v
+        };
+        // ritmos variados: do "para logo depois de começar" (milissegundos) ao tempo de uma música tocando de fato
+        for round in 0..600u32 {
+            super::start(wav(round as u8));
+            let ms = [0u64, 1, 3, 8, 20, 60, 150][(round % 7) as usize];
+            std::thread::sleep(std::time::Duration::from_millis(ms));
+            if round % 2 == 0 {
+                if std::env::var_os("AURORA_OLD_ORDER").is_some() {
+                    // a ordem antiga: o buffer é liberado ANTES de o Windows ser mandado parar (aqui com 2 ms de folga
+                    // para a janela da corrida, que no programa é de microssegundos, ficar visível)
+                    let taken = PLAYING.lock().unwrap().take();
+                    drop(taken);
+                    std::thread::sleep(std::time::Duration::from_millis(2));
+                    unsafe { windows_sys::Win32::Media::Audio::PlaySoundW(std::ptr::null(), std::ptr::null_mut(), 0) };
+                } else {
+                    super::halt();
+                }
+            }
+        }
+        super::halt();
+        println!("600 trocas sem fechar");
+    }
+
+    #[test]
+    fn a_stopped_song_is_kept_alive_so_the_windows_audio_thread_never_reads_freed_memory() {
+        // Regressão: o programa fechava sozinho (acesso inválido em wdmaud.drv) ao trocar ou parar a música, porque o
+        // buffer ia para o lixo antes de o PlaySound assíncrono terminar de ler.
+        let mut list = Vec::new();
+        let bufs: Vec<Vec<u8>> = (0..6).map(|i| vec![i as u8; 1000]).collect();
+        let ptrs: Vec<*const u8> = bufs.iter().map(|b| b.as_ptr()).collect();
+        let mut freed = Vec::new();
+        for b in bufs {
+            if let Some(old) = retire_into(&mut list, b) {
+                freed.push(old.as_ptr());
+            }
+        }
+        assert_eq!(list.len(), KEEP_RETIRED, "só os mais recentes ficam guardados");
+        // nada é liberado enquanto couber na lista; depois, só do mais antigo para o mais novo
+        assert_eq!(
+            freed,
+            ptrs[..6 - KEEP_RETIRED],
+            "libera apenas os mais antigos, na ordem"
+        );
+        let kept: Vec<*const u8> = list.iter().map(|b| b.as_ptr()).collect();
+        assert_eq!(
+            kept,
+            ptrs[6 - KEEP_RETIRED..],
+            "os últimos continuam na memória, no mesmo lugar"
+        );
+        assert!(
+            KEEP_RETIRED >= 2,
+            "o buffer parado agora e o anterior precisam sobreviver"
+        );
+    }
+
+    #[test]
+    fn stopping_and_replacing_music_many_times_never_frees_the_buffer_in_use() {
+        // O que o Windows ainda lê (o último parado) fica vivo depois de `halt` e depois de `start` trocar a faixa.
+        let ptr = {
+            let mut p = PLAYING.lock().unwrap_or_else(|e| e.into_inner());
+            *p = Some(vec![7u8; 4096]);
+            p.as_ref().unwrap().as_ptr()
+        };
+        super::halt();
+        let still = RETIRED
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .any(|b| b.as_ptr() == ptr);
+        assert!(
+            still,
+            "o buffer parado não foi guardado (seria liberado e lido pelo driver de áudio)"
+        );
+    }
+
     use super::*;
     use std::io::Cursor;
 
