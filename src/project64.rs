@@ -3,11 +3,60 @@
 //! O Aurora escolhe o idioma, liga a tela cheia e usa o plugin N-Rage em modo XInput, que já traz o mapa do controle
 //! Xbox (analógico, C no direcional direito, Z no gatilho esquerdo). Fontes: `AppInit.cpp`, `Language.cpp` e
 //! `nragev20/FileAccess.cpp` do projeto oficial.
+//!
+//! Tela cheia: o plugin de vídeo troca o modo do monitor (`ChangeDisplaySettings`, `ScreenResolution.cpp`) e, sem
+//! escolha salva, pega o ÚLTIMO modo listado com a resolução atual, seja qual for a frequência. Num monitor real isso
+//! foi de 60 para 29 Hz e derrubou o sinal (tela preta). O Aurora aponta o plugin para o modo que já está em uso.
 use std::path::Path;
 
 /// Só com o nome em inglês a tela de boas-vindas não aparece (testado na 4.0; o nome em português não casa).
 const LANGUAGE: &str = "English";
 const NRAGE: &str = "Input\\PJ64_NRage.dll";
+
+/// Modo de vídeo: (largura, altura, frequência, bits por pixel).
+type Mode = (u32, u32, u32, u32);
+
+/// Posição do modo atual na lista como o plugin a monta: só 32 bits, sem repetir o vizinho igual.
+fn mode_index(modes: &[Mode], current: (u32, u32, u32)) -> Option<usize> {
+    let mut list: Vec<(u32, u32, u32)> = Vec::new();
+    for &(w, h, hz, bpp) in modes {
+        if bpp == 32 && list.last() != Some(&(w, h, hz)) {
+            list.push((w, h, hz));
+        }
+    }
+    list.iter().position(|&m| m == current)
+}
+
+/// "1920x1080@60" -> (1920, 1080, 60)
+fn parse_mode(t: &str) -> Option<(u32, u32, u32)> {
+    let (size, hz) = t.trim().split_once('@')?;
+    let (w, h) = size.split_once('x')?;
+    Some((w.parse().ok()?, h.parse().ok()?, hz.parse().ok()?))
+}
+
+/// Modos do monitor principal e o que está em uso. `AURORA_DISPLAY` ("atual|modo,modo,...") simula um monitor.
+fn display_modes() -> Option<(Vec<Mode>, (u32, u32, u32))> {
+    use windows_sys::Win32::Graphics::Gdi::{EnumDisplaySettingsW, DEVMODEW, ENUM_CURRENT_SETTINGS};
+    if let Ok(fake) = std::env::var("AURORA_DISPLAY") {
+        let (current, list) = fake.split_once('|')?;
+        let modes = list.split(',').filter_map(parse_mode).map(|(w, h, f)| (w, h, f, 32));
+        return Some((modes.collect(), parse_mode(current)?));
+    }
+    let read = |i: u32| -> Option<Mode> {
+        let mut m: DEVMODEW = unsafe { std::mem::zeroed() };
+        m.dmSize = std::mem::size_of::<DEVMODEW>() as u16;
+        let ok = unsafe { EnumDisplaySettingsW(std::ptr::null(), i, &mut m) } != 0;
+        ok.then_some((m.dmPelsWidth, m.dmPelsHeight, m.dmDisplayFrequency, m.dmBitsPerPel))
+    };
+    let (w, h, f, _) = read(ENUM_CURRENT_SETTINGS)?;
+    Some(((0..).map_while(read).collect(), (w, h, f)))
+}
+
+/// Índice para `[Video] FullScreenRes` com que a tela cheia não troca o modo do monitor.
+fn current_mode_index() -> Option<usize> {
+    let (modes, current) = display_modes()?;
+    mode_index(&modes, current)
+}
 
 /// Define `chave=valor` na seção. `overwrite = false` respeita o que já estiver escrito.
 fn set(text: &str, section: &str, key: &str, value: &str, overwrite: bool) -> String {
@@ -31,16 +80,16 @@ fn set(text: &str, section: &str, key: &str, value: &str, overwrite: bool) -> St
 }
 
 /// `Config/Project64.cfg` com o que o Aurora precisa. A tela cheia segue a opção do Aurora; o resto que o usuário
-/// já escolheu fica.
-pub fn settings(current: &str, fullscreen: bool) -> String {
+/// já escolheu fica. Sem saber o modo do monitor (`mode` = None), a tela cheia dele fica desligada.
+pub fn settings(current: &str, fullscreen: bool, mode: Option<usize>) -> String {
     let t = set(current, "Settings", "Current Language", LANGUAGE, false);
-    let t = set(
-        &t,
-        "Settings",
-        "Auto Full Screen",
-        if fullscreen { "1" } else { "0" },
-        true,
-    );
+    let auto = if fullscreen && mode.is_some() { "1" } else { "0" };
+    let t = set(&t, "Settings", "Auto Full Screen", auto, true);
+    // vale mesmo por cima de outra escolha: trocar de modo derruba o sinal de alguns monitores
+    let t = match mode {
+        Some(i) => set(&t, "Video", "FullScreenRes", &i.to_string(), true),
+        None => t,
+    };
     let t = set(&t, "Settings", "Enable Discord RPC", "0", false);
     // o recompilador da 4.0 (build 6807) deixa a tela preta (testado com o Mario Kart 64); o interpretador roda bem
     let t = set(&t, "Settings", "Force Interpreter CPU", "1", false);
@@ -69,7 +118,7 @@ pub fn prepare(exe: &Path, fullscreen: bool, pads: usize) {
     let _ = std::fs::create_dir_all(&cfg);
     let file = cfg.join("Project64.cfg");
     let current = std::fs::read_to_string(&file).unwrap_or_default();
-    let new = settings(&current, fullscreen);
+    let new = settings(&current, fullscreen, current_mode_index());
     if new != current.replace("\r\n", "\n") {
         let _ = std::fs::write(&file, new);
     }
@@ -87,7 +136,7 @@ mod tests {
 
     #[test]
     fn a_fresh_install_gets_language_fullscreen_and_the_xbox_plugin() {
-        let t = settings("", true);
+        let t = settings("", true, Some(3));
         for line in [
             "Current Language=English",
             "Auto Full Screen=1",
@@ -96,17 +145,48 @@ mod tests {
         ] {
             assert!(t.lines().any(|l| l == line), "{line}\n{t}");
         }
-        assert_eq!(settings(&t, true), t, "aplicar de novo não muda nada");
+        assert_eq!(settings(&t, true, Some(3)), t, "aplicar de novo não muda nada");
     }
 
     #[test]
     fn what_the_user_chose_stays_except_fullscreen_which_follows_aurora() {
         let user = "[Settings]\r\nCurrent Language=Português (Brasil)\r\nAuto Full Screen=1\r\n[Plugin]\r\nController Dll=Input\\Project64-Input.dll\r\n";
-        let t = settings(user, false);
+        let t = settings(user, false, Some(3));
         assert!(t.contains("Current Language=Português (Brasil)"));
         assert!(t.contains("Controller Dll=Input\\Project64-Input.dll"));
         assert!(t.contains("Auto Full Screen=0") && !t.contains("Auto Full Screen=1"));
         assert_eq!(t.matches("[Settings]").count(), 1);
+    }
+
+    fn modes(hz: &[u32]) -> Vec<Mode> {
+        hz.iter().map(|&f| (1920, 1080, f, 32)).collect()
+    }
+
+    #[test]
+    fn the_index_points_at_the_mode_in_use_not_at_the_last_one() {
+        // o monitor em que a tela apagou: o último 1080p da lista é o de 29 Hz
+        let portable = modes(&[60, 59, 50, 24, 23, 25, 30, 29]);
+        assert_eq!(mode_index(&portable, (1920, 1080, 60)), Some(0));
+        assert_eq!(mode_index(&portable, (1920, 1080, 29)), Some(7));
+        // tela de notebook: 144 Hz no meio da lista
+        assert_eq!(mode_index(&modes(&[60, 144, 120, 100, 75]), (1920, 1080, 144)), Some(1));
+        // o plugin ignora 16 bits e os vizinhos repetidos
+        let mixed = [
+            (640, 480, 60, 16),
+            (640, 480, 60, 32),
+            (640, 480, 60, 32),
+            (1920, 1080, 60, 32),
+        ];
+        assert_eq!(mode_index(&mixed, (1920, 1080, 60)), Some(1));
+        assert_eq!(mode_index(&portable, (2560, 1440, 60)), None);
+    }
+
+    #[test]
+    fn fullscreen_uses_that_index_and_stays_off_when_the_mode_is_unknown() {
+        let t = settings("[Video]\nFullScreenRes=7\nresolution=8\n", true, Some(0));
+        assert!(t.contains("FullScreenRes=0") && t.contains("resolution=8"), "{t}");
+        let t = settings("", true, None);
+        assert!(t.contains("Auto Full Screen=0") && !t.contains("FullScreenRes"), "{t}");
     }
 
     #[test]

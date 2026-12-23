@@ -505,3 +505,66 @@ fn e2e_emu_project64_opens_the_game_and_is_set_up_without_a_window() {
     assert!(read("NRage.ini").contains("[Controller 1]\nPlugged=1\nxInput=1\nPakType=1\nMemPakFile=Aurora1.mpk"));
     assert!(emu.join("MemPaks").is_dir(), "sem a pasta o plugin mostraria um erro");
 }
+
+const N64: Case = Case {
+    emu: "project64",
+    exe: "Project64.exe",
+    folder: "N64",
+    rom: "Jogo.z64",
+};
+
+/// Abre um jogo de N64 pelo Aurora, com o emulador de mentira se comportando como o plugin de vídeo do Project64, e
+/// devolve o que ele anotou: (modo antes, modo durante o jogo, tela cheia). `display` simula um monitor.
+fn n64_display(name: &str, display: Option<&str>, before: &'static str) -> (String, String, bool) {
+    let env: Vec<(&str, &str)> = display.map(|d| ("AURORA_DISPLAY", d)).into_iter().collect();
+    let (_r, _, emu) = launch_case_env(name, &N64, &env, move |_, _, emu| {
+        if !before.is_empty() {
+            std::fs::create_dir_all(emu.join("Config")).unwrap();
+            std::fs::write(emu.join("Config").join("Project64.cfg"), before).unwrap();
+        }
+    });
+    let t = std::fs::read_to_string(emu.join("mode.txt")).expect("o emulador não anotou o modo");
+    let get = |k: &str| {
+        t.lines()
+            .find_map(|l| l.strip_prefix(k))
+            .unwrap_or_default()
+            .to_string()
+    };
+    (get("antes="), get("durante="), get("tela_cheia=") == "true")
+}
+
+/// O monitor em que a tela apagou: sozinho, o Project64 iria de 60 para 29 Hz (o último 1080p da lista).
+#[test]
+fn e2e_n64_fullscreen_keeps_a_portable_monitor_at_60hz() {
+    if skip() {
+        return;
+    }
+    const LIST: &str = "1920x1080@60|1920x1080@60,1920x1080@59,1920x1080@50,1920x1080@24,\
+                        1920x1080@23,1920x1080@25,1920x1080@30,1920x1080@29";
+    let (before, during, full) = n64_display("n64-60hz-project64", Some(LIST), "");
+    assert!(full);
+    assert_eq!((before.as_str(), during.as_str()), ("1920x1080@60", "1920x1080@60"));
+}
+
+#[test]
+fn e2e_n64_fullscreen_keeps_a_144hz_screen_even_over_a_saved_choice() {
+    if skip() {
+        return;
+    }
+    const LIST: &str = "1920x1080@144|640x480@60,1920x1080@60,1920x1080@144,1920x1080@120,1920x1080@75";
+    let saved = "[Video]\nFullScreenRes=4\n";
+    let (before, during, full) = n64_display("n64-144hz-project64", Some(LIST), saved);
+    assert!(full);
+    assert_eq!((before.as_str(), during.as_str()), ("1920x1080@144", "1920x1080@144"));
+}
+
+/// Com os modos do monitor de verdade desta máquina.
+#[test]
+fn e2e_n64_fullscreen_does_not_change_the_real_monitor_mode() {
+    if skip() {
+        return;
+    }
+    let (before, during, _) = n64_display("n64-real-project64", None, "");
+    assert!(!before.is_empty());
+    assert_eq!(before, during);
+}

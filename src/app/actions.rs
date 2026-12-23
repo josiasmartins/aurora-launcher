@@ -21,7 +21,12 @@ impl App {
         }
         let mut typed = String::new();
         let mut f11 = false;
+        // com roteiro (testes) o teclado de verdade não interfere, como o controle
+        let scripted = std::env::var_os("AURORA_SCRIPT").is_some();
         ctx.input(|i| {
+            if scripted {
+                return;
+            }
             let m = i.modifiers;
             for (k, a) in [
                 (Key::ArrowUp, Act::Up),

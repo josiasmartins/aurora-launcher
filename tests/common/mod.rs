@@ -269,9 +269,21 @@ pub fn launch_case(
     c: &'static Case,
     extra: impl FnOnce(&PathBuf, &PathBuf, &PathBuf) + 'static,
 ) -> (Run, Vec<String>, PathBuf) {
+    launch_case_env(name, c, &[], extra)
+}
+
+/// Como `launch_case`, com variáveis de ambiente para o Aurora (e o emulador que ele abrir).
+#[allow(dead_code)]
+pub fn launch_case_env(
+    name: &str,
+    c: &'static Case,
+    env: &[(&str, &str)],
+    extra: impl FnOnce(&PathBuf, &PathBuf, &PathBuf) + 'static,
+) -> (Run, Vec<String>, PathBuf) {
     // o Aurora fecha emuladores pelo nome do .exe: cada teste usa um nome só seu, para os testes paralelos não se atrapalharem
     let exe = format!("{}_{}", name.replace('-', "_"), c.exe);
-    let mut r = start_with(name, "accept", move |data, roms| {
+    let env: Vec<(String, String)> = env.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    let mut r = start_env(name, "accept", move |data, roms| {
         let emu = data.join("emulators").join(c.emu);
         std::fs::create_dir_all(&emu).unwrap();
         std::fs::copy(env!("CARGO_BIN_EXE_fakeemu"), emu.join(&exe)).unwrap();
@@ -287,6 +299,7 @@ pub fn launch_case(
             emu.join(&exe).to_string_lossy()
         );
         std::fs::write(data.join("config.toml"), toml).unwrap();
+        env
     });
     wait_log(&mut r, "exited after", 40);
     let emu = r.data.join("emulators").join(c.emu);

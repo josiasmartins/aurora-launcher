@@ -87,7 +87,67 @@ fn game_window(mode: String, class: String) {
     }
 }
 
+/// Fazendo de plugin de vídeo do Project64 (nome do exe com "project64"): escolhe o modo da tela cheia como o
+/// original (`ScreenResolution.cpp`) e anota em "mode.txt", sem trocar modo nenhum de verdade.
+#[cfg(windows)]
+fn project64_video(exe: &std::path::Path) {
+    use windows_sys::Win32::Graphics::Gdi::{EnumDisplaySettingsW, DEVMODEW, ENUM_CURRENT_SETTINGS};
+    let parse = |t: &str| -> Option<(u32, u32, u32)> {
+        let (size, hz) = t.trim().split_once('@')?;
+        let (w, h) = size.split_once('x')?;
+        Some((w.parse().ok()?, h.parse().ok()?, hz.parse().ok()?))
+    };
+    let mut list: Vec<(u32, u32, u32)> = Vec::new();
+    let current;
+    if let Ok(fake) = std::env::var("AURORA_DISPLAY") {
+        let (c, l) = fake.split_once('|').expect("AURORA_DISPLAY");
+        list.extend(l.split(',').filter_map(parse));
+        current = parse(c).expect("modo atual");
+    } else {
+        let read = |i: u32| {
+            let mut m: DEVMODEW = unsafe { std::mem::zeroed() };
+            m.dmSize = std::mem::size_of::<DEVMODEW>() as u16;
+            (unsafe { EnumDisplaySettingsW(std::ptr::null(), i, &mut m) } != 0).then_some(m)
+        };
+        for m in (0..).map_while(read).filter(|m| m.dmBitsPerPel == 32) {
+            let v = (m.dmPelsWidth, m.dmPelsHeight, m.dmDisplayFrequency);
+            if list.last() != Some(&v) {
+                list.push(v);
+            }
+        }
+        let m = read(ENUM_CURRENT_SETTINGS).expect("modo atual");
+        current = (m.dmPelsWidth, m.dmPelsHeight, m.dmDisplayFrequency);
+    }
+    let cfg = std::fs::read_to_string(exe.with_file_name("Config").join("Project64.cfg")).unwrap_or_default();
+    let value = |key: &str| cfg.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix('='));
+    let fullscreen = value("Auto Full Screen") == Some("1");
+    // sem escolha salva: o último da lista com a mesma resolução
+    let default = list.iter().rposition(|m| (m.0, m.1) == (current.0, current.1));
+    let index = value("FullScreenRes")
+        .and_then(|v| v.parse().ok())
+        .or(default)
+        .unwrap_or(0);
+    let chosen = match list.get(index).or(list.first()) {
+        Some(&m) if fullscreen => m,
+        _ => current,
+    };
+    let show = |m: (u32, u32, u32)| format!("{}x{}@{}", m.0, m.1, m.2);
+    let text = format!(
+        "antes={}\ndurante={}\ntela_cheia={fullscreen}\n",
+        show(current),
+        show(chosen)
+    );
+    let _ = std::fs::write(exe.with_file_name("mode.txt"), text);
+}
+
 fn main() {
+    #[cfg(windows)]
+    if let Ok(exe) = std::env::current_exe() {
+        let name = exe.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+        if name.contains("project64") {
+            project64_video(&exe);
+        }
+    }
     #[cfg(windows)]
     if let Some(exe) = std::env::current_exe().ok() {
         if let Ok(mode) = std::fs::read_to_string(exe.with_file_name("window.txt")) {
