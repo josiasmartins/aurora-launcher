@@ -497,9 +497,11 @@ fn e2e_emu_project64_opens_the_game_and_is_set_up_without_a_window() {
     for line in [
         "Current Language=English",
         "Auto Full Screen=1",
+        "Force Interpreter CPU=1",
         "Controller Dll=Input\\PJ64_NRage.dll",
     ] {
         assert!(cfg.lines().any(|l| l == line), "{line}\n{cfg}");
     }
-    assert!(read("NRage.ini").contains("[Controller 1]\nPlugged=1\nxInput=1"));
+    assert!(read("NRage.ini").contains("[Controller 1]\nPlugged=1\nxInput=1\nPakType=1\nMemPakFile=Aurora1.mpk"));
+    assert!(emu.join("MemPaks").is_dir(), "sem a pasta o plugin mostraria um erro");
 }

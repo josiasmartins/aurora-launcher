@@ -803,6 +803,19 @@ mod project64_tests {
         );
     }
 
+    /// Rede real: baixa, extrai e acha o executável, como a Loja faz. Rode com AURORA_DATA numa pasta temporária.
+    #[test]
+    #[ignore]
+    fn the_real_package_installs() {
+        std::env::var("AURORA_DATA").expect("defina AURORA_DATA para não instalar nos dados de verdade");
+        let p = PKGS.iter().find(|p| p.id == "project64").unwrap();
+        let rel = fetch_project64().unwrap();
+        let exe = install(p, &rel, &Progress::default(), &|| {}).unwrap();
+        println!("{}", exe.display());
+        assert!(exe.ends_with("Project64.exe"));
+        assert!(exe.parent().unwrap().join("Plugin/Input/PJ64_NRage.dll").is_file());
+    }
+
     /// Rede real: o site oficial precisa responder um zip.
     #[test]
     #[ignore]

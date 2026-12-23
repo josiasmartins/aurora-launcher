@@ -178,7 +178,7 @@ Under **Settings → Emulator store** Aurora lists the supported emulators (Eden
 Eden (Switch) is downloaded from the project's own site (git.eden-emu.dev).
 
 ## Nintendo 64
-Put your games (`.z64`, `.n64`, `.v64`) in a folder called `N64` and install **Project64** from the emulator store (the 4.0 development build from pj64-emu.com). Before each game Aurora skips its welcome window, follows your "full screen games" setting and uses the N-Rage plugin in XInput mode: left stick = analog stick, right stick = C buttons, LT = Z, RT = R. Only Xbox-style (XInput) controllers are set up automatically; a plugin or `NRage.ini` you configured yourself is left alone.
+Put your games (`.z64`, `.n64`, `.v64`) in a folder called `N64` and install **Project64** from the emulator store (the 4.0 development build from pj64-emu.com). Before each game Aurora skips its welcome window, turns on the interpreter CPU core (the fast recompiler of this build shows a black screen), follows your "full screen games" setting and uses the N-Rage plugin in XInput mode: left stick = analog stick, right stick = C buttons, LT = Z, RT = R. Only Xbox-style (XInput) controllers are set up automatically; a plugin or `NRage.ini` you configured yourself is left alone.
 
 ## Performance
 

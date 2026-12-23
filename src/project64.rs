@@ -42,6 +42,8 @@ pub fn settings(current: &str, fullscreen: bool) -> String {
         true,
     );
     let t = set(&t, "Settings", "Enable Discord RPC", "0", false);
+    // o recompilador da 4.0 (build 6807) deixa a tela preta (testado com o Mario Kart 64); o interpretador roda bem
+    let t = set(&t, "Settings", "Force Interpreter CPU", "1", false);
     set(&t, "Plugin", "Controller Dll", NRAGE, false)
 }
 
@@ -49,10 +51,9 @@ pub fn settings(current: &str, fullscreen: bool) -> String {
 pub fn pad_config(pads: usize) -> String {
     let mut t = String::from("[General]\nShowMessages=0\n");
     for i in 1..=4 {
-        t += &format!(
-            "[Controller {i}]\nPlugged={}\nxInput=1\n",
-            u8::from(i <= pads.clamp(1, 4))
-        );
+        // o N-Rage vem com um Memory Pak no controle, mas sem arquivo: abriria uma caixa de aviso em cima do jogo
+        let plugged = u8::from(i <= pads.clamp(1, 4));
+        t += &format!("[Controller {i}]\nPlugged={plugged}\nxInput=1\nPakType=1\nMemPakFile=Aurora{i}.mpk\n");
     }
     t
 }
@@ -72,6 +73,8 @@ pub fn prepare(exe: &Path, fullscreen: bool, pads: usize) {
     if new != current.replace("\r\n", "\n") {
         let _ = std::fs::write(&file, new);
     }
+    // o plugin não cria a pasta dos Memory Paks: sem ela, outra caixa de erro
+    let _ = std::fs::create_dir_all(dir.join("MemPaks"));
     let ini = cfg.join("NRage.ini");
     if ours(std::fs::read_to_string(&ini).ok().as_deref()) {
         let _ = std::fs::write(&ini, pad_config(pads));
@@ -88,6 +91,7 @@ mod tests {
         for line in [
             "Current Language=English",
             "Auto Full Screen=1",
+            "Force Interpreter CPU=1",
             "Controller Dll=Input\\PJ64_NRage.dll",
         ] {
             assert!(t.lines().any(|l| l == line), "{line}\n{t}");
@@ -103,6 +107,14 @@ mod tests {
         assert!(t.contains("Controller Dll=Input\\Project64-Input.dll"));
         assert!(t.contains("Auto Full Screen=0") && !t.contains("Auto Full Screen=1"));
         assert_eq!(t.matches("[Settings]").count(), 1);
+    }
+
+    #[test]
+    fn every_pad_has_a_memory_pak_file_of_its_own() {
+        let t = pad_config(1);
+        for i in 1..=4 {
+            assert!(t.contains(&format!("PakType=1\nMemPakFile=Aurora{i}.mpk")), "{t}");
+        }
     }
 
     #[test]
