@@ -22,6 +22,49 @@ A console-style game launcher written in Rust (egui + gilrs). You just press **J
 - Favorites, "recently played" and play time.
 
 ## Controls
+
+Every screen also shows its own buttons at the bottom.
+
+```mermaid
+flowchart LR
+    subgraph menus [" Gamepad — Action — Keyboard "]
+        direction LR
+        dpad["D-pad / left stick"] --> nav(["Navigate"]) --- kArrows["Arrow keys"]
+        a(("A")) --> play(["Select / Play"]) --- kEnter["Enter"]
+        b(("B")) --> back(["Back"]) --- kEsc["Esc"]
+        x(("X")) --> opts(["Game options"]) --- kF4["F4"]
+        y(("Y")) --> fav(["Favorite"]) --- kF2["F2"]
+        bump["LB / RB"] --> sys(["Previous / next system"]) --- kTab["Shift+Tab / Tab"]
+        trig["LT / RT"] --> skip(["Skip 8 games"]) --- kPage["Page Up / Page Down"]
+        sel["Select"] --> search(["Search"]) --- kF5["F5 or just type"]
+        start["Start"] --> cfg(["Settings"]) --- kF1["F1"]
+        none1["—"] --> letter(["Jump to next letter"]) --- kF3["F3"]
+        none2["—"] --> full(["Fullscreen on / off"]) --- kF11["F11"]
+    end
+
+    classDef green fill:#2e9e4f,stroke:#1c6b34,color:#fff
+    classDef red fill:#d64545,stroke:#8f2a2a,color:#fff
+    classDef blue fill:#3b73d9,stroke:#26498c,color:#fff
+    classDef yellow fill:#e0b12f,stroke:#8f6f14,color:#111
+    class a green
+    class b red
+    class x blue
+    class y yellow
+```
+
+### While a game is running
+
+```mermaid
+flowchart LR
+    hold["Hold Select + Start"] --> menu(["In-game menu"])
+    guide["Guide button"] --> menu
+    keys["Ctrl+Alt+Q"] --> menu
+    menu -- "A / Enter" --> pick["Choose an option"]
+    menu -- "B / Esc" --> game["Back to the game"]
+```
+
+### Same thing as a table
+
 | Gamepad | Keyboard | Action |
 |---|---|---|
 | D-pad / analog stick | Arrow keys | Navigate |
@@ -33,6 +76,7 @@ A console-style game launcher written in Rust (egui + gilrs). You just press **J
 | LB / RB | Shift+Tab / Tab | Switch system |
 | LT / RT | PageUp / PageDown | Skip 8 games |
 | Start | F1 | Settings |
+| — | F3 | Jump to the next letter |
 | — | F11 | Fullscreen |
 | — | typing | Search |
 
