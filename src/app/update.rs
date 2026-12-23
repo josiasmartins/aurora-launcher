@@ -34,6 +34,10 @@ impl eframe::App for App {
         if self.frame == 20 && self.running.is_none() {
             crate::winutil::bring_to_front();
         }
+        // o winit refaz o estilo da janela ao trocar de modo: confere de tempos em tempos
+        if self.cfg.window_fullscreen && self.frame % 16 == 5 && crate::winutil::keep_fullscreen_composed() {
+            paths::dbg("fullscreen kept composed");
+        }
         let dt = ctx.input(|i| i.stable_dt).min(0.05);
         self.poll_background(ctx);
         self.poll_events(ctx);

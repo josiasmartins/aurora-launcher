@@ -6,15 +6,53 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     keybd_event, GetAsyncKeyState, KEYEVENTF_KEYUP, VK_CONTROL, VK_MENU,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, FindWindowW, GetForegroundWindow, GetSystemMetrics, GetWindowLongW, GetWindowRect, IsIconic,
-    PostMessageW, SetCursorPos, SetForegroundWindow, SetWindowPos, ShowWindow, GWL_EXSTYLE, HWND_NOTOPMOST,
-    HWND_TOPMOST, SM_CXSCREEN, SM_CYSCREEN, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_MINIMIZE, SW_RESTORE,
-    WM_KEYDOWN, WM_KEYUP, WS_EX_TOPMOST,
+    BringWindowToTop, FindWindowExW, GetForegroundWindow, GetSystemMetrics, GetWindowLongW, GetWindowRect,
+    GetWindowThreadProcessId, IsIconic, PostMessageW, SetCursorPos, SetForegroundWindow, SetWindowLongW, SetWindowPos,
+    ShowWindow, GWL_EXSTYLE, GWL_STYLE, HWND_NOTOPMOST, HWND_TOPMOST, SM_CXSCREEN, SM_CYSCREEN, SWP_FRAMECHANGED,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_MINIMIZE, SW_RESTORE, WM_KEYDOWN, WM_KEYUP, WS_BORDER,
+    WS_EX_TOPMOST,
 };
 
+/// A janela do Aurora: título "Aurora" E deste processo (uma pasta do Explorer chamada Aurora tem o mesmo título).
 fn hwnd() -> windows_sys::Win32::Foundation::HWND {
     let title: Vec<u16> = "Aurora\0".encode_utf16().collect();
-    unsafe { FindWindowW(std::ptr::null(), title.as_ptr()) }
+    let mut h: HWND = std::ptr::null_mut();
+    loop {
+        unsafe {
+            h = FindWindowExW(std::ptr::null_mut(), h, std::ptr::null(), title.as_ptr());
+            let mut pid = 0;
+            if h.is_null() || (GetWindowThreadProcessId(h, &mut pid) != 0 && pid == std::process::id()) {
+                return h;
+            }
+        }
+    }
+}
+
+/// Em tela cheia, a janela ganha uma borda de 1 ponto. Sem ela, algumas placas de vídeo (notebooks com Intel) tiram a
+/// janela OpenGL da composição do Windows e a tela pisca: aparece só o fundo, e o resto some e volta. É o mesmo remédio
+/// que a documentação do Qt indica ("Fullscreen OpenGL Based Windows"). Devolve true quando precisou aplicar.
+pub fn keep_fullscreen_composed() -> bool {
+    unsafe {
+        let h = hwnd();
+        if h.is_null() || !covers_monitor(h) {
+            return false;
+        }
+        let style = GetWindowLongW(h, GWL_STYLE) as u32;
+        if style & WS_BORDER != 0 {
+            return false;
+        }
+        SetWindowLongW(h, GWL_STYLE, (style | WS_BORDER) as i32);
+        SetWindowPos(
+            h,
+            std::ptr::null_mut(),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        );
+        true
+    }
 }
 
 pub fn bring_to_front() {
