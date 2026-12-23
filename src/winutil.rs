@@ -1,6 +1,8 @@
 //! Utilidades Win32: trazer o Aurora à frente, minimizar, teclas globais, encerrar jogo.
 use windows_sys::Win32::Foundation::{HWND, RECT};
-use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
+use windows_sys::Win32::Graphics::Gdi::{
+    CreateRectRgn, GetMonitorInfoW, MonitorFromWindow, SetWindowRgn, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_F11;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     keybd_event, GetAsyncKeyState, KEYEVENTF_KEYUP, VK_CONTROL, VK_MENU,
@@ -28,29 +30,53 @@ fn hwnd() -> windows_sys::Win32::Foundation::HWND {
     }
 }
 
-/// Em tela cheia, a janela ganha uma borda de 1 ponto. Sem ela, algumas placas de vídeo (notebooks com Intel) tiram a
-/// janela OpenGL da composição do Windows e a tela pisca: aparece só o fundo, e o resto some e volta. É o mesmo remédio
-/// que a documentação do Qt indica ("Fullscreen OpenGL Based Windows"). Devolve true quando precisou aplicar.
-pub fn keep_fullscreen_composed() -> bool {
+/// Quanto a janela em tela cheia passa da tela, para baixo.
+const PAST_SCREEN: i32 = 2;
+/// Se o recorte abaixo está aplicado (para tirá-lo ao voltar para janela).
+static CLIPPED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Em tela cheia a janela fica 2 pontos mais alta que a tela. Uma janela OpenGL do tamanho exato da tela pode passar
+/// para "tela cheia exclusiva" pela placa de vídeo, e em alguns notebooks isso pisca: aparece só o fundo e o resto some
+/// e volta. É o que o Godot faz (`display_server_windows.cpp`, "prevent switching to exclusive_fs"). O excesso é
+/// recortado para não aparecer num monitor de baixo. Chamar de tempos em tempos; devolve true quando precisou aplicar.
+pub fn keep_fullscreen_composed(fullscreen: bool) -> bool {
+    use std::sync::atomic::Ordering;
     unsafe {
         let h = hwnd();
-        if h.is_null() || !covers_monitor(h) {
+        if h.is_null() {
             return false;
         }
-        let style = GetWindowLongW(h, GWL_STYLE) as u32;
-        if style & WS_BORDER != 0 {
+        if !fullscreen {
+            if CLIPPED.swap(false, Ordering::SeqCst) {
+                SetWindowRgn(h, std::ptr::null_mut(), 1);
+            }
             return false;
         }
-        SetWindowLongW(h, GWL_STYLE, (style | WS_BORDER) as i32);
+        let mut r: RECT = std::mem::zeroed();
+        let mut mi: MONITORINFO = std::mem::zeroed();
+        mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        if GetWindowRect(h, &mut r) == 0
+            || GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut mi) == 0
+        {
+            return false;
+        }
+        let m = mi.rcMonitor;
+        // só mexe na janela que está exatamente do tamanho da tela (a tela cheia do winit)
+        if (r.left, r.top, r.right, r.bottom) != (m.left, m.top, m.right, m.bottom) {
+            return false;
+        }
+        let (w, hgt) = (m.right - m.left, m.bottom - m.top);
         SetWindowPos(
             h,
             std::ptr::null_mut(),
-            0,
-            0,
-            0,
-            0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            m.left,
+            m.top,
+            w,
+            hgt + PAST_SCREEN,
+            SWP_NOZORDER | SWP_NOACTIVATE,
         );
+        SetWindowRgn(h, CreateRectRgn(0, 0, w, hgt), 1); // o Windows passa a ser dono da região
+        CLIPPED.store(true, Ordering::SeqCst);
         true
     }
 }
