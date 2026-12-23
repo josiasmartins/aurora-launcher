@@ -6,8 +6,9 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 
-/// Endereço permanente da Microsoft para o instalador mais novo (Visual C++ 2015-2022, 64 bits).
-const URL: &str = "https://aka.ms/vs/17/release/vc_redist.x64.exe";
+/// Endereço permanente da Microsoft para o instalador mais novo (Visual C++ v14, 64 bits), o que a documentação dela
+/// indica. O antigo `vs/17` parou numa versão anterior.
+const URL: &str = "https://aka.ms/vc14/vc_redist.x64.exe";
 const DLLS: [&str; 3] = ["vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll"];
 
 /// Trocas para os testes: só valem num Aurora guiado por roteiro, nunca no uso normal.

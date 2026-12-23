@@ -213,8 +213,13 @@ fn halt() {
     }
 }
 
-fn start(wav: Vec<u8>) {
+/// Toca `wav` só se o pedido `my` ainda vale. A conferência é feita com o cadeado: preparar o áudio leva um tempo, e se o
+/// usuário mudou de jogo nesse meio a música antiga começaria e ninguém mais a pararia.
+fn start(my: u64, wav: Vec<u8>) {
     let mut p = PLAYING.lock().unwrap_or_else(|e| e.into_inner());
+    if GENERATION.load(Ordering::SeqCst) != my {
+        return;
+    }
     if !mute() {
         use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_LOOP, SND_MEMORY, SND_NODEFAULT};
         unsafe { PlaySoundW(std::ptr::null(), std::ptr::null_mut(), 0) };
@@ -259,20 +264,130 @@ pub fn play_game(path: std::path::PathBuf, system: String, title: String) {
             };
             pcm
         };
-        if GENERATION.load(Ordering::SeqCst) != my {
-            return;
-        }
-        crate::paths::dbg(&format!(
-            "música: tocando {title} ({:.0} s, {} Hz)",
-            pcm.samples.len() as f32 / (pcm.rate as f32 * pcm.channels as f32),
-            pcm.rate
-        ));
-        start(to_wav(&pcm, 0.55, 900));
+        finish(my, &title, pcm);
     });
+}
+
+/// Última etapa: se o pedido ainda vale, prepara o áudio e toca.
+fn finish(my: u64, title: &str, pcm: Pcm) {
+    if GENERATION.load(Ordering::SeqCst) != my {
+        return;
+    }
+    crate::paths::dbg(&format!(
+        "música: tocando {title} ({:.0} s, {} Hz)",
+        pcm.samples.len() as f32 / (pcm.rate as f32 * pcm.channels as f32),
+        pcm.rate
+    ));
+    start(my, to_wav(&pcm, 0.55, 900));
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn music_that_gets_ready_after_the_game_changed_never_starts() {
+        let old = super::GENERATION.load(std::sync::atomic::Ordering::SeqCst);
+        super::stop(); // o usuário mudou de jogo enquanto o áudio era preparado
+        super::start(old, vec![9u8; 2048]);
+        let playing = super::PLAYING.lock().unwrap_or_else(|e| e.into_inner());
+        assert!(
+            !playing.as_ref().is_some_and(|w| w.len() == 2048),
+            "a música do jogo anterior começou depois da troca"
+        );
+    }
+
+    /// Volume (0 a 1) que ESTE processo está mandando para a saída de som agora, lido do mixer do Windows.
+    fn peak() -> f32 {
+        use windows::core::Interface;
+        use windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation;
+        use windows::Win32::Media::Audio::*;
+        use windows::Win32::System::Com::*;
+        let mut top = 0.0f32;
+        for _ in 0..8 {
+            unsafe {
+                let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+                let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).unwrap();
+                let dev = en.GetDefaultAudioEndpoint(eRender, eConsole).unwrap();
+                let mgr: IAudioSessionManager2 = dev.Activate(CLSCTX_ALL, None).unwrap();
+                let list = mgr.GetSessionEnumerator().unwrap();
+                for i in 0..list.GetCount().unwrap() {
+                    let ctl = list.GetSession(i).unwrap();
+                    let c2: IAudioSessionControl2 = ctl.cast().unwrap();
+                    if c2.GetProcessId().unwrap_or(0) == std::process::id() {
+                        let m: IAudioMeterInformation = ctl.cast().unwrap();
+                        top = top.max(m.GetPeakValue().unwrap_or(0.0));
+                    }
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(40));
+        }
+        top
+    }
+
+    fn tone() -> crate::gamemusic::Pcm {
+        // 20 s de um tom baixinho, como uma música de jogo
+        let samples = (0..48_000 * 20 * 2)
+            .map(|i| (((i / 2) % 100) as i16 - 50) * 40)
+            .collect();
+        super::Pcm {
+            samples,
+            rate: 48_000,
+            channels: 2,
+        }
+    }
+
+    fn settle() {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+
+    /// Com o áudio de verdade: o som para quando a música para, mesmo depois de trocas rápidas, e uma música que ficou
+    /// pronta tarde (o usuário já mudou de jogo) não começa a tocar.
+    /// `cargo test --release --bin aurora real_audio_silence -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn real_audio_silence_after_changing_game() {
+        let play = || {
+            let now = super::GENERATION.load(std::sync::atomic::Ordering::SeqCst);
+            super::start(now, super::to_wav(&tone(), 0.55, 900))
+        };
+        play();
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        let on = peak();
+        println!("tocando: {on}");
+        assert!(on > 0.001, "o medidor não ouviu nada: {on}");
+        super::stop();
+        settle();
+        let off = peak();
+        println!("depois de parar: {off}");
+        assert!(off < 0.001, "continuou tocando depois de parar: {off}");
+        // trocas rápidas de jogo e por fim um jogo sem música
+        for round in 0..5 {
+            for i in 0..40u64 {
+                play();
+                std::thread::sleep(std::time::Duration::from_millis(i % 9 * 12));
+                if i % 3 == 0 {
+                    super::stop();
+                }
+            }
+            super::stop();
+            settle();
+            let off = peak();
+            println!("rodada {round}: {off}");
+            assert!(off < 0.001, "rodada {round}: continuou tocando: {off}");
+        }
+        // o usuário mudou de jogo enquanto a música anterior ainda estava sendo preparada
+        let mine = super::GENERATION.load(std::sync::atomic::Ordering::SeqCst);
+        super::stop();
+        super::finish(mine, "Jogo antigo", tone());
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        let late = peak();
+        println!("música que ficou pronta tarde: {late}");
+        super::stop();
+        assert!(
+            late < 0.001,
+            "a música do jogo anterior começou depois da troca: {late}"
+        );
+    }
+
     /// Com o driver de áudio de verdade: troca/para a música centenas de vezes seguidas, soltando o buffer logo em
     /// seguida (como o programa fazia). Sem a correção o processo morre com acesso inválido em wdmaud.drv.
     /// `cargo test --release --bin aurora real_audio_stress -- --ignored --nocapture` (toca de verdade, em volume baixo).
@@ -304,7 +419,10 @@ mod tests {
         };
         // ritmos variados: do "para logo depois de começar" (milissegundos) ao tempo de uma música tocando de fato
         for round in 0..600u32 {
-            super::start(wav(round as u8));
+            super::start(
+                super::GENERATION.load(std::sync::atomic::Ordering::SeqCst),
+                wav(round as u8),
+            );
             let ms = [0u64, 1, 3, 8, 20, 60, 150][(round % 7) as usize];
             std::thread::sleep(std::time::Duration::from_millis(ms));
             if round % 2 == 0 {
