@@ -26,26 +26,27 @@ A console-style game launcher written in Rust (egui + gilrs). You just press **J
 Every screen also shows its own buttons at the bottom.
 
 ```mermaid
-flowchart LR
-    subgraph menus [" Gamepad — Action — Keyboard "]
-        direction LR
-        dpad["D-pad / left stick"] --> nav(["Navigate"]) --- kArrows["Arrow keys"]
-        a(("A")) --> play(["Select / Play"]) --- kEnter["Enter"]
-        b(("B")) --> back(["Back"]) --- kEsc["Esc"]
-        x(("X")) --> opts(["Game options"]) --- kF4["F4"]
-        y(("Y")) --> fav(["Favorite"]) --- kF2["F2"]
-        bump["LB / RB"] --> sys(["Previous / next system"]) --- kTab["Shift+Tab / Tab"]
-        trig["LT / RT"] --> skip(["Skip 8 games"]) --- kPage["Page Up / Page Down"]
-        sel["Select"] --> search(["Search"]) --- kF5["F5 or just type"]
-        start["Start"] --> cfg(["Settings"]) --- kF1["F1"]
-        none1["—"] --> letter(["Jump to next letter"]) --- kF3["F3"]
-        none2["—"] --> full(["Fullscreen on / off"]) --- kF11["F11"]
-    end
+block-beta
+    columns 3
+    h1["GAMEPAD"] h2["ACTION"] h3["KEYBOARD"]
+    a["A"] aa(["Select / Play"]) ak["Enter"]
+    b["B"] ba(["Back"]) bk["Esc"]
+    x["X"] xa(["Game options"]) xk["F4"]
+    y["Y"] ya(["Favorite"]) yk["F2"]
+    dp["D-pad / left stick"] dpa(["Navigate"]) dpk["Arrow keys"]
+    bu["LB / RB"] bua(["Previous / next system"]) buk["Shift+Tab / Tab"]
+    tr["LT / RT"] tra(["Skip 8 games"]) trk["Page Up / Page Down"]
+    se["Select"] sea(["Search"]) sek["F5 or just type"]
+    st["Start"] sta(["Settings"]) stk["F1"]
+    le["—"] lea(["Jump to next letter"]) lek["F3"]
+    fu["—"] fua(["Fullscreen on / off"]) fuk["F11"]
 
+    classDef head fill:none,stroke:none,font-weight:bold
     classDef green fill:#2e9e4f,stroke:#1c6b34,color:#fff
     classDef red fill:#d64545,stroke:#8f2a2a,color:#fff
     classDef blue fill:#3b73d9,stroke:#26498c,color:#fff
     classDef yellow fill:#e0b12f,stroke:#8f6f14,color:#111
+    class h1,h2,h3 head
     class a green
     class b red
     class x blue
