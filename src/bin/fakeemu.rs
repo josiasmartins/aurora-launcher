@@ -44,7 +44,8 @@ fn always_on_top_window() {
 }
 
 /// "window.txt" ao lado do exe abre uma janela de jogo (a classe é o nome do exe, para o teste achá-la):
-/// "full" = tela cheia; "small" = em janela; "stubborn" = tela cheia que volta ao tamanho dela a cada 100 ms.
+/// "full" = tela cheia; "small" = em janela; "stubborn" = tela cheia que volta ao tamanho dela a cada 100 ms;
+/// "withmain" = tela cheia com a janela principal do emulador (classe + "-main") aberta por cima, como no PCSX2.
 #[cfg(windows)]
 fn game_window(mode: String, class: String) {
     use windows_sys::Win32::UI::WindowsAndMessaging::*;
@@ -73,6 +74,27 @@ fn game_window(mode: String, class: String) {
             std::ptr::null_mut(),
             std::ptr::null(),
         );
+        if mode == "withmain" {
+            let mut name = class.clone();
+            name.pop();
+            name.extend("-main".encode_utf16().chain(Some(0)));
+            wc.lpszClassName = name.as_ptr();
+            RegisterClassW(&wc);
+            CreateWindowExW(
+                0,
+                name.as_ptr(),
+                name.as_ptr(),
+                WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+                100,
+                50,
+                800,
+                600,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null(),
+            );
+        }
         let mut msg: MSG = std::mem::zeroed();
         loop {
             while PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {

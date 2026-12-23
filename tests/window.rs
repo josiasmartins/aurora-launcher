@@ -83,15 +83,33 @@ fn e2e_game_window_that_insists_on_its_size_is_given_up_on() {
 }
 
 #[test]
-fn e2e_game_window_fix_can_be_turned_off() {
+fn e2e_game_emulator_main_window_never_stays_over_the_game() {
     if skip() {
         return;
     }
     let _one = ONE_GAME.lock().unwrap_or_else(|e| e.into_inner());
-    let (r, h) = game("game-off", "full", "steady_games = false\n");
-    std::thread::sleep(std::time::Duration::from_secs(3));
-    assert_eq!(shape(h).past, (0, 0), "desligado, a janela fica como o emulador deixou");
-    assert_eq!(adjusted(&r), 0);
+    let (r, game_window) = game("game-withmain", "withmain", "");
+    let class: Vec<u16> = "game-withmain_mGBA-main".encode_utf16().chain(Some(0)).collect();
+    let mut main: HWND = std::ptr::null_mut();
+    wait_until(20, "a janela principal do emulador de mentira", || {
+        main = unsafe { FindWindowW(class.as_ptr(), std::ptr::null()) };
+        !main.is_null()
+    });
+    let below = || {
+        let mut w = game_window;
+        loop {
+            w = unsafe { GetWindow(w, GW_HWNDNEXT) };
+            if w.is_null() || w == main {
+                return w == main;
+            }
+        }
+    };
+    wait_until(20, "a janela do emulador atrás do jogo", below);
+    assert!(
+        log_of(&r).contains("emulator window moved behind the game"),
+        "{}",
+        log_of(&r)
+    );
 }
 
 /// A janela principal ("Aurora") do processo `pid`.

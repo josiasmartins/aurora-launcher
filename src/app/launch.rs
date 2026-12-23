@@ -218,7 +218,7 @@ impl App {
                 .iter()
                 .filter(|c| c.kind == crate::controllers::Kind::Xbox)
                 .count();
-            crate::project64::prepare(&exe, self.cfg.fullscreen_games, xbox, self.cfg.steady_games);
+            crate::project64::prepare(&exe, self.cfg.fullscreen_games, xbox);
         }
         if emu.id == "blastem" {
             crate::blastem::prepare(&exe);
@@ -238,6 +238,7 @@ impl App {
         if emu.id == "ppsspp" {
             crate::gfx::ppsspp_quiet(&exe);
         }
+        crate::keys2d::prepare(emu.id, &exe);
         // gráficos: perfil do jogo ou global
         let eff = g.gfx.unwrap_or(self.cfg.gfx_global);
         match crate::gfx::apply(emu.id, &exe, &eff, &mut self.cfg.gfx_saved) {
@@ -283,9 +284,7 @@ impl App {
                         crate::winutil::ensure_fullscreen(pid);
                     }
                     let alive = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
-                    if self.cfg.steady_games {
-                        crate::winutil::watch_game_windows(pid, alive.clone());
-                    }
+                    crate::winutil::watch_game_windows(pid, alive.clone());
                     self.running = Some(Running {
                         pid,
                         game: idx,

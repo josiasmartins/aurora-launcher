@@ -8,10 +8,11 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     keybd_event, GetAsyncKeyState, KEYEVENTF_KEYUP, VK_CONTROL, VK_MENU,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, EnumWindows, FindWindowExW, GetForegroundWindow, GetSystemMetrics, GetWindowLongW, GetWindowRect,
-    GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW, SetCursorPos, SetForegroundWindow, SetWindowPos,
-    ShowWindow, GWL_EXSTYLE, HWND_NOTOPMOST, HWND_TOPMOST, SM_CXSCREEN, SM_CYSCREEN, SWP_ASYNCWINDOWPOS,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_MINIMIZE, SW_RESTORE, WM_KEYDOWN, WM_KEYUP, WS_EX_TOPMOST,
+    BringWindowToTop, EnumWindows, FindWindowExW, GetForegroundWindow, GetSystemMetrics, GetWindow, GetWindowLongW,
+    GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW, SetCursorPos,
+    SetForegroundWindow, SetWindowPos, ShowWindow, GWL_EXSTYLE, GWL_STYLE, GW_HWNDPREV, GW_OWNER, HWND_NOTOPMOST,
+    HWND_TOPMOST, SM_CXSCREEN, SM_CYSCREEN, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    SW_MINIMIZE, SW_RESTORE, WM_KEYDOWN, WM_KEYUP, WS_CAPTION, WS_EX_TOPMOST, WS_MAXIMIZEBOX,
 };
 
 /// A janela do Aurora: título "Aurora" E deste processo (uma pasta do Explorer chamada Aurora tem o mesmo título).
@@ -91,7 +92,9 @@ pub fn watch_game_windows(pid: u32, alive: std::sync::Arc<std::sync::atomic::Ato
     std::thread::spawn(move || {
         let mut seen: std::collections::HashMap<usize, (bool, u8)> = Default::default();
         while alive.load(std::sync::atomic::Ordering::SeqCst) {
-            for h in visible_windows(pid) {
+            let windows = visible_windows(pid);
+            hide_behind_game(&windows);
+            for h in windows {
                 let e = seen.entry(h as usize).or_default();
                 let full = exactly_monitor(h);
                 if full && e.0 && e.1 < GAME_TRIES && stretch_past_screen(h, SWP_ASYNCWINDOWPOS) {
@@ -103,6 +106,55 @@ pub fn watch_game_windows(pid: u32, alive: std::sync::Arc<std::sync::atomic::Ato
             std::thread::sleep(std::time::Duration::from_millis(500));
         }
     });
+}
+
+/// Nenhum programa de emulador aparece: com a janela do jogo cobrindo a tela, as outras janelas "de programa" do
+/// mesmo processo (a lista de jogos do PCSX2, por exemplo) vão para trás dela. Só muda a ordem: nada é fechado.
+fn hide_behind_game(windows: &[HWND]) {
+    let Some(&game) = windows.iter().find(|&&h| covers_monitor(h) && !is_program_window(h)) else {
+        return;
+    };
+    for &h in windows {
+        if h == game || !is_program_window(h) || !is_above(h, game) {
+            continue;
+        }
+        unsafe {
+            if GetForegroundWindow() == h {
+                keybd_event(VK_MENU as u8, 0, 0, 0);
+                keybd_event(VK_MENU as u8, 0, KEYEVENTF_KEYUP, 0);
+                SetForegroundWindow(game);
+            }
+            SetWindowPos(
+                h,
+                game,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
+            );
+        }
+        crate::paths::dbg("emulator window moved behind the game");
+    }
+}
+
+/// Janela principal de um programa: sem dono, com barra de título e botão de maximizar. Diálogos ficam de fora.
+fn is_program_window(h: HWND) -> bool {
+    unsafe {
+        let style = GetWindowLongW(h, GWL_STYLE) as u32;
+        GetWindow(h, GW_OWNER).is_null() && style & WS_CAPTION == WS_CAPTION && style & WS_MAXIMIZEBOX != 0
+    }
+}
+
+fn is_above(h: HWND, other: HWND) -> bool {
+    let mut w = other;
+    for _ in 0..500 {
+        w = unsafe { GetWindow(w, GW_HWNDPREV) };
+        if w.is_null() || w == h {
+            break;
+        }
+    }
+    w == h
 }
 
 fn exactly_monitor(h: HWND) -> bool {

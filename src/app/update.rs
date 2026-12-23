@@ -37,7 +37,7 @@ impl eframe::App for App {
             && self.running.is_none()
             && self.screen == Screen::Home
             && self.cfg.account_asked
-            && !self.cfg.tour_done
+            && !self.cfg.full_tour_done
             && (std::env::var_os("AURORA_SCRIPT").is_none() || std::env::var_os("AURORA_TOUR").is_some())
         {
             self.open_tour();

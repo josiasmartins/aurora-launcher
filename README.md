@@ -48,7 +48,7 @@ flowchart LR
     menu -- "B / Esc" --> game["Back to the game"]
 ```
 
-On the first run (and once after updating) a four-screen tour shows what Aurora does and these basics. Open it again any time in **Settings > Como usar o Aurora**.
+On the first run (and once after updating) a tour shows everything Aurora does, ending with the whole gamepad and keyboard drawn out. Open it again any time in **Settings > Como usar o Aurora**.
 
 ### In Aurora
 
@@ -86,7 +86,11 @@ Movement depends on the console's main control:
 
 On Nintendo 64: **K** = A, **J** = B, **1** = Z, **Q** / **E** = L / R, **T F G H** = C buttons.
 
-This layout is set up for PlayStation 1, 2 and 3, Nintendo 64, GameCube, 3DS and Xbox 360. On 3DS, Nintendo 64, PS3 and Xbox 360 the keyboard is used when no gamepad is connected as the game starts. The other emulators keep their own factory keys.
+The same layout is set up for PlayStation 1, 2 and 3, PSP, PS Vita, Nintendo 64, GameCube, 3DS, DS, NES, Super Nintendo, Game Boy, Mega Drive, Dreamcast, PS4 and Xbox 360. Each key stands for a gamepad button, so the game reacts as it does to that button. A key mapping you changed yourself is kept.
+
+- On 3DS, Nintendo 64, PS3 and Xbox 360 the keyboard is used when no gamepad is connected as the game starts.
+- On PS4 (shadPS4) it applies from the second time a game is opened, because the emulator creates its file on the first one.
+- Switch (Eden) and PS5 (KytyPS5) keep their own factory keys. On KytyPS5, J is Cross and K is Square.
 
 ## Building
 ```
@@ -203,7 +207,7 @@ In **Settings** (or in each game's options) choose the emulator's default, the c
 
 **Show FPS, CPU, GPU and memory in game** puts a panel in the corner of the screen. FPS is the number of frames delivered to the screen (limited to the monitor's refresh rate).
 
-**Flickering screen on some notebooks:** Aurora makes the full-screen game window 2 pixels taller than the screen (clipped, nothing shows outside it) so the graphics driver does not switch it to exclusive full screen. It can add a little input delay; turn it off in Settings, "Evitar tela piscando nos jogos". With the same option on, Nintendo 64 games also run with the video plugin's buffer clearing turned off (`buff_clear=0`), so it does not paint the screen black between frames.
+**Flickering screen on some notebooks:** Aurora makes the full-screen game window 2 pixels taller than the screen (clipped, nothing shows outside it) so the graphics driver does not switch it to exclusive full screen. This is automatic. Nintendo 64 games also run with the video plugin's buffer clearing turned off (`buff_clear=0`), so it does not paint the screen black between frames.
 
 ## PS Vita
 

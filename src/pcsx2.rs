@@ -68,6 +68,8 @@ pub(crate) fn configure(text: &str, bios: Option<(&Path, &str)>) -> String {
     let mut l: Vec<String> = text.lines().map(str::to_string).collect();
     crate::duck::set(&mut l, "UI", "SetupWizardIncomplete", "false");
     crate::duck::set(&mut l, "UI", "ConfirmShutdown", "false");
+    // sem isto a janela principal (a lista de jogos) fica aberta por cima do jogo em tela cheia
+    crate::duck::set(&mut l, "UI", "HideMainWindowWhenRunning", "true");
     crate::duck::set(&mut l, "AutoUpdater", "CheckAtStartup", "false");
     if let Some((dir, file)) = bios {
         crate::duck::set(&mut l, "Folders", "Bios", &dir.to_string_lossy());

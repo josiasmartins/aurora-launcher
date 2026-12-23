@@ -56,7 +56,7 @@ fn prepare_in(exe: &Path, dir: &Path) {
             return;
         }
     }
-    let new = strip_menu(&default);
+    let new = crate::keys2d::blastem_text(&strip_menu(&default));
     if std::fs::read_to_string(&file).ok().as_deref() != Some(new.as_str()) {
         let _ = std::fs::create_dir_all(dir);
         let _ = std::fs::write(&file, new);

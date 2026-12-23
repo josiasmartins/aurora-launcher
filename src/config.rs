@@ -18,8 +18,6 @@ pub struct Config {
     /// Música do jogo (PSP, PS3 e 3DS) tocando enquanto ele está selecionado.
     pub game_music: bool,
     pub window_fullscreen: bool,
-    /// Ajusta a janela do jogo em tela cheia para não piscar em alguns notebooks.
-    pub steady_games: bool,
     pub first_run_done: bool,
     pub gfx_global: crate::gfx::Gfx,
     pub gfx_saved: crate::gfx::Saved,
@@ -32,7 +30,7 @@ pub struct Config {
     /// Já pedimos a criação do usuário na primeira abertura.
     pub account_asked: bool,
     /// "Como usar o Aurora" já foi visto.
-    pub tour_done: bool,
+    pub full_tour_done: bool,
     /// Versão instalada/conhecida por emulador, para os avisos de atualização.
     pub known_versions: HashMap<String, String>,
     /// Perfis do Xenia já criados (nome -> XUID).
@@ -50,7 +48,6 @@ impl Default for Config {
             cover_3d: false,
             game_music: false,
             window_fullscreen: true,
-            steady_games: true,
             first_run_done: false,
             gfx_global: Default::default(),
             gfx_saved: HashMap::new(),
@@ -59,7 +56,7 @@ impl Default for Config {
             players: vec![],
             slot_player: vec![],
             account_asked: false,
-            tour_done: false,
+            full_tour_done: false,
             known_versions: HashMap::new(),
             xenia_profiles: HashMap::new(),
         }

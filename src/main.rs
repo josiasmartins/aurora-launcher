@@ -18,6 +18,7 @@ mod gamemusic;
 mod gfx;
 mod input;
 mod keyboard;
+mod keys2d;
 mod library;
 mod mesen;
 mod mgba;

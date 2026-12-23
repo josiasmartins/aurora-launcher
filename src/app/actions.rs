@@ -266,11 +266,6 @@ impl App {
             on(self.cfg.window_fullscreen),
         ));
         v.push((
-            Item::Steady,
-            "Evitar tela piscando nos jogos".into(),
-            on(self.cfg.steady_games),
-        ));
-        v.push((
             Item::Stats,
             "Mostrar FPS, CPU, GPU e memória no jogo".into(),
             on(self.cfg.show_stats),
@@ -402,10 +397,6 @@ impl App {
                 };
                 let by_arrow = a != Act::Accept;
                 match item.clone() {
-                    Item::Steady => {
-                        self.cfg.steady_games = !self.cfg.steady_games;
-                        self.cfg.save();
-                    }
                     Item::Stats => {
                         self.cfg.show_stats = !self.cfg.show_stats;
                         self.cfg.save();
@@ -553,7 +544,6 @@ pub(crate) fn section_of(i: &Item) -> &'static str {
         Item::AddFolder | Item::RemoveFolder(_) | Item::Rescan | Item::Unhide => "Biblioteca de jogos",
         Item::GameFs
         | Item::WinFs
-        | Item::Steady
         | Item::Stats
         | Item::Cover3d
         | Item::GameMusic
@@ -581,7 +571,6 @@ pub(crate) fn icon_of(i: &Item) -> char {
         Item::Unhide => '\u{E7B3}',
         Item::GameFs => '\u{E7FC}',
         Item::WinFs => '\u{E740}',
-        Item::Steady => '\u{E7F8}',
         Item::Stats => '\u{E9D9}',
         Item::Cover3d => '\u{E7C5}',
         Item::GameMusic => '\u{E8D6}',

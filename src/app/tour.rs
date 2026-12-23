@@ -1,20 +1,43 @@
-//! "Como usar o Aurora": quatro cartões curtos (o que o Aurora faz e como usar) na primeira abertura (e depois em Configurações). Os desenhos seguem o
+//! "Como usar o Aurora": os recursos do Aurora, como usar, e no fim o controle e o teclado inteiros na primeira abertura (e depois em Configurações). Os desenhos seguem o
 //! aparelho em uso: botões no controle, teclas no teclado.
+use super::tour_maps::{draw_gamepad, draw_keyboard};
 use super::*;
 
 /// (botões da linha, o que fazem). Um "botão" de um símbolo só da fonte de ícones é desenhado como ícone.
 type Row = (&'static [&'static str], &'static str);
 
-pub(crate) const PAGES: [(&str, &str, &[Row]); 4] = [
+pub(crate) const PAGES: [(&str, &str, &[Row]); 8] = [
     (
         "Bem-vindo ao Aurora",
         "Seu videogame com todos os emuladores, e o trabalho chato por conta dele.",
         &[
-            (&["\u{EB9F}"], "Encontra seus jogos e baixa as capas sozinho"),
-            (&["\u{E719}"], "Instala e configura os emuladores pela loja"),
-            (&["\u{E753}"], "Guarda seus saves na nuvem"),
-            (&["\u{E7FC}"], "Menu durante o jogo, sem janelas do Windows"),
+            (&["\u{EB9F}"], "Acha seus jogos e baixa as capas sozinho, em 3D"),
+            (&["\u{E946}"], "Sinopse, gênero e ano de cada jogo"),
+            (&["\u{E735}"], "Favoritos, jogados recentemente e tempo de jogo"),
+            (&["\u{E721}"], "Busca pelo nome, com teclado na tela"),
+            (&["\u{E8D6}"], "Música do jogo ao passar por ele (PSP, PS3 e 3DS)"),
+        ],
+    ),
+    (
+        "Tudo pronto sozinho",
+        "Nada de janelas do Windows nem de configurar emulador.",
+        &[
+            (&["\u{E719}"], "Loja de emuladores: instala, atualiza e remove"),
+            (&["\u{E896}"], "Baixa firmware e componentes que faltarem"),
+            (&["\u{E7FC}"], "Controle e teclado já configurados"),
+            (&["\u{E740}"], "Jogo em tela cheia, sem piscar"),
             (&["\u{E895}"], "Avisa e se atualiza com um botão"),
+        ],
+    ),
+    (
+        "Seu, do seu jeito",
+        "Cada pessoa com o seu perfil, e os saves guardados.",
+        &[
+            (&["\u{E753}"], "Saves na nuvem, também em outro PC"),
+            (&["\u{E77B}"], "Até 8 controles, cada um com seu perfil"),
+            (&["\u{E7F4}"], "Resolução e gráficos por jogo ou para todos"),
+            (&["\u{E9D9}"], "FPS, CPU, GPU e memória durante o jogo"),
+            (&["\u{E8F4}"], "Várias pastas de jogos, e dá para ocultar os que quiser"),
         ],
     ),
     (
@@ -41,6 +64,12 @@ pub(crate) const PAGES: [(&str, &str, &[Row]); 4] = [
         "O único atalho que vale decorar. Ele abre o menu, e de lá você volta ao Aurora.",
         &[(&["SELECT", "+", "START"], "Segure durante o jogo")],
     ),
+    ("O controle", "Tudo o que cada botão faz.", &[]),
+    (
+        "O teclado inteiro",
+        "As mesmas funções, para quem joga sem controle.",
+        &[],
+    ),
 ];
 
 /// Os ícones da fonte do Windows ficam na área de uso privado.
@@ -65,7 +94,7 @@ impl App {
     }
 
     fn close_tour(&mut self) {
-        self.cfg.tour_done = true;
+        self.cfg.full_tour_done = true;
         self.cfg.save();
         self.screen = Screen::Home;
     }
@@ -91,10 +120,15 @@ impl App {
 
     pub(crate) fn draw_tour(&mut self, ui: &mut egui::Ui, p: &egui::Painter, rect: Rect, u: f32, accent: [u8; 3]) {
         p.rect_filled(rect, 0.0, Color32::from_rgba_unmultiplied(6, 6, 12, 246));
-        let card = Rect::from_center_size(
-            Pos2::new(rect.center().x, rect.center().y - 20.0 * u),
-            Vec2::new(980.0 * u, 640.0 * u),
-        );
+        let page = self.tour_page.min(PAGES.len() - 1);
+        let (title, sub, rows) = PAGES[page];
+        // as telas do controle e do teclado precisam de mais espaço
+        let size = if rows.is_empty() {
+            Vec2::new(1520.0, 780.0)
+        } else {
+            Vec2::new(980.0, 640.0)
+        };
+        let card = Rect::from_center_size(Pos2::new(rect.center().x, rect.center().y - 20.0 * u), size * u);
         p.rect_filled(card, cr(32.0 * u), Color32::from_rgb(22, 22, 34));
         p.rect_stroke(
             card,
@@ -102,8 +136,6 @@ impl App {
             Stroke::new(2.0_f32, rgba(accent, 150)),
             StrokeKind::Inside,
         );
-        let page = self.tour_page.min(PAGES.len() - 1);
-        let (title, sub, rows) = PAGES[page];
         text(
             p,
             Pos2::new(card.center().x, card.top() + 80.0 * u),
@@ -120,11 +152,27 @@ impl App {
             reg(22.0 * u),
             Color32::from_gray(170),
         );
+        if rows.is_empty() {
+            let middle = Pos2::new(card.center().x, card.center().y + 40.0 * u);
+            if page + 1 == PAGES.len() {
+                draw_keyboard(p, middle, u);
+                text(
+                    p,
+                    Pos2::new(card.center().x, card.bottom() - 84.0 * u),
+                    Align2::CENTER_CENTER,
+                    "Durante o jogo: Backspace + Enter abre o menu.  No N64, GameCube e 3DS as setas são o analógico.",
+                    reg(21.0 * u),
+                    Color32::from_gray(190),
+                );
+            } else {
+                draw_gamepad(p, middle, u);
+            }
+        }
         // linhas centralizadas na altura que sobra, com os botões alinhados numa coluna
         let many = rows.len() > 4;
         let row_h = if many { 68.0 * u } else { 82.0 * u };
         // ícones ocupam pouco: o texto chega mais perto deles do que dos botões
-        let column = if icon_glyph(rows[0].0[0]).is_some() {
+        let column = if rows.first().is_some_and(|r| icon_glyph(r.0[0]).is_some()) {
             200.0
         } else {
             320.0
@@ -224,7 +272,7 @@ mod tests {
 
     #[test]
     fn the_exit_shortcut_shown_on_the_keyboard_is_the_one_that_works() {
-        let (_, _, rows) = PAGES[PAGES.len() - 1];
+        let (_, _, rows) = PAGES.iter().find(|p| p.0 == "Para sair de um jogo").unwrap();
         let keys: Vec<&str> = rows[0].0.iter().map(|b| chip_key(b, true)).collect();
         assert_eq!(keys, ["Backspace", "+", "Enter"]);
         assert_eq!(chip_key("START", false), "O", "fora do jogo, Configurações é a tecla O");

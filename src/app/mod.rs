@@ -34,6 +34,7 @@ mod selfupdate;
 mod splash;
 mod store;
 mod tour;
+mod tour_maps;
 mod update;
 
 pub(crate) use actions::{icon_of, section_of};
@@ -64,7 +65,6 @@ pub(crate) enum Screen {
 
 #[derive(Clone, PartialEq)]
 pub(crate) enum Item {
-    Steady,
     Stats,
     Cover3d,
     GameMusic,

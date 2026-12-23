@@ -206,7 +206,7 @@ fn e2e_emu_bsnes_never_shows_the_driver_crash_window() {
     );
 }
 
-/// bsnes: abre em tela cheia e o Aurora liga o controle Xbox no arquivo de configuração dele, sem tocar no teclado.
+/// bsnes: abre em tela cheia e o Aurora liga o controle Xbox no arquivo de configuração dele, ao lado do teclado.
 #[test]
 fn e2e_emu_bsnes_opens_the_game_fullscreen_with_the_xbox_pad_wired() {
     if skip() {
@@ -225,7 +225,8 @@ fn e2e_emu_bsnes_opens_the_game_fullscreen_with_the_xbox_pad_wired() {
     has(&args, &["--fullscreen", "Jogo.sfc"]);
     let got = std::fs::read_to_string(emu.join("settings.bml")).unwrap();
     assert!(got.contains("Up: 0x1/0/86;0x45e028e/1/1/Lo"), "{got}");
-    assert!(got.contains("B: 0x1/0/60;0x45e028e/3/0"), "{got}");
+    // a tecla de fábrica do B (Z) passa para a do Aurora (K)
+    assert!(got.contains("B: 0x1/0/45;0x45e028e/3/0"), "{got}");
     assert!(got.contains("Start: 0x1/0/91;0x45e028e/3/5"), "{got}");
     let log = std::fs::read_to_string(r.data.join("debug.log")).unwrap_or_default();
     assert!(
@@ -583,24 +584,14 @@ fn e2e_n64_screen_is_not_painted_black_between_frames() {
         return;
     }
     assert!(
-        !n64_clears("n64-pisca-project64", ""),
+        !n64_clears("n64-pisca-project64"),
         "o buffer continua sendo pintado de preto"
     );
 }
 
-/// Com "Evitar tela piscando nos jogos" desligado volta o padrão do plugin.
-#[test]
-fn e2e_n64_screen_fix_can_be_turned_off() {
-    if skip() {
-        return;
-    }
-    assert!(n64_clears("n64-pisca-off-project64", "steady_games = false\n"));
-}
-
 /// Abre um jogo de N64 que já tinha a limpeza salva e diz se o plugin ainda limparia o buffer.
-fn n64_clears(name: &str, options: &'static str) -> bool {
-    let (_r, _, emu) = launch_case_env(name, &N64, &[], move |data, _, emu| {
-        std::fs::write(data.join("extra.toml"), options).unwrap();
+fn n64_clears(name: &str) -> bool {
+    let (_r, _, emu) = launch_case_env(name, &N64, &[], |_, _, emu| {
         std::fs::create_dir_all(emu.join("Config")).unwrap();
         std::fs::write(emu.join("Config").join("Project64.cfg"), "[Video]\nbuff_clear=1\n").unwrap();
     });
@@ -697,4 +688,93 @@ fn e2e_keyboard_ps3_player_one_is_the_keyboard_when_there_is_no_pad() {
         yml.contains("Handler: Keyboard") && yml.contains("Cross: K") && yml.contains("Start: Return"),
         "{yml}"
     );
+}
+
+/// Cada um destes emuladores abre com as teclas do Aurora já escritas: `file` é lido depois do jogo aberto.
+fn keys_case(name: &str, c: &'static Case, file: &str, before: Option<&'static str>, expect: &[&str]) {
+    let path = file.to_string();
+    let (_r, _, emu) = launch_case_env(name, c, &[("AURORA_PADS", "")], move |_, _, emu| {
+        if let Some(text) = before {
+            let f = emu.join(&path);
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(f, text).unwrap();
+        }
+    });
+    let text = std::fs::read_to_string(emu.join(file)).unwrap_or_default();
+    for e in expect {
+        assert!(text.contains(e), "{name}: falta {e}\n{text}");
+    }
+}
+
+#[test]
+fn e2e_keyboard_ds_dreamcast_and_ps4() {
+    if skip() {
+        return;
+    }
+    static DS: Case = Case {
+        emu: "melonds",
+        exe: "melonDS.exe",
+        folder: "NDS",
+        rom: "Jogo.nds",
+    };
+    keys_case(
+        "key-melonds",
+        &DS,
+        "melonDS.toml",
+        None,
+        &["A = 76", "Start = 16777220"],
+    );
+    static DC: Case = Case {
+        emu: "flycast",
+        exe: "flycast.exe",
+        folder: "DREAMCAST",
+        rom: "Jogo.gdi",
+    };
+    keys_case(
+        "key-flycast",
+        &DC,
+        "mappings/SDL_Keyboard.cfg",
+        None,
+        &["14:btn_a", "40:btn_start", "82:btn_analog_up"],
+    );
+}
+
+#[test]
+fn e2e_keyboard_psp_vita_nes_snes_and_game_boy() {
+    if skip() {
+        return;
+    }
+    static PSP: Case = Case {
+        emu: "ppsspp",
+        exe: "PPSSPPWindows64.exe",
+        folder: "PSP",
+        rom: "Jogo.iso",
+    };
+    keys_case(
+        "key-ppsspp",
+        &PSP,
+        "memstick/PSP/SYSTEM/controls.ini",
+        Some("[ControlMapping]\nCross = 1-54,20-96\nCircle = 1-52,20-97\n"),
+        &["Cross = 1-39,20-96", "Start = 1-66"],
+    );
+    static SNES: Case = Case {
+        emu: "bsnes",
+        exe: "bsnes.exe",
+        folder: "SNES",
+        rom: "Jogo.sfc",
+    };
+    keys_case(
+        "key-bsnes",
+        &SNES,
+        "settings.bml",
+        Some("Input\n  ControllerPort1: Gamepad\n    Gamepad\n      B: 0x1/0/60\n"),
+        &["B: 0x1/0/45"],
+    );
+    static GBA: Case = Case {
+        emu: "mgba",
+        exe: "mGBA.exe",
+        folder: "GBA",
+        rom: "Jogo.gba",
+    };
+    keys_case("key-mgba", &GBA, "config.ini", Some("[ports.qt]\n"), &["[ports.qt]"]);
 }

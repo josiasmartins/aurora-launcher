@@ -1,0 +1,273 @@
+//! As duas últimas telas do tutorial: o controle inteiro e o teclado inteiro, com o que cada um faz.
+use super::*;
+
+const GREEN: Color32 = Color32::from_rgb(76, 189, 96);
+const RED: Color32 = Color32::from_rgb(224, 74, 74);
+const BLUE: Color32 = Color32::from_rgb(70, 130, 235);
+const YELLOW: Color32 = Color32::from_rgb(242, 190, 50);
+const MOVE: Color32 = Color32::from_rgb(140, 104, 232);
+const AIM: Color32 = Color32::from_rgb(46, 170, 178);
+const SHOULDER: Color32 = Color32::from_rgb(226, 132, 58);
+const SYSTEM: Color32 = Color32::from_rgb(120, 124, 150);
+
+/// (linha, coluna, largura em teclas, tecla, o que faz, cor). Tecla sem função fica apagada (texto vazio).
+type Key = (u8, f32, f32, &'static str, &'static str, Color32);
+
+const OFF: Color32 = Color32::TRANSPARENT;
+
+pub(crate) const KEYBOARD: [Key; 45] = [
+    (0, 0.0, 1.0, "Esc", "Voltar", RED),
+    (0, 1.0, 1.0, "1", "LT", SHOULDER),
+    (0, 2.0, 1.0, "2", "L3", SYSTEM),
+    (0, 3.0, 1.0, "3", "RT", SHOULDER),
+    (0, 4.0, 1.0, "4", "R3", SYSTEM),
+    (0, 5.0, 1.0, "5", "", OFF),
+    (0, 6.0, 1.0, "6", "", OFF),
+    (0, 7.0, 1.0, "7", "", OFF),
+    (0, 8.0, 1.0, "8", "", OFF),
+    (0, 9.0, 1.0, "9", "", OFF),
+    (0, 10.0, 1.0, "0", "", OFF),
+    (0, 11.0, 2.0, "Backspace", "Select · Buscar", SYSTEM),
+    (1, 0.5, 1.0, "Q", "LB", SHOULDER),
+    (1, 1.5, 1.0, "W", "▲", MOVE),
+    (1, 2.5, 1.0, "E", "RB", SHOULDER),
+    (1, 3.5, 1.0, "R", "", OFF),
+    (1, 4.5, 1.0, "T", "▲", AIM),
+    (1, 5.5, 1.0, "Y", "", OFF),
+    (1, 6.5, 1.0, "U", "", OFF),
+    (1, 7.5, 1.0, "I", "Y", YELLOW),
+    (1, 8.5, 1.0, "O", "Config.", SYSTEM),
+    (1, 9.5, 1.0, "P", "", OFF),
+    (2, 0.8, 1.0, "A", "◄", MOVE),
+    (2, 1.8, 1.0, "S", "▼", MOVE),
+    (2, 2.8, 1.0, "D", "►", MOVE),
+    (2, 3.8, 1.0, "F", "◄", AIM),
+    (2, 4.8, 1.0, "G", "▼", AIM),
+    (2, 5.8, 1.0, "H", "►", AIM),
+    (2, 6.8, 1.0, "J", "X", BLUE),
+    (2, 7.8, 1.0, "K", "A", GREEN),
+    (2, 8.8, 1.0, "L", "B", RED),
+    (2, 10.3, 2.4, "Enter", "Start · Jogar", GREEN),
+    (3, 1.3, 1.0, "Z", "", OFF),
+    (3, 2.3, 1.0, "X", "", OFF),
+    (3, 3.3, 1.0, "C", "", OFF),
+    (3, 4.3, 1.0, "V", "", OFF),
+    (3, 5.3, 1.0, "B", "", OFF),
+    (3, 6.3, 1.0, "N", "", OFF),
+    (3, 7.3, 1.0, "M", "", OFF),
+    (3, 14.4, 1.0, "↑", "Mover", MOVE),
+    (4, 13.4, 1.0, "←", "Mover", MOVE),
+    (4, 14.4, 1.0, "↓", "Mover", MOVE),
+    (4, 15.4, 1.0, "→", "Mover", MOVE),
+    (4, 0.0, 1.0, "F5", "Buscar", SYSTEM),
+    (4, 1.0, 1.0, "F11", "Tela", SYSTEM),
+];
+
+pub(crate) fn draw_keyboard(p: &egui::Painter, center: Pos2, u: f32) {
+    let step = 82.0 * u;
+    let (width, height) = (16.4 * step, 5.0 * step);
+    let origin = Pos2::new(center.x - width / 2.0, center.y - height / 2.0);
+    for (row, col, w, key, what, color) in KEYBOARD {
+        let r = Rect::from_min_size(
+            origin + Vec2::new(col * step, f32::from(row) * step),
+            Vec2::new(w * step, step).shrink_by(8.0 * u),
+        );
+        let used = !what.is_empty();
+        p.rect_filled(
+            r,
+            cr(10.0 * u),
+            if used { color } else { Color32::from_white_alpha(14) },
+        );
+        let ink = if color == YELLOW || color == GREEN {
+            Color32::from_rgb(12, 12, 20)
+        } else {
+            Color32::WHITE
+        };
+        text(
+            p,
+            if used {
+                Pos2::new(r.center().x, r.top() + 24.0 * u)
+            } else {
+                r.center()
+            },
+            Align2::CENTER_CENTER,
+            key,
+            bold(22.0 * u),
+            if used { ink } else { Color32::from_gray(110) },
+        );
+        if used {
+            text(
+                p,
+                Pos2::new(r.center().x, r.bottom() - 18.0 * u),
+                Align2::CENTER_CENTER,
+                what,
+                reg(14.0 * u),
+                ink,
+            );
+        }
+    }
+}
+
+trait Shrink {
+    fn shrink_by(self, by: f32) -> Vec2;
+}
+impl Shrink for Vec2 {
+    fn shrink_by(self, by: f32) -> Vec2 {
+        Vec2::new(self.x - by, self.y - by)
+    }
+}
+
+/// (ponto no desenho do controle, lado do texto, altura do texto, botão, o que faz)
+type Callout = ((f32, f32), f32, f32, &'static str, &'static str);
+
+pub(crate) const CALLOUTS: [Callout; 6] = [
+    ((-210.0, -205.0), -1.0, -220.0, "LT", "Pular 8 jogos para trás"),
+    ((-200.0, -160.0), -1.0, -145.0, "LB", "Videogame anterior"),
+    ((-160.0, -60.0), -1.0, -45.0, "Analógico", "Navegar"),
+    ((-80.0, 55.0), -1.0, 75.0, "Direcional", "Navegar"),
+    ((210.0, -205.0), 1.0, -220.0, "RT", "Pular 8 jogos para a frente"),
+    ((200.0, -160.0), 1.0, -145.0, "RB", "Próximo videogame"),
+];
+
+/// Os quatro botões da frente têm cor própria: a legenda usa a cor, sem linhas cruzando o desenho.
+const FACE: [(&str, &str, Color32); 4] = [
+    ("A", "Jogar e confirmar", GREEN),
+    ("B", "Voltar", RED),
+    ("X", "Opções do jogo", BLUE),
+    ("Y", "Favorito", YELLOW),
+];
+
+pub(crate) fn draw_gamepad(p: &egui::Painter, center: Pos2, u: f32) {
+    let at = |x: f32, y: f32| center + Vec2::new(x * u, y * u);
+    let body = Color32::from_rgb(52, 54, 74);
+    // gatilhos e botões de cima
+    for side in [-1.0f32, 1.0] {
+        p.rect_filled(
+            Rect::from_center_size(at(side * 185.0, -205.0), Vec2::new(100.0 * u, 34.0 * u)),
+            cr(14.0 * u),
+            SHOULDER,
+        );
+        p.rect_filled(
+            Rect::from_center_size(at(side * 170.0, -160.0), Vec2::new(150.0 * u, 34.0 * u)),
+            cr(14.0 * u),
+            SHOULDER,
+        );
+        // empunhaduras
+        p.circle_filled(at(side * 185.0, 75.0), 100.0 * u, body);
+    }
+    p.rect_filled(
+        Rect::from_center_size(at(0.0, -35.0), Vec2::new(490.0 * u, 210.0 * u)),
+        cr(100.0 * u),
+        body,
+    );
+    // analógicos
+    for (x, y, color) in [(-160.0, -60.0, MOVE), (80.0, 40.0, AIM)] {
+        p.circle_filled(at(x, y), 44.0 * u, Color32::from_rgb(24, 25, 38));
+        p.circle_filled(at(x, y), 28.0 * u, color);
+    }
+    // direcional
+    for size in [Vec2::new(88.0, 30.0), Vec2::new(30.0, 88.0)] {
+        p.rect_filled(Rect::from_center_size(at(-80.0, 45.0), size * u), cr(7.0 * u), MOVE);
+    }
+    for (x, y, letter, color) in [
+        (160.0, -98.0, "Y", YELLOW),
+        (122.0, -60.0, "X", BLUE),
+        (198.0, -60.0, "B", RED),
+        (160.0, -22.0, "A", GREEN),
+    ] {
+        p.circle_filled(at(x, y), 21.0 * u, color);
+        text(
+            p,
+            at(x, y),
+            Align2::CENTER_CENTER,
+            letter,
+            bold(20.0 * u),
+            Color32::from_rgb(12, 12, 20),
+        );
+    }
+    for x in [-52.0, 52.0] {
+        p.rect_filled(
+            Rect::from_center_size(at(x, -85.0), Vec2::new(46.0 * u, 22.0 * u)),
+            cr(11.0 * u),
+            SYSTEM,
+        );
+    }
+    // legendas, com uma linha até o botão
+    let thin = Stroke::new(1.5_f32 * u, Color32::from_white_alpha(70));
+    let label = |anchor: Pos2, align: Align2, button: &str, what: &str| {
+        text(
+            p,
+            anchor + Vec2::new(0.0, -11.0 * u),
+            align,
+            button,
+            bold(23.0 * u),
+            Color32::WHITE,
+        );
+        text(
+            p,
+            anchor + Vec2::new(0.0, 15.0 * u),
+            align,
+            what,
+            reg(19.0 * u),
+            Color32::from_gray(175),
+        );
+    };
+    for ((x, y), side, ty, button, what) in CALLOUTS {
+        let end = at(side * 340.0, ty);
+        p.line_segment([at(x, y), end], thin);
+        let align = if side < 0.0 {
+            Align2::RIGHT_CENTER
+        } else {
+            Align2::LEFT_CENTER
+        };
+        label(end + Vec2::new(side * 12.0 * u, 0.0), align, button, what);
+    }
+    for (x, button, what) in [(-52.0, "SELECT", "Buscar"), (52.0, "START", "Ajustes")] {
+        p.line_segment([at(x, -85.0), at(x, -168.0)], thin);
+        label(at(x, -196.0), Align2::CENTER_CENTER, button, what);
+    }
+    for (i, (button, what, color)) in FACE.into_iter().enumerate() {
+        let y = -55.0 + i as f32 * 66.0;
+        let c = at(362.0, y);
+        p.circle_filled(c, 21.0 * u, color);
+        text(
+            p,
+            c,
+            Align2::CENTER_CENTER,
+            button,
+            bold(20.0 * u),
+            Color32::from_rgb(12, 12, 20),
+        );
+        text(
+            p,
+            c + Vec2::new(36.0 * u, 0.0),
+            Align2::LEFT_CENTER,
+            what,
+            reg(21.0 * u),
+            Color32::WHITE,
+        );
+    }
+    text(
+        p,
+        at(0.0, 250.0),
+        Align2::CENTER_CENTER,
+        "Durante o jogo: segure SELECT + START para abrir o menu",
+        bold(22.0 * u),
+        Color32::WHITE,
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_drawn_keyboard_matches_the_keys_that_work() {
+        for (key, button) in [("K", "A"), ("L", "B"), ("J", "X"), ("I", "Y"), ("Q", "LB"), ("E", "RB")] {
+            let k = KEYBOARD.iter().find(|k| k.3 == key).unwrap();
+            assert_eq!(k.4, button, "{key}");
+        }
+        assert!(KEYBOARD.iter().any(|k| k.3 == "Enter" && k.4.starts_with("Start")));
+        assert!(KEYBOARD.iter().any(|k| k.3 == "Backspace" && k.4.starts_with("Select")));
+    }
+}

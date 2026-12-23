@@ -9,8 +9,8 @@
 //! foi de 60 para 29 Hz e derrubou o sinal (tela preta). O Aurora aponta o plugin para o modo que já está em uso.
 //!
 //! Piscada: por padrão o plugin pinta o buffer de preto depois de cada quadro (`buff_clear`, `newSwapBuffers` em
-//! `Main.cpp`). Num notebook Dell Inspiron 14 3000 esse preto aparecia na tela, em faixas. Com "Evitar tela piscando
-//! nos jogos" ligado o Aurora desliga a limpeza: o que sobra no buffer é o quadro anterior, não preto.
+//! `Main.cpp`). Num notebook Dell Inspiron 14 3000 esse preto aparecia na tela, em faixas. O Aurora sempre desliga
+//! a limpeza: o que sobra no buffer é o quadro anterior, não preto.
 use std::path::Path;
 
 /// Só com o nome em inglês a tela de boas-vindas não aparece (testado na 4.0; o nome em português não casa).
@@ -131,7 +131,7 @@ fn set(text: &str, section: &str, key: &str, value: &str, overwrite: bool) -> St
 
 /// `Config/Project64.cfg` com o que o Aurora precisa. A tela cheia segue a opção do Aurora; o resto que o usuário
 /// já escolheu fica. Sem saber o modo do monitor (`mode` = None), a tela cheia dele fica desligada.
-pub fn settings(current: &str, fullscreen: bool, mode: Option<usize>, steady: bool, pads: usize) -> String {
+pub fn settings(current: &str, fullscreen: bool, mode: Option<usize>, pads: usize) -> String {
     let t = set(current, "Settings", "Current Language", LANGUAGE, false);
     let auto = if fullscreen && mode.is_some() { "1" } else { "0" };
     let t = set(&t, "Settings", "Auto Full Screen", auto, true);
@@ -140,9 +140,7 @@ pub fn settings(current: &str, fullscreen: bool, mode: Option<usize>, steady: bo
         Some(i) => set(&t, "Video", "FullScreenRes", &i.to_string(), true),
         None => t,
     };
-    // segue a opção do Aurora, para dar como voltar ao padrão do plugin
-    let clear = if steady { "0" } else { "1" };
-    let t = set(&t, "Video", "buff_clear", clear, true);
+    let t = set(&t, "Video", "buff_clear", "0", true);
     let t = set(&t, "Settings", "Enable Discord RPC", "0", false);
     // o recompilador da 4.0 (build 6807) deixa a tela preta (testado com o Mario Kart 64); o interpretador roda bem
     let t = set(&t, "Settings", "Force Interpreter CPU", "1", false);
@@ -165,13 +163,13 @@ fn ours(current: Option<&str>) -> bool {
     current.is_none_or(|c| (1..=4).any(|n| c.replace("\r\n", "\n") == pad_config(n)))
 }
 
-pub fn prepare(exe: &Path, fullscreen: bool, pads: usize, steady: bool) {
+pub fn prepare(exe: &Path, fullscreen: bool, pads: usize) {
     let Some(dir) = exe.parent() else { return };
     let cfg = dir.join("Config");
     let _ = std::fs::create_dir_all(&cfg);
     let file = cfg.join("Project64.cfg");
     let current = std::fs::read_to_string(&file).unwrap_or_default();
-    let new = settings(&current, fullscreen, current_mode_index(), steady, pads);
+    let new = settings(&current, fullscreen, current_mode_index(), pads);
     if new != current.replace("\r\n", "\n") {
         let _ = std::fs::write(&file, new);
     }
@@ -189,7 +187,7 @@ mod tests {
 
     #[test]
     fn a_fresh_install_gets_language_fullscreen_and_the_xbox_plugin() {
-        let t = settings("", true, Some(3), true, 1);
+        let t = settings("", true, Some(3), 1);
         for line in [
             "Current Language=English",
             "Auto Full Screen=1",
@@ -198,13 +196,13 @@ mod tests {
         ] {
             assert!(t.lines().any(|l| l == line), "{line}\n{t}");
         }
-        assert_eq!(settings(&t, true, Some(3), true, 1), t, "aplicar de novo não muda nada");
+        assert_eq!(settings(&t, true, Some(3), 1), t, "aplicar de novo não muda nada");
     }
 
     #[test]
     fn what_the_user_chose_stays_except_fullscreen_which_follows_aurora() {
         let user = "[Settings]\r\nCurrent Language=Português (Brasil)\r\nAuto Full Screen=1\r\n[Plugin]\r\nController Dll=Input\\Outro-Input.dll\r\n";
-        let t = settings(user, false, Some(3), true, 1);
+        let t = settings(user, false, Some(3), 1);
         assert!(t.contains("Current Language=Português (Brasil)"));
         assert!(t.contains("Controller Dll=Input\\Outro-Input.dll"));
         assert!(t.contains("Auto Full Screen=0") && !t.contains("Auto Full Screen=1"));
@@ -236,33 +234,31 @@ mod tests {
 
     #[test]
     fn fullscreen_uses_that_index_and_stays_off_when_the_mode_is_unknown() {
-        let t = settings("[Video]\nFullScreenRes=7\nresolution=8\n", true, Some(0), true, 1);
+        let t = settings("[Video]\nFullScreenRes=7\nresolution=8\n", true, Some(0), 1);
         assert!(t.contains("FullScreenRes=0") && t.contains("resolution=8"), "{t}");
-        let t = settings("", true, None, true, 1);
+        let t = settings("", true, None, 1);
         assert!(t.contains("Auto Full Screen=0") && !t.contains("FullScreenRes"), "{t}");
     }
 
     #[test]
-    fn the_screen_is_not_painted_black_between_frames_unless_the_fix_is_off() {
-        let on = settings("[Video]\nbuff_clear=1\n", true, Some(0), true, 1);
+    fn the_screen_is_never_painted_black_between_frames() {
+        let on = settings("[Video]\nbuff_clear=1\n", true, Some(0), 1);
         assert!(on.contains("buff_clear=0") && !on.contains("buff_clear=1"), "{on}");
-        let off = settings(&on, true, Some(0), false, 1);
-        assert!(off.contains("buff_clear=1") && !off.contains("buff_clear=0"), "{off}");
     }
 
     #[test]
     fn without_a_pad_the_keyboard_plugin_is_used_and_with_one_the_pad_plugin_comes_back() {
-        let keys = settings("", true, Some(0), true, 0);
+        let keys = settings("", true, Some(0), 0);
         assert!(keys.contains("Controller Dll=Input\\Project64-Input.dll"), "{keys}");
         assert!(
             keys.contains("[Input\\Controller 1]")
                 && keys.contains("ButtonA={A15C6E10-0000-4000-8000-000000000001} 0E 0 5"),
             "{keys}"
         );
-        let pad = settings(&keys, true, Some(0), true, 1);
+        let pad = settings(&keys, true, Some(0), 1);
         assert!(pad.contains("Controller Dll=Input\\PJ64_NRage.dll"), "{pad}");
         let own = "[Plugin]\nController Dll=Input\\outro.dll\n";
-        assert!(settings(own, true, Some(0), true, 0).contains("Controller Dll=Input\\outro.dll"));
+        assert!(settings(own, true, Some(0), 0).contains("Controller Dll=Input\\outro.dll"));
     }
 
     #[test]

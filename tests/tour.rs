@@ -1,4 +1,4 @@
-//! "Como usar o Aurora": aparece uma vez, passa por quatro cartões e volta pelas Configurações.
+//! "Como usar o Aurora": aparece uma vez, passa pelos oito cartões e volta pelas Configurações.
 mod common;
 use common::*;
 
@@ -8,7 +8,7 @@ fn open(name: &str, script: &str, seen: bool) -> (Run, Vec<Step>) {
         library_setup(data, roms);
         if seen {
             let cfg = std::fs::read_to_string(data.join("config.toml")).unwrap();
-            std::fs::write(data.join("config.toml"), format!("tour_done = true\n{cfg}")).unwrap();
+            std::fs::write(data.join("config.toml"), format!("full_tour_done = true\n{cfg}")).unwrap();
         }
         vec![
             ("AURORA_TOUR".into(), "1".into()),
@@ -22,7 +22,7 @@ fn open(name: &str, script: &str, seen: bool) -> (Run, Vec<Step>) {
 fn seen(r: &Run) -> bool {
     std::fs::read_to_string(r.data.join("config.toml"))
         .unwrap()
-        .contains("tour_done = true")
+        .contains("full_tour_done = true")
 }
 
 fn screens(s: &[Step]) -> Vec<&str> {
@@ -30,12 +30,19 @@ fn screens(s: &[Step]) -> Vec<&str> {
 }
 
 #[test]
-fn e2e_tour_shows_on_the_first_run_and_four_presses_start_playing() {
+fn e2e_tour_shows_on_the_first_run_and_eight_presses_start_playing() {
     if skip() {
         return;
     }
-    let (r, s) = open("tour-first", "accept,accept,accept,accept", false);
-    assert_eq!(screens(&s), ["tour", "tour", "tour", "home"]);
+    let (r, s) = open(
+        "tour-first",
+        "accept,accept,accept,accept,accept,accept,accept,accept",
+        false,
+    );
+    assert_eq!(
+        screens(&s),
+        ["tour", "tour", "tour", "tour", "tour", "tour", "tour", "home"]
+    );
     assert!(seen(&r), "o tutorial não pode voltar na próxima abertura");
 }
 
