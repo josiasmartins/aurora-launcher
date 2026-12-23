@@ -33,6 +33,7 @@ mod suite;
 mod systems;
 mod ui;
 mod updates;
+mod vcredist;
 mod vita;
 mod winutil;
 mod xenia;

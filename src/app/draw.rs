@@ -41,6 +41,7 @@ impl App {
             Screen::Settings => self.draw_settings(ui, &painter, rect, u, accent),
             Screen::Store => self.draw_store(ui, &painter, rect, u, accent),
             Screen::Update => self.draw_update(&painter, rect, u, accent),
+            Screen::Runtime => self.draw_runtime(&painter, rect, u, accent),
             Screen::Browser => self.draw_browser(ui, &painter, rect, u, accent),
             Screen::Osk => self.draw_osk(ui, &painter, rect, u, accent),
             Screen::GameMenu => self.draw_menu(ui, &painter, rect, u, accent),
@@ -826,6 +827,7 @@ impl App {
                 ("START", "Config."),
             ],
             Screen::Store => &[("A", "Baixar e instalar"), ("Y", "Desinstalar"), ("B", "Voltar")],
+            Screen::Runtime => &[("A", "Baixar e instalar"), ("B", "Agora não")],
             Screen::Update => &[("A", "Atualizar agora"), ("▲▼", "Rolar"), ("B", "Depois")],
             Screen::Settings => &[
                 ("A", "Selecionar"),

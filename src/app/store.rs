@@ -224,6 +224,11 @@ impl App {
                         return;
                     }
                 }
+                // quase todo emulador precisa do Visual C++: instala antes, e a instalação segue sozinha
+                if crate::vcredist::missing(None) {
+                    self.ask_runtime(p.name, runtime::Then::StoreInstall);
+                    return;
+                }
                 let rel = match self.store_info.get(p.id) {
                     Some(Ok(r)) => r.clone(),
                     Some(Err(_)) => {

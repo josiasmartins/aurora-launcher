@@ -72,6 +72,24 @@ pub fn start_with(name: &str, script: &str, setup: impl FnOnce(&PathBuf, &PathBu
     }
 }
 
+/// Como `start_with`, mas o `setup` devolve variáveis de ambiente para o Aurora (pastas e servidores de mentira).
+pub fn start_env(name: &str, script: &str, setup: impl FnOnce(&PathBuf, &PathBuf) -> Vec<(String, String)>) -> Run {
+    let root = std::env::temp_dir().join(format!("aurora-smoke-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let slot = Slot::take();
+    let (data, roms) = (root.join("data"), root.join("roms"));
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::create_dir_all(&roms).unwrap();
+    let env = setup(&data, &roms);
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    let child = spawn_env(&data, script, &env);
+    Run {
+        child,
+        data,
+        _slot: slot,
+    }
+}
+
 pub fn spawn(data: &PathBuf, script: &str) -> Child {
     spawn_env(data, script, &[])
 }

@@ -94,6 +94,7 @@ impl App {
             Screen::Settings => self.apply_settings(ctx, a),
             Screen::Store => self.apply_store(ctx, a),
             Screen::Update => self.apply_update(ctx, a),
+            Screen::Runtime => self.apply_runtime(ctx, a),
             Screen::Browser => self.apply_browser(ctx, a),
             Screen::Osk => self.apply_osk(a),
             Screen::GameMenu => self.apply_menu(ctx, a),

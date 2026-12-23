@@ -58,6 +58,19 @@ fn main() {
     {
         let _ = std::fs::write(dir.join("args.txt"), args.join("\n"));
     }
+    // fazendo de instalador do Visual C++ (testes): "instala" as DLLs na pasta de sistema de mentira
+    if args.first().is_some_and(|a| a == "/install") {
+        let code: i32 = std::env::var("FAKE_VCREDIST_EXIT")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0);
+        if let (0, Some(sys)) = (code, std::env::var_os("AURORA_SYSTEM32")) {
+            for dll in ["vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll"] {
+                let _ = std::fs::write(std::path::Path::new(&sys).join(dll), b"x");
+            }
+        }
+        std::process::exit(code);
+    }
     let rom = args.iter().map(std::path::PathBuf::from).find(|p| p.is_file());
     if let Some(rom) = rom {
         let content = std::env::var("FAKE_SAVE").unwrap_or_else(|_| "SAVE".into());

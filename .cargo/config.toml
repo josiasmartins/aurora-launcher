@@ -1,0 +1,4 @@
+# O runtime do Visual C++ vai dentro do Aurora.exe: ele abre em qualquer Windows 10/11, sem instalar nada.
+# (sem isto, num PC sem o Visual C++ o Windows mostra "VCRUNTIME140.dll não foi encontrado")
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

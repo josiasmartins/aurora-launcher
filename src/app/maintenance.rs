@@ -13,6 +13,9 @@ impl App {
             }
         }
         let Some(exe) = self.cfg.emu_path("xenia") else { return };
+        if crate::vcredist::missing(exe.parent()) {
+            return; // o Xenia nem abriria; a tela de instalação aparece quando o usuário for jogar
+        }
         let Some(content) = crate::xenia::content_root(&exe) else {
             return;
         };

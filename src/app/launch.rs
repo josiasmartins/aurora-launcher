@@ -41,6 +41,11 @@ impl App {
             }
             return;
         };
+        // sem o Visual C++ o Windows mostraria uma caixa de erro: o Aurora oferece instalar antes de abrir
+        if crate::vcredist::missing(exe.parent()) {
+            self.ask_runtime(emu.name, runtime::Then::Launch(idx));
+            return;
+        }
         // emuladores de instância única (RPCS3 etc.): se já houver um aberto (ou travado), o Aurora o fecha
         if let Some(name) = exe.file_name().map(|n| n.to_string_lossy().to_string()) {
             if crate::winutil::process_running(&name) {

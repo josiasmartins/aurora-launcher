@@ -26,6 +26,7 @@ pub(crate) fn screen_name(s: Screen) -> &'static str {
         Screen::Pause => "pause",
         Screen::Store => "store",
         Screen::Update => "update",
+        Screen::Runtime => "runtime",
     }
 }
 

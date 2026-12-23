@@ -86,6 +86,7 @@ impl App {
     pub(crate) fn poll_events(&mut self, ctx: &Context) {
         self.poll_store();
         self.poll_selfupdate(ctx);
+        self.poll_runtime(ctx);
         if self.screen == Screen::Pause && self.running.is_some() {
             // o bsnes volta ao topo sozinho a cada poucos segundos: o menu se reafirma sem roubar o foco
             ctx.request_repaint_after(Duration::from_millis(100));
