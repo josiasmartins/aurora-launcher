@@ -148,7 +148,7 @@ fn every_store_emulator_is_a_known_emulator() {
             "{}",
             p.id
         );
-        if p.id != "dolphin" && p.id != "blastem" {
+        if p.id != "dolphin" && p.id != "blastem" && p.id != "project64" {
             assert!(p.repo.contains('/'), "{}: repositório inválido", p.id);
             assert!(!p.want.is_empty(), "{}: sem filtro do arquivo", p.id);
         }

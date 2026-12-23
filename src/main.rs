@@ -24,6 +24,7 @@ mod music3ds;
 mod padkeys;
 mod paths;
 mod pcsx2;
+mod project64;
 mod selfupdate;
 mod sound;
 mod stats;

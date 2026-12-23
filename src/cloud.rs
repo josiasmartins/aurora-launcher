@@ -227,6 +227,8 @@ pub fn save_dirs_all(emu: &str, exe: &Path) -> Vec<(String, PathBuf)> {
             ));
         }
         "xenia" => v.push(("content".into(), dir.join("content"))),
+        // o Project64 guarda saves e estados de todos os jogos ao lado do .exe
+        "project64" => v.push(("Save".into(), dir.join("Save"))),
         // o Mesen (modo portátil) guarda tudo ao lado do .exe: saves e savestates de todos os jogos
         "mesen" => {
             v.push(("Saves".into(), dir.join("Saves")));

@@ -183,6 +183,16 @@ pub static SYSTEMS: &[System] = &[
         emus: &["bsnes"],
     },
     System {
+        id: "n64",
+        name: "Nintendo 64",
+        short: "N64",
+        exts: &["z64", "n64", "v64"],
+        aliases: &["n64", "nintendo 64", "nintendo64", "project64"],
+        thumbs: &["Nintendo - Nintendo 64"],
+        color: [0, 150, 90],
+        emus: &["project64"],
+    },
+    System {
         id: "megadrive",
         name: "Mega Drive",
         short: "MD",

@@ -9,10 +9,9 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     BringWindowToTop, EnumWindows, FindWindowExW, GetForegroundWindow, GetSystemMetrics, GetWindowLongW, GetWindowRect,
-    GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW, SetCursorPos, SetForegroundWindow,
-    SetWindowLongW, SetWindowPos, ShowWindow, GWL_EXSTYLE, GWL_STYLE, HWND_NOTOPMOST, HWND_TOPMOST, SM_CXSCREEN,
-    SM_CYSCREEN, SWP_ASYNCWINDOWPOS, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-    SW_MINIMIZE, SW_RESTORE, WM_KEYDOWN, WM_KEYUP, WS_BORDER, WS_EX_TOPMOST,
+    GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW, SetCursorPos, SetForegroundWindow, SetWindowPos,
+    ShowWindow, GWL_EXSTYLE, HWND_NOTOPMOST, HWND_TOPMOST, SM_CXSCREEN, SM_CYSCREEN, SWP_ASYNCWINDOWPOS,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_MINIMIZE, SW_RESTORE, WM_KEYDOWN, WM_KEYUP, WS_EX_TOPMOST,
 };
 
 /// A janela do Aurora: título "Aurora" E deste processo (uma pasta do Explorer chamada Aurora tem o mesmo título).

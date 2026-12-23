@@ -156,6 +156,16 @@ pub static PKGS: &[Pkg] = &[
         deny: &[],
     },
     Pkg {
+        id: "project64",
+        name: "Project64",
+        desc: "Nintendo 64",
+        icon: include_bytes!("../assets/emu/project64.png"),
+        // o site oficial publica a versão 4.0 (o campo só marca a origem)
+        repo: "pj64-emu.com",
+        want: &["win32"],
+        deny: &[],
+    },
+    Pkg {
         id: "blastem",
         name: "BlastEm",
         desc: "Mega Drive / Genesis",
@@ -394,7 +404,56 @@ fn fetch_blastem() -> Result<Release, String> {
     })
 }
 
+const PJ64_SITE: &str = "https://www.pj64-emu.com";
+
+/// Acha na página das versões de desenvolvimento o zip mais novo: ("4.0.0-6807", "/file/project64-win32-dev-…/").
+fn parse_project64(html: &str) -> Option<(String, String)> {
+    let mut best: Option<(Vec<u64>, String, String)> = None;
+    for part in html.split("href=\"").skip(1) {
+        let path = part.split('"').next()?;
+        let Some(rest) = path.strip_prefix("/file/project64-win32-dev-") else {
+            continue;
+        };
+        // 4-0-0-6807-777fbdf/
+        let n: Vec<u64> = rest.split('-').take(4).filter_map(|x| x.parse().ok()).collect();
+        if n.len() != 4 || !rest.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '/') {
+            continue;
+        }
+        if best.as_ref().is_none_or(|(k, _, _)| n > *k) {
+            let tag = format!("{}.{}.{}-{}", n[0], n[1], n[2], n[3]);
+            best = Some((n, tag, path.to_string()));
+        }
+    }
+    best.map(|(_, tag, path)| (tag, path))
+}
+
+fn fetch_project64() -> Result<Release, String> {
+    let html = agent()
+        .get(&format!("{PJ64_SITE}/nightly-builds"))
+        .call()
+        .map_err(|_| "sem conexão com o site do Project64".to_string())?
+        .into_string()
+        .map_err(|e| e.to_string())?;
+    let (tag, path) = parse_project64(&html).ok_or("nenhum pacote para Windows")?;
+    let url = format!("{PJ64_SITE}{path}");
+    let size = agent()
+        .head(&url)
+        .call()
+        .ok()
+        .and_then(|r| r.header("Content-Length").and_then(|s| s.parse().ok()))
+        .unwrap_or(0);
+    Ok(Release {
+        tag,
+        url,
+        size,
+        sha256: None,
+    })
+}
+
 pub fn fetch_release(p: &Pkg) -> Result<Release, String> {
+    if p.id == "project64" {
+        return fetch_project64();
+    }
     if p.id == "dolphin" {
         return fetch_dolphin();
     }
@@ -689,7 +748,7 @@ mod web_tests {
     fn every_store_emulator_resolves_without_the_api() {
         for p in PKGS
             .iter()
-            .filter(|p| p.id != "eden" && p.id != "dolphin" && p.id != "blastem")
+            .filter(|p| p.id != "eden" && p.id != "dolphin" && p.id != "blastem" && p.id != "project64")
         {
             let r = fetch_release_web(p).unwrap_or_else(|e| panic!("{}: {e}", p.id));
             println!("{:10} {} {} MB {}", p.id, r.tag, r.size / 1_000_000, r.url);
@@ -719,5 +778,38 @@ mod blastem_tests {
             parse_blastem(r#"<a href="https://x.com/blastem-win64-9.9.zip">x</a>"#),
             None
         );
+    }
+}
+
+#[cfg(test)]
+mod project64_tests {
+    use super::*;
+
+    #[test]
+    fn the_project64_page_gives_the_newest_development_zip() {
+        let html = r#"<a href="/file/setup-project64-dev-4-0-0-6900-aaaaaaa/">i</a>
+            <a href="/file/project64-win32-dev-4-0-0-6609-b32e6ee/">z</a>
+            <a href="/file/project64-win32-dev-4-0-0-6807-777fbdf/">z</a>"#;
+        assert_eq!(
+            parse_project64(html),
+            Some((
+                "4.0.0-6807".to_string(),
+                "/file/project64-win32-dev-4-0-0-6807-777fbdf/".to_string()
+            ))
+        );
+        assert_eq!(
+            parse_project64(r#"<a href="https://x.com/project64-win32-dev-9-9-9-9/">"#),
+            None
+        );
+    }
+
+    /// Rede real: o site oficial precisa responder um zip.
+    #[test]
+    #[ignore]
+    fn the_real_site_has_a_zip() {
+        let r = fetch_project64().unwrap();
+        println!("{} {} bytes {}", r.tag, r.size, r.url);
+        let head = agent().head(&r.url).call().unwrap();
+        assert_eq!(head.header("Content-Type"), Some("application/zip"));
     }
 }

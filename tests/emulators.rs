@@ -475,3 +475,31 @@ fn e2e_emu_vita3k_is_prepared_and_gets_the_game_to_run() {
         "o assistente do Vita3K ia aparecer\n{cfg}"
     );
 }
+
+/// Project64: o jogo vai como único argumento (ele exige que seja o último) e o Aurora deixa a configuração pronta,
+/// sem tela de boas-vindas, em tela cheia e com o controle ligado.
+#[test]
+fn e2e_emu_project64_opens_the_game_and_is_set_up_without_a_window() {
+    if skip() {
+        return;
+    }
+    static C: Case = Case {
+        emu: "project64",
+        exe: "Project64.exe",
+        folder: "N64",
+        rom: "Jogo.z64",
+    };
+    let (_r, args, emu) = launch_case("emu-project64", &C, |_, _, _| {});
+    assert_eq!(args.len(), 1, "{args:?}");
+    assert!(args[0].ends_with("Jogo.z64"), "{args:?}");
+    let read = |f: &str| std::fs::read_to_string(emu.join("Config").join(f)).unwrap_or_default();
+    let cfg = read("Project64.cfg");
+    for line in [
+        "Current Language=English",
+        "Auto Full Screen=1",
+        "Controller Dll=Input\\PJ64_NRage.dll",
+    ] {
+        assert!(cfg.lines().any(|l| l == line), "{line}\n{cfg}");
+    }
+    assert!(read("NRage.ini").contains("[Controller 1]\nPlugged=1\nxInput=1"));
+}

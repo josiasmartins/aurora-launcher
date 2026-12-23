@@ -42,7 +42,8 @@ impl App {
             return;
         };
         // sem o Visual C++ o Windows mostraria uma caixa de erro: o Aurora oferece instalar antes de abrir
-        if crate::vcredist::missing(exe.parent()) {
+        // (o Project64 já traz tudo dentro dele)
+        if emu.id != "project64" && crate::vcredist::missing(exe.parent()) {
             self.ask_runtime(emu.name, runtime::Then::Launch(idx));
             return;
         }
@@ -205,6 +206,15 @@ impl App {
         }
         if emu.id == "bsnes" {
             crate::bsnes::prepare(&exe);
+        }
+        if emu.id == "project64" {
+            let xbox = self
+                .pad
+                .pads
+                .iter()
+                .filter(|c| c.kind == crate::controllers::Kind::Xbox)
+                .count();
+            crate::project64::prepare(&exe, self.cfg.fullscreen_games, xbox);
         }
         if emu.id == "blastem" {
             crate::blastem::prepare(&exe);

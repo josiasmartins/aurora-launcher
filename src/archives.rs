@@ -9,7 +9,7 @@ use walkdir::WalkDir;
 /// Arquivos que são um jogo por si só (um pacote precisa ter pelo menos um).
 const GAME: &[&str] = &[
     "cue", "chd", "iso", "gcm", "rvz", "gcz", "wbfs", "nsp", "xci", "cso", "pbp", "gba", "3ds", "cci", "nds", "sfc",
-    "smc", "n64", "z64", "nes", "gdi", "cdi",
+    "smc", "n64", "z64", "v64", "nes", "gdi", "cdi",
 ];
 /// Acompanhantes aceitos. Qualquer outra extensão faz o pacote ser ignorado.
 const EXTRA: &[&str] = &[

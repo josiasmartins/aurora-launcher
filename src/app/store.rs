@@ -225,7 +225,7 @@ impl App {
                     }
                 }
                 // quase todo emulador precisa do Visual C++: instala antes, e a instalação segue sozinha
-                if crate::vcredist::missing(None) {
+                if p.id != "project64" && crate::vcredist::missing(None) {
                     self.ask_runtime(p.name, runtime::Then::StoreInstall);
                     return;
                 }

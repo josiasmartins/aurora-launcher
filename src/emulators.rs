@@ -139,6 +139,14 @@ pub static EMUS: &[Emu] = &[
         fs_args: &["--fullscreen"],
     },
     Emu {
+        id: "project64",
+        name: "Project64 (Nintendo 64)",
+        prefixes: &["project64"],
+        args: &["{rom}"],
+        // a tela cheia é uma opção do arquivo dele (project64.rs); na linha de comando o jogo tem de ser o último
+        fs_args: &[],
+    },
+    Emu {
         id: "blastem",
         name: "BlastEm (Mega Drive)",
         prefixes: &["blastem"],
