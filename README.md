@@ -55,6 +55,16 @@ block-beta
 
 ### While a game is running
 
+**To close the game and go back to Aurora:**
+
+| Step | Keyboard | Gamepad |
+|---|---|---|
+| 1. Open the in-game menu | **Ctrl+Alt+Q** | Hold **Select + Start**, or press **Guide** |
+| 2. Highlight **Fechar o jogo e voltar ao Aurora** (close the game) | Arrow keys | D-pad / left stick |
+| 3. Confirm | **Enter** | **A** |
+
+**Esc** (or **B**) closes the menu and returns to the game.
+
 ```mermaid
 flowchart LR
     hold["Hold Select + Start"] --> menu(["In-game menu"])
