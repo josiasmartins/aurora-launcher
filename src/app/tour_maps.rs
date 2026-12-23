@@ -1,4 +1,4 @@
-//! As duas últimas telas do tutorial: o controle inteiro e o teclado inteiro, com o que cada um faz.
+//! As telas grandes do tutorial: os videogames suportados, o controle inteiro e o teclado inteiro.
 use super::*;
 
 const GREEN: Color32 = Color32::from_rgb(76, 189, 96);
@@ -137,6 +137,54 @@ const FACE: [(&str, &str, Color32); 4] = [
     ("Y", "Favorito", YELLOW),
 ];
 
+/// (videogame, cor, emuladores): sai da própria tabela do programa, para a tela nunca ficar desatualizada.
+pub(crate) fn supported() -> Vec<(&'static str, [u8; 3], String)> {
+    crate::systems::SYSTEMS
+        .iter()
+        .map(|s| {
+            let names: Vec<&str> = s
+                .emus
+                .iter()
+                .filter_map(|id| crate::emulators::by_id(id))
+                // "Mesen (NES)" -> "Mesen": o videogame já está na mesma linha
+                .map(|e| e.name.split(" (").next().unwrap_or(e.name))
+                .collect();
+            (s.name, s.color, names.join(" ou "))
+        })
+        .collect()
+}
+
+pub(crate) fn draw_systems(p: &egui::Painter, center: Pos2, u: f32) {
+    let list = supported();
+    let rows = list.len().div_ceil(2);
+    let row_h = (520.0 / rows as f32).min(54.0) * u;
+    let column = 700.0 * u;
+    let top = center.y - row_h * (rows as f32 - 1.0) / 2.0;
+    for (i, (name, color, emu)) in list.iter().enumerate() {
+        let x = center.x - column + (i / rows) as f32 * column + 20.0 * u;
+        let y = top + (i % rows) as f32 * row_h;
+        let line = Rect::from_center_size(Pos2::new(x + 320.0 * u, y), Vec2::new(660.0 * u, row_h - 6.0 * u));
+        p.rect_filled(line, cr(10.0 * u), Color32::from_white_alpha(12));
+        p.circle_filled(Pos2::new(x + 14.0 * u, y), 7.0 * u, rgba(*color, 255));
+        text(
+            p,
+            Pos2::new(x + 34.0 * u, y),
+            Align2::LEFT_CENTER,
+            name,
+            reg(22.0 * u),
+            Color32::WHITE,
+        );
+        text(
+            p,
+            Pos2::new(line.right() - 18.0 * u, y),
+            Align2::RIGHT_CENTER,
+            emu,
+            bold(21.0 * u),
+            Color32::from_gray(200),
+        );
+    }
+}
+
 pub(crate) fn draw_gamepad(p: &egui::Painter, center: Pos2, u: f32) {
     let at = |x: f32, y: f32| center + Vec2::new(x * u, y * u);
     let body = Color32::from_rgb(52, 54, 74);
@@ -260,6 +308,17 @@ pub(crate) fn draw_gamepad(p: &egui::Painter, center: Pos2, u: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_supported_console_is_listed_with_its_emulator() {
+        let list = supported();
+        assert_eq!(list.len(), crate::systems::SYSTEMS.len());
+        assert!(
+            list.iter().all(|(_, _, emu)| !emu.is_empty() && !emu.contains('(')),
+            "{list:?}"
+        );
+        assert!(list.iter().any(|(n, _, e)| *n == "PlayStation 2" && e == "PCSX2"));
+    }
 
     #[test]
     fn the_drawn_keyboard_matches_the_keys_that_work() {

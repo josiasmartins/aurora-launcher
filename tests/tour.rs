@@ -1,4 +1,4 @@
-//! "Como usar o Aurora": aparece uma vez, passa pelos oito cartões e volta pelas Configurações.
+//! "Como usar o Aurora": aparece uma vez, passa pelos nove cartões e volta pelas Configurações.
 mod common;
 use common::*;
 
@@ -30,18 +30,18 @@ fn screens(s: &[Step]) -> Vec<&str> {
 }
 
 #[test]
-fn e2e_tour_shows_on_the_first_run_and_eight_presses_start_playing() {
+fn e2e_tour_shows_on_the_first_run_and_nine_presses_start_playing() {
     if skip() {
         return;
     }
     let (r, s) = open(
         "tour-first",
-        "accept,accept,accept,accept,accept,accept,accept,accept",
+        "accept,accept,accept,accept,accept,accept,accept,accept,accept",
         false,
     );
     assert_eq!(
         screens(&s),
-        ["tour", "tour", "tour", "tour", "tour", "tour", "tour", "home"]
+        ["tour", "tour", "tour", "tour", "tour", "tour", "tour", "tour", "home"]
     );
     assert!(seen(&r), "o tutorial não pode voltar na próxima abertura");
 }
