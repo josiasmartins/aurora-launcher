@@ -7,11 +7,61 @@
 //! Tela cheia: o plugin de vídeo troca o modo do monitor (`ChangeDisplaySettings`, `ScreenResolution.cpp`) e, sem
 //! escolha salva, pega o ÚLTIMO modo listado com a resolução atual, seja qual for a frequência. Num monitor real isso
 //! foi de 60 para 29 Hz e derrubou o sinal (tela preta). O Aurora aponta o plugin para o modo que já está em uso.
+//!
+//! Piscada: por padrão o plugin pinta o buffer de preto depois de cada quadro (`buff_clear`, `newSwapBuffers` em
+//! `Main.cpp`). Num notebook Dell Inspiron 14 3000 esse preto aparecia na tela, em faixas. Com "Evitar tela piscando
+//! nos jogos" ligado o Aurora desliga a limpeza: o que sobra no buffer é o quadro anterior, não preto.
 use std::path::Path;
 
 /// Só com o nome em inglês a tela de boas-vindas não aparece (testado na 4.0; o nome em português não casa).
 const LANGUAGE: &str = "English";
 const NRAGE: &str = "Input\\PJ64_NRage.dll";
+/// O plugin de controle que vem de fábrica: é o que lê o teclado (o N-Rage do Aurora só lê o controle Xbox).
+const KEYS_PLUGIN: &str = "Input\\Project64-Input.dll";
+
+/// Teclado do N64 no formato do plugin: (botão, código SDL da tecla). Setas no analógico, WASD no direcional,
+/// K = A, J = B, T F G H nos botões C, 1 = Z, Q = L, E = R, Enter = Start.
+const KEYS: [(&str, u8); 18] = [
+    ("AnalogUp", 0x52),
+    ("AnalogDown", 0x51),
+    ("AnalogLeft", 0x50),
+    ("AnalogRight", 0x4F),
+    ("DPadUp", 0x1A),
+    ("DPadDown", 0x16),
+    ("DPadLeft", 0x04),
+    ("DPadRight", 0x07),
+    ("ButtonA", 0x0E),
+    ("ButtonB", 0x0D),
+    ("CButtonUp", 0x17),
+    ("CButtonDown", 0x0A),
+    ("CButtonLeft", 0x09),
+    ("CButtonRight", 0x0B),
+    ("ButtonZ", 0x1E),
+    ("ButtonL", 0x14),
+    ("ButtonR", 0x08),
+    ("ButtonStart", 0x28),
+];
+
+/// Sem controle Xbox usa o plugin que lê o teclado; com ele, o N-Rage. Um plugin de outro tipo, escolhido pelo
+/// usuário, fica.
+fn input_plugin(text: &str, pads: usize) -> String {
+    let current = text
+        .lines()
+        .find_map(|l| l.strip_prefix("Controller Dll="))
+        .map(str::trim);
+    if current.is_some_and(|c| c != NRAGE && c != KEYS_PLUGIN) {
+        return text.to_string();
+    }
+    let want = if pads > 0 { NRAGE } else { KEYS_PLUGIN };
+    let mut t = set(text, "Plugin", "Controller Dll", want, true);
+    if pads == 0 {
+        for (button, code) in KEYS {
+            let value = format!("{{A15C6E10-0000-4000-8000-000000000001}} {code:02X} 0 5");
+            t = set(&t, "Input\\Controller 1", button, &value, false);
+        }
+    }
+    t
+}
 
 /// Modo de vídeo: (largura, altura, frequência, bits por pixel).
 type Mode = (u32, u32, u32, u32);
@@ -81,7 +131,7 @@ fn set(text: &str, section: &str, key: &str, value: &str, overwrite: bool) -> St
 
 /// `Config/Project64.cfg` com o que o Aurora precisa. A tela cheia segue a opção do Aurora; o resto que o usuário
 /// já escolheu fica. Sem saber o modo do monitor (`mode` = None), a tela cheia dele fica desligada.
-pub fn settings(current: &str, fullscreen: bool, mode: Option<usize>) -> String {
+pub fn settings(current: &str, fullscreen: bool, mode: Option<usize>, steady: bool, pads: usize) -> String {
     let t = set(current, "Settings", "Current Language", LANGUAGE, false);
     let auto = if fullscreen && mode.is_some() { "1" } else { "0" };
     let t = set(&t, "Settings", "Auto Full Screen", auto, true);
@@ -90,10 +140,13 @@ pub fn settings(current: &str, fullscreen: bool, mode: Option<usize>) -> String 
         Some(i) => set(&t, "Video", "FullScreenRes", &i.to_string(), true),
         None => t,
     };
+    // segue a opção do Aurora, para dar como voltar ao padrão do plugin
+    let clear = if steady { "0" } else { "1" };
+    let t = set(&t, "Video", "buff_clear", clear, true);
     let t = set(&t, "Settings", "Enable Discord RPC", "0", false);
     // o recompilador da 4.0 (build 6807) deixa a tela preta (testado com o Mario Kart 64); o interpretador roda bem
     let t = set(&t, "Settings", "Force Interpreter CPU", "1", false);
-    set(&t, "Plugin", "Controller Dll", NRAGE, false)
+    input_plugin(&t, pads)
 }
 
 /// `Config/NRage.ini` do Aurora: `pads` controles Xbox ligados, sem os avisos por cima do jogo.
@@ -112,13 +165,13 @@ fn ours(current: Option<&str>) -> bool {
     current.is_none_or(|c| (1..=4).any(|n| c.replace("\r\n", "\n") == pad_config(n)))
 }
 
-pub fn prepare(exe: &Path, fullscreen: bool, pads: usize) {
+pub fn prepare(exe: &Path, fullscreen: bool, pads: usize, steady: bool) {
     let Some(dir) = exe.parent() else { return };
     let cfg = dir.join("Config");
     let _ = std::fs::create_dir_all(&cfg);
     let file = cfg.join("Project64.cfg");
     let current = std::fs::read_to_string(&file).unwrap_or_default();
-    let new = settings(&current, fullscreen, current_mode_index());
+    let new = settings(&current, fullscreen, current_mode_index(), steady, pads);
     if new != current.replace("\r\n", "\n") {
         let _ = std::fs::write(&file, new);
     }
@@ -136,7 +189,7 @@ mod tests {
 
     #[test]
     fn a_fresh_install_gets_language_fullscreen_and_the_xbox_plugin() {
-        let t = settings("", true, Some(3));
+        let t = settings("", true, Some(3), true, 1);
         for line in [
             "Current Language=English",
             "Auto Full Screen=1",
@@ -145,15 +198,15 @@ mod tests {
         ] {
             assert!(t.lines().any(|l| l == line), "{line}\n{t}");
         }
-        assert_eq!(settings(&t, true, Some(3)), t, "aplicar de novo não muda nada");
+        assert_eq!(settings(&t, true, Some(3), true, 1), t, "aplicar de novo não muda nada");
     }
 
     #[test]
     fn what_the_user_chose_stays_except_fullscreen_which_follows_aurora() {
-        let user = "[Settings]\r\nCurrent Language=Português (Brasil)\r\nAuto Full Screen=1\r\n[Plugin]\r\nController Dll=Input\\Project64-Input.dll\r\n";
-        let t = settings(user, false, Some(3));
+        let user = "[Settings]\r\nCurrent Language=Português (Brasil)\r\nAuto Full Screen=1\r\n[Plugin]\r\nController Dll=Input\\Outro-Input.dll\r\n";
+        let t = settings(user, false, Some(3), true, 1);
         assert!(t.contains("Current Language=Português (Brasil)"));
-        assert!(t.contains("Controller Dll=Input\\Project64-Input.dll"));
+        assert!(t.contains("Controller Dll=Input\\Outro-Input.dll"));
         assert!(t.contains("Auto Full Screen=0") && !t.contains("Auto Full Screen=1"));
         assert_eq!(t.matches("[Settings]").count(), 1);
     }
@@ -183,10 +236,41 @@ mod tests {
 
     #[test]
     fn fullscreen_uses_that_index_and_stays_off_when_the_mode_is_unknown() {
-        let t = settings("[Video]\nFullScreenRes=7\nresolution=8\n", true, Some(0));
+        let t = settings("[Video]\nFullScreenRes=7\nresolution=8\n", true, Some(0), true, 1);
         assert!(t.contains("FullScreenRes=0") && t.contains("resolution=8"), "{t}");
-        let t = settings("", true, None);
+        let t = settings("", true, None, true, 1);
         assert!(t.contains("Auto Full Screen=0") && !t.contains("FullScreenRes"), "{t}");
+    }
+
+    #[test]
+    fn the_screen_is_not_painted_black_between_frames_unless_the_fix_is_off() {
+        let on = settings("[Video]\nbuff_clear=1\n", true, Some(0), true, 1);
+        assert!(on.contains("buff_clear=0") && !on.contains("buff_clear=1"), "{on}");
+        let off = settings(&on, true, Some(0), false, 1);
+        assert!(off.contains("buff_clear=1") && !off.contains("buff_clear=0"), "{off}");
+    }
+
+    #[test]
+    fn without_a_pad_the_keyboard_plugin_is_used_and_with_one_the_pad_plugin_comes_back() {
+        let keys = settings("", true, Some(0), true, 0);
+        assert!(keys.contains("Controller Dll=Input\\Project64-Input.dll"), "{keys}");
+        assert!(
+            keys.contains("[Input\\Controller 1]")
+                && keys.contains("ButtonA={A15C6E10-0000-4000-8000-000000000001} 0E 0 5"),
+            "{keys}"
+        );
+        let pad = settings(&keys, true, Some(0), true, 1);
+        assert!(pad.contains("Controller Dll=Input\\PJ64_NRage.dll"), "{pad}");
+        let own = "[Plugin]\nController Dll=Input\\outro.dll\n";
+        assert!(settings(own, true, Some(0), true, 0).contains("Controller Dll=Input\\outro.dll"));
+    }
+
+    #[test]
+    fn no_n64_key_does_two_things() {
+        let mut codes: Vec<u8> = KEYS.iter().map(|k| k.1).collect();
+        codes.sort_unstable();
+        codes.dedup();
+        assert_eq!(codes.len(), KEYS.len());
     }
 
     #[test]

@@ -400,6 +400,7 @@ impl App {
                 Color32::from_gray(150),
             );
             let vf = reg(21.0 * u);
+            let status = crate::input::key_text(&status, self.keyboard);
             let v = ellipsize(p, &status, &vf, panel.width() * 0.62);
             text(
                 &clip,

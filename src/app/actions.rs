@@ -19,6 +19,9 @@ impl App {
         if self.quiet_until.is_some_and(|t| Instant::now() < t) {
             acts.clear();
         }
+        let pad_used = !acts.is_empty();
+        let osk = self.screen == Screen::Osk;
+        let mut key_seen = false;
         let mut typed = String::new();
         let mut f11 = false;
         // com roteiro (testes) o teclado de verdade não interfere, como o controle
@@ -28,34 +31,20 @@ impl App {
                 return;
             }
             let m = i.modifiers;
-            for (k, a) in [
-                (Key::ArrowUp, Act::Up),
-                (Key::ArrowDown, Act::Down),
-                (Key::ArrowLeft, Act::Left),
-                (Key::ArrowRight, Act::Right),
-                (Key::Enter, Act::Accept),
-                (Key::Escape, Act::Back),
-                (Key::F2, Act::Fav),
-                (Key::F1, Act::Settings),
-                (Key::PageUp, Act::PageUp),
-                (Key::PageDown, Act::PageDown),
-                (Key::F3, Act::Letter),
-                (Key::F4, Act::Menu),
-                (Key::F5, Act::Search),
-            ] {
-                if i.key_pressed(k) {
-                    acts.push(a);
+            for e in &i.events {
+                if let egui::Event::Key { key, pressed: true, .. } = e {
+                    key_seen = true;
+                    if let Some(a) = crate::input::key_act(*key, m.shift, osk) {
+                        acts.push(a);
+                    }
                 }
-            }
-            if i.key_pressed(Key::Tab) {
-                acts.push(if m.shift { Act::TabPrev } else { Act::TabNext });
             }
             for e in &i.events {
                 if let Event::Text(t) = e {
                     typed.push_str(t);
                 }
             }
-            if i.key_pressed(Key::Backspace) {
+            if osk && i.key_pressed(Key::Backspace) {
                 typed.push('\u{8}');
             }
             f11 = i.key_pressed(Key::F11);
@@ -76,20 +65,7 @@ impl App {
             }
             self.rebuild_view(None);
         }
-        if self.screen == Screen::Home && self.running.is_none() && !typed.is_empty() {
-            let mut changed = false;
-            for c in typed.chars() {
-                if c == '\u{8}' {
-                    changed |= self.search.pop().is_some();
-                } else if !c.is_control() && !(c == ' ' && self.search.is_empty()) {
-                    self.search.push(c);
-                    changed = true;
-                }
-            }
-            if changed {
-                self.rebuild_view(None);
-            }
-        }
+        self.keyboard = crate::input::keyboard_in_use(self.keyboard, key_seen, pad_used);
         acts
     }
 
@@ -105,6 +81,7 @@ impl App {
             Screen::GameMenu => self.apply_menu(ctx, a),
             Screen::Details => self.apply_details(ctx, a),
             Screen::Pause => self.apply_pause(a),
+            Screen::Tour => self.apply_tour(a),
         }
     }
 
@@ -379,6 +356,7 @@ impl App {
             };
             v.push((Item::Emu(e.id), format!("Emulador: {}", e.name), val));
         }
+        v.push((Item::Tour, "Como usar o Aurora".into(), "3 telas rápidas".into()));
         v.push((
             Item::About,
             "Sobre".into(),
@@ -520,6 +498,7 @@ impl App {
                     _ if by_arrow => {}
                     Item::Store => self.open_store(ctx),
                     Item::Update(i) => self.open_update(ctx, i),
+                    Item::Tour => self.open_tour(),
                     Item::Player(i) => {
                         self.search.clear();
                         self.osk_name = Some(i);
@@ -585,7 +564,7 @@ pub(crate) fn section_of(i: &Item) -> &'static str {
             "Saves na nuvem"
         }
         Item::Emu(_) => "Caminho dos emuladores",
-        Item::About | Item::Close | Item::Quit => "Aurora",
+        Item::Tour | Item::About | Item::Close | Item::Quit => "Aurora",
     }
 }
 
@@ -615,6 +594,7 @@ pub(crate) fn icon_of(i: &Item) -> char {
         Item::CloudBackup => '\u{E898}',
         Item::CloudRestore => '\u{E896}',
         Item::Emu(_) => '\u{E8B9}',
+        Item::Tour => '\u{E897}',
         Item::About => '\u{E946}',
         Item::Close => '\u{E72B}',
         Item::Quit => '\u{E7E8}',

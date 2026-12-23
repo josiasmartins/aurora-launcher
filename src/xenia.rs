@@ -257,6 +257,87 @@ fn click(h: HWND, fx: f32, fy: f32, dx: f32, dy: f32) {
 }
 
 /// Pasta de conteúdo (onde ficam perfis e saves) deste Xenia.
+/// Teclado do Xenia (`keyboard_binding_table.inc`): letra direta, ou o código da tecla do Windows em "0x..".
+const KEYS: [(&str, &str); 25] = [
+    ("keybind_a", "K"),
+    ("keybind_b", "L"),
+    ("keybind_x", "J"),
+    ("keybind_y", "I"),
+    ("keybind_back", "0x08"),
+    ("keybind_start", "0x0D"),
+    ("keybind_guide", "0x24"),
+    ("keybind_dpad_up", "0x26"),
+    ("keybind_dpad_down", "0x28"),
+    ("keybind_dpad_left", "0x25"),
+    ("keybind_dpad_right", "0x27"),
+    ("keybind_left_thumb_up", "W"),
+    ("keybind_left_thumb_down", "S"),
+    ("keybind_left_thumb_left", "A"),
+    ("keybind_left_thumb_right", "D"),
+    ("keybind_right_thumb_up", "T"),
+    ("keybind_right_thumb_down", "G"),
+    ("keybind_right_thumb_left", "F"),
+    ("keybind_right_thumb_right", "H"),
+    ("keybind_left_shoulder", "Q"),
+    ("keybind_right_shoulder", "E"),
+    ("keybind_left_trigger", "1"),
+    ("keybind_right_trigger", "3"),
+    ("keybind_left_thumb", "2"),
+    ("keybind_right_thumb", "4"),
+];
+
+/// Liga o teclado como controle quando não há controle nenhum (vem desligado de fábrica) e desliga quando há.
+/// As teclas vão nas linhas que o arquivo já tem; o que faltar entra em `[HID.Key]`.
+pub fn keyboard_config(text: &str, pad: bool) -> Option<String> {
+    let mut l: Vec<String> = text.lines().map(str::to_string).collect();
+    let find = |l: &[String], key: &str| {
+        l.iter()
+            .position(|x| x.split_once('=').is_some_and(|(k, _)| k.trim() == key))
+    };
+    let section = |l: &mut Vec<String>, head: &str| match l.iter().position(|x| x.trim() == head) {
+        Some(i) => i + 1,
+        None => {
+            l.push(head.to_string());
+            l.len()
+        }
+    };
+    if pad && find(&l, "keyboard_mode").is_none() {
+        return None; // nunca foi ligado
+    }
+    let mode = format!("keyboard_mode = {}", if pad { 0 } else { 1 });
+    match find(&l, "keyboard_mode") {
+        Some(i) => l[i] = mode,
+        None => {
+            let at = section(&mut l, "[HID]");
+            l.insert(at, mode);
+        }
+    }
+    if !pad {
+        for (key, value) in KEYS {
+            let line = format!("{key} = \"{value}\"");
+            match find(&l, key) {
+                Some(i) => l[i] = line,
+                None => {
+                    let at = section(&mut l, "[HID.Key]");
+                    l.insert(at, line);
+                }
+            }
+        }
+    }
+    let new = l.join("\n") + "\n";
+    (new != text.replace("\r\n", "\n")).then_some(new)
+}
+
+pub fn keyboard(exe: &Path, any_pad: bool) {
+    let Some(file) = crate::gfx::config_path("xenia", exe) else {
+        return;
+    };
+    let text = std::fs::read_to_string(&file).unwrap_or_default();
+    if let Some(new) = keyboard_config(&text, any_pad) {
+        let _ = std::fs::write(&file, new);
+    }
+}
+
 pub fn content_root(exe: &Path) -> Option<PathBuf> {
     let local = exe.parent()?.join("content");
     let portable =
@@ -430,6 +511,21 @@ mod tests {
             "sempre há um perfil para entrar"
         );
         let _ = std::fs::remove_dir_all(&t);
+    }
+
+    #[test]
+    fn the_keyboard_plays_when_there_is_no_pad_and_steps_aside_when_there_is() {
+        let factory = "[HID]\nhid = \"any\"\nkeyboard_mode = 0\n[HID.WinKey]\nkeybind_a = \"0xBA\"\n";
+        assert!(keyboard_config("[HID]\n", true).is_none());
+        let on = keyboard_config(factory, false).unwrap();
+        assert!(
+            on.contains("keyboard_mode = 1") && on.contains("keybind_a = \"K\""),
+            "{on}"
+        );
+        assert_eq!(on.matches("keybind_a ").count(), 1);
+        assert!(on.contains("keybind_start = \"0x0D\""), "{on}");
+        assert!(keyboard_config(&on, false).is_none());
+        assert!(keyboard_config(&on, true).unwrap().contains("keyboard_mode = 0"));
     }
 
     #[test]

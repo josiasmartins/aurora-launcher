@@ -31,6 +31,8 @@ pub struct Config {
     pub slot_player: Vec<String>,
     /// Já pedimos a criação do usuário na primeira abertura.
     pub account_asked: bool,
+    /// "Como usar o Aurora" já foi visto.
+    pub tour_done: bool,
     /// Versão instalada/conhecida por emulador, para os avisos de atualização.
     pub known_versions: HashMap<String, String>,
     /// Perfis do Xenia já criados (nome -> XUID).
@@ -57,6 +59,7 @@ impl Default for Config {
             players: vec![],
             slot_player: vec![],
             account_asked: false,
+            tour_done: false,
             known_versions: HashMap::new(),
             xenia_profiles: HashMap::new(),
         }

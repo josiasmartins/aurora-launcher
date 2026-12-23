@@ -250,13 +250,18 @@ const AZAHAR_FACTORY: &str = "[Controls]\nprofile\\default=true\nprofile=0\nprof
 profiles\\1\\button_a\\default=true\nprofiles\\1\\button_a=\"code:65,engine:keyboard\"\nprofiles\\size=1\n";
 
 fn azahar_case(name: &str, ini: &'static str) -> (common::Run, Vec<String>, std::path::PathBuf) {
+    azahar_case_pads(name, ini, "xbox")
+}
+
+/// `pads`: os controles ligados de mentira (`AURORA_PADS`); vazio = só o teclado.
+fn azahar_case_pads(name: &str, ini: &'static str, pads: &str) -> (common::Run, Vec<String>, std::path::PathBuf) {
     static C: Case = Case {
         emu: "azahar",
         exe: "azahar.exe",
         folder: "3DS",
         rom: "Jogo.3ds",
     };
-    launch_case(name, &C, move |_, _, emu| {
+    launch_case_env(name, &C, &[("AURORA_PADS", pads)], move |_, _, emu| {
         let cfg = emu.join("user").join("config");
         std::fs::create_dir_all(&cfg).unwrap();
         if !ini.is_empty() {
@@ -489,7 +494,7 @@ fn e2e_emu_project64_opens_the_game_and_is_set_up_without_a_window() {
         folder: "N64",
         rom: "Jogo.z64",
     };
-    let (_r, args, emu) = launch_case("emu-project64", &C, |_, _, _| {});
+    let (_r, args, emu) = launch_case_env("emu-project64", &C, &[("AURORA_PADS", "xbox")], |_, _, _| {});
     assert_eq!(args.len(), 1, "{args:?}");
     assert!(args[0].ends_with("Jogo.z64"), "{args:?}");
     let read = |f: &str| std::fs::read_to_string(emu.join("Config").join(f)).unwrap_or_default();
@@ -498,6 +503,7 @@ fn e2e_emu_project64_opens_the_game_and_is_set_up_without_a_window() {
         "Current Language=English",
         "Auto Full Screen=1",
         "Force Interpreter CPU=1",
+        "buff_clear=0",
         "Controller Dll=Input\\PJ64_NRage.dll",
     ] {
         assert!(cfg.lines().any(|l| l == line), "{line}\n{cfg}");
@@ -567,4 +573,128 @@ fn e2e_n64_fullscreen_does_not_change_the_real_monitor_mode() {
     let (before, during, _) = n64_display("n64-real-project64", None, "");
     assert!(!before.is_empty());
     assert_eq!(before, during);
+}
+
+/// A piscada no notebook Dell: o plugin pintava o buffer de preto entre um quadro e outro. O Aurora desliga isso,
+/// mesmo por cima do que estiver salvo.
+#[test]
+fn e2e_n64_screen_is_not_painted_black_between_frames() {
+    if skip() {
+        return;
+    }
+    assert!(
+        !n64_clears("n64-pisca-project64", ""),
+        "o buffer continua sendo pintado de preto"
+    );
+}
+
+/// Com "Evitar tela piscando nos jogos" desligado volta o padrão do plugin.
+#[test]
+fn e2e_n64_screen_fix_can_be_turned_off() {
+    if skip() {
+        return;
+    }
+    assert!(n64_clears("n64-pisca-off-project64", "steady_games = false\n"));
+}
+
+/// Abre um jogo de N64 que já tinha a limpeza salva e diz se o plugin ainda limparia o buffer.
+fn n64_clears(name: &str, options: &'static str) -> bool {
+    let (_r, _, emu) = launch_case_env(name, &N64, &[], move |data, _, emu| {
+        std::fs::write(data.join("extra.toml"), options).unwrap();
+        std::fs::create_dir_all(emu.join("Config")).unwrap();
+        std::fs::write(emu.join("Config").join("Project64.cfg"), "[Video]\nbuff_clear=1\n").unwrap();
+    });
+    let t = std::fs::read_to_string(emu.join("mode.txt")).expect("o emulador não anotou o modo");
+    assert!(t.lines().any(|l| l.starts_with("limpa=")), "{t}");
+    t.lines().any(|l| l == "limpa=true")
+}
+
+// ---------------- só com o teclado ----------------
+
+/// Só o teclado (`AURORA_PADS=""`): o PS1 recebe as teclas no settings.ini, ao lado do controle. Sem isto o
+/// DuckStation não respondia a tecla nenhuma.
+#[test]
+fn e2e_keyboard_ps1_gets_the_keys() {
+    if skip() {
+        return;
+    }
+    static C: Case = Case {
+        emu: "duckstation",
+        exe: "duckstation-qt-x64-ReleaseLTCG.exe",
+        folder: "PS1",
+        rom: "Jogo.chd",
+    };
+    let (r, _, emu) = launch_case_env("key-duck", &C, &[("AURORA_PADS", "")], |_, roms, emu| {
+        std::fs::write(emu.join("portable.txt"), "").unwrap();
+        std::fs::create_dir_all(roms.join("BIOS")).unwrap();
+        std::fs::write(roms.join("BIOS/scph1001.bin"), vec![0u8; 512 * 1024]).unwrap();
+    });
+    let ini = std::fs::read_to_string(emu.join("settings.ini")).unwrap();
+    for line in [
+        "Up = Keyboard/UpArrow",
+        "Cross = Keyboard/K",
+        "Circle = Keyboard/L",
+        "Square = Keyboard/J",
+        "Triangle = Keyboard/I",
+        "Start = Keyboard/Enter",
+        "Select = Keyboard/Backspace",
+    ] {
+        assert!(ini.lines().any(|l| l == line), "{line}\n{ini}");
+    }
+    let log = std::fs::read_to_string(r.data.join("debug.log")).unwrap();
+    assert!(
+        log.contains("input: keyboard"),
+        "os ícones deveriam ser de teclado\n{log}"
+    );
+}
+
+#[test]
+fn e2e_keyboard_n64_uses_the_plugin_that_reads_it() {
+    if skip() {
+        return;
+    }
+    let (_r, _, emu) = launch_case_env("key-project64", &N64, &[("AURORA_PADS", "")], |_, _, _| {});
+    let cfg = std::fs::read_to_string(emu.join("Config").join("Project64.cfg")).unwrap();
+    for line in [
+        "Controller Dll=Input\\Project64-Input.dll",
+        "[Input\\Controller 1]",
+        "ButtonA={A15C6E10-0000-4000-8000-000000000001} 0E 0 5",
+        "ButtonStart={A15C6E10-0000-4000-8000-000000000001} 28 0 5",
+        "AnalogUp={A15C6E10-0000-4000-8000-000000000001} 52 0 5",
+    ] {
+        assert!(cfg.lines().any(|l| l == line), "{line}\n{cfg}");
+    }
+}
+
+#[test]
+fn e2e_keyboard_3ds_is_mapped_when_there_is_no_pad() {
+    if skip() {
+        return;
+    }
+    let (_r, _, emu) = azahar_case_pads("key-azahar", AZAHAR_FACTORY, "");
+    let ini = std::fs::read_to_string(emu.join("user/config/qt-config.ini")).unwrap();
+    assert!(
+        ini.contains("profiles\\1\\button_b=\"code:75,engine:keyboard\""),
+        "{ini}"
+    );
+    assert!(ini.contains("up:code$016777235$1engine$0keyboard"), "{ini}");
+}
+
+#[test]
+fn e2e_keyboard_ps3_player_one_is_the_keyboard_when_there_is_no_pad() {
+    if skip() {
+        return;
+    }
+    static C: Case = Case {
+        emu: "rpcs3",
+        exe: "rpcs3.exe",
+        folder: "PS3",
+        rom: "Jogo.iso",
+    };
+    let (_r, _, emu) = launch_case_env("key-rpcs3", &C, &[("AURORA_PADS", "")], rpcs3_with_firmware);
+    let yml = std::fs::read_to_string(emu.join("config/input_configs/global/Default.yml")).unwrap_or_default();
+    assert!(
+        yml.contains("Handler: Keyboard") && yml.contains("Cross: K") && yml.contains("Start: Return"),
+        "{yml}"
+    );
 }

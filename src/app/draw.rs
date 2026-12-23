@@ -46,6 +46,7 @@ impl App {
             Screen::Osk => self.draw_osk(ui, &painter, rect, u, accent),
             Screen::GameMenu => self.draw_menu(ui, &painter, rect, u, accent),
             Screen::Details => self.draw_details(ui, &painter, rect, u, accent),
+            Screen::Tour => self.draw_tour(ui, &painter, rect, u, accent),
             _ => {}
         }
         self.draw_hints(&painter, rect, u);
@@ -101,7 +102,7 @@ impl App {
                 Color32::from_gray(160),
             );
         }
-        if let Some((msg, at)) = self.toast.clone() {
+        if let Some((msg, at)) = self.toast.clone().filter(|_| self.screen != Screen::Tour) {
             if at.elapsed() < Duration::from_millis(3800) {
                 let font = bold(24.0 * u);
                 let w = text_width(&painter, &msg, &font) + 70.0 * u;
@@ -152,7 +153,11 @@ impl App {
                 &painter,
                 Pos2::new(rect.center().x, rect.center().y + 100.0 * u),
                 Align2::CENTER_CENTER,
-                "Jogando…  Segure SELECT + START (ou Ctrl+Alt+Q) para abrir o menu",
+                if self.keyboard {
+                    "Jogando…  Aperte Backspace + Enter (ou Ctrl+Alt+Q) para abrir o menu"
+                } else {
+                    "Jogando…  Segure SELECT + START (ou Ctrl+Alt+Q) para abrir o menu"
+                },
                 reg(24.0 * u),
                 Color32::from_gray(170),
             );
@@ -851,9 +856,14 @@ impl App {
             Screen::GameMenu => &[("A", "Selecionar"), ("◄►", "Alterar"), ("B", "Voltar")],
             Screen::Details => &[("A", "Jogar"), ("▲▼", "Rolar"), ("B", "Voltar")],
             Screen::Pause => &[("A", "Selecionar"), ("B", "Voltar ao jogo")],
+            Screen::Tour => self.tour_hints(),
         };
         for (b, l) in hints {
-            let w = pad_button(p, Pos2::new(x, y), b, u);
+            let w = if self.keyboard {
+                crate::ui::key_cap(p, Pos2::new(x, y), crate::input::key_name(b), u)
+            } else {
+                pad_button(p, Pos2::new(x, y), b, u)
+            };
             let r = text(
                 p,
                 Pos2::new(x + w + 10.0 * u, y),
@@ -1000,7 +1010,8 @@ impl App {
                 Color32::WHITE,
             );
             let vf = reg(20.0 * u);
-            let v = ellipsize(p, val, &vf, panel.width() * 0.45);
+            let val = crate::input::key_text(val, self.keyboard);
+            let v = ellipsize(p, &val, &vf, panel.width() * 0.45);
             let col = if missing {
                 Color32::from_rgb(255, 150, 90)
             } else {

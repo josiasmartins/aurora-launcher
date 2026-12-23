@@ -23,35 +23,9 @@ A console-style game launcher written in Rust (egui + gilrs). You just press **J
 
 ## Controls
 
-Every screen also shows its own buttons at the bottom.
+Every screen also shows its own buttons at the bottom. They follow what you are using: touch the keyboard and the hints show keys, press a gamepad button and they show gamepad buttons again.
 
-```mermaid
-block-beta
-    columns 3
-    h1["GAMEPAD"] h2["ACTION"] h3["KEYBOARD"]
-    a["A"] aa(["Select / Play"]) ak["Enter"]
-    b["B"] ba(["Back"]) bk["Esc"]
-    x["X"] xa(["Game options"]) xk["F4"]
-    y["Y"] ya(["Favorite"]) yk["F2"]
-    dp["D-pad / left stick"] dpa(["Navigate"]) dpk["Arrow keys"]
-    bu["LB / RB"] bua(["Previous / next system"]) buk["Shift+Tab / Tab"]
-    tr["LT / RT"] tra(["Skip 8 games"]) trk["Page Up / Page Down"]
-    se["Select"] sea(["Search"]) sek["F5 or just type"]
-    st["Start"] sta(["Settings"]) stk["F1"]
-    le["—"] lea(["Jump to next letter"]) lek["F3"]
-    fu["—"] fua(["Fullscreen on / off"]) fuk["F11"]
-
-    classDef head fill:none,stroke:none,font-weight:bold
-    classDef green fill:#2e9e4f,stroke:#1c6b34,color:#fff
-    classDef red fill:#d64545,stroke:#8f2a2a,color:#fff
-    classDef blue fill:#3b73d9,stroke:#26498c,color:#fff
-    classDef yellow fill:#e0b12f,stroke:#8f6f14,color:#111
-    class h1,h2,h3 head
-    class a green
-    class b red
-    class x blue
-    class y yellow
-```
+The keyboard is laid out like a gamepad: **arrows** to move, **I J K L** as the four face buttons (same positions), **Enter** as Start and **Backspace** as Select.
 
 ### While a game is running
 
@@ -59,7 +33,7 @@ block-beta
 
 | Step | Keyboard | Gamepad |
 |---|---|---|
-| 1. Open the in-game menu | **Ctrl+Alt+Q** | Hold **Select + Start**, or press **Guide** |
+| 1. Open the in-game menu | **Backspace + Enter** (or **Ctrl+Alt+Q**) | Hold **Select + Start**, or press **Guide** |
 | 2. Highlight **Fechar o jogo e voltar ao Aurora** (close the game) | Arrow keys | D-pad / left stick |
 | 3. Confirm | **Enter** | **A** |
 
@@ -69,27 +43,50 @@ block-beta
 flowchart LR
     hold["Hold Select + Start"] --> menu(["In-game menu"])
     guide["Guide button"] --> menu
-    keys["Ctrl+Alt+Q"] --> menu
+    keys["Backspace + Enter"] --> menu
     menu -- "A / Enter" --> pick["Choose an option"]
     menu -- "B / Esc" --> game["Back to the game"]
 ```
 
-### Same thing as a table
+On the first run (and once after updating) a four-screen tour shows what Aurora does and these basics. Open it again any time in **Settings > Como usar o Aurora**.
+
+### In Aurora
 
 | Gamepad | Keyboard | Action |
 |---|---|---|
 | D-pad / analog stick | Arrow keys | Navigate |
-| A | Enter | Play |
-| B | Esc | Back |
-| Y | F2 | Favorite |
-| X | F4 | Game options (graphics, system, cover, hide) |
-| Select | F5 | Search with the on-screen keyboard |
-| LB / RB | Shift+Tab / Tab | Switch system |
-| LT / RT | PageUp / PageDown | Skip 8 games |
-| Start | F1 | Settings |
+| A | K or Enter | Select / Play |
+| B | L or Esc | Back |
+| Y | I or F2 | Favorite |
+| X | J or F4 | Game options (graphics, system, cover, hide) |
+| Select | Backspace or F5 | Search with the on-screen keyboard (you can type there) |
+| LB / RB | Q / E | Switch system |
+| LT / RT | 1 / 3 (or Page Up / Page Down) | Skip 8 games |
+| Start | O or F1 | Settings |
 | — | F3 | Jump to the next letter |
 | — | F11 | Fullscreen |
-| — | typing | Search |
+
+### In games
+
+| Gamepad | Keyboard |
+|---|---|
+| Bottom / right / left / top button | K / L / J / I |
+| Start / Select | Enter / Backspace |
+| LB / RB | Q / E |
+| LT / RT | 1 / 3 |
+| Stick clicks (L3 / R3) | 2 / 4 |
+| Right stick | T F G H |
+
+Movement depends on the console's main control:
+
+| Console | Arrow keys | W A S D |
+|---|---|---|
+| PlayStation 1, 2, 3, Xbox 360 | D-pad | Left stick |
+| Nintendo 64, GameCube, 3DS | Analog stick | D-pad |
+
+On Nintendo 64: **K** = A, **J** = B, **1** = Z, **Q** / **E** = L / R, **T F G H** = C buttons.
+
+This layout is set up for PlayStation 1, 2 and 3, Nintendo 64, GameCube, 3DS and Xbox 360. On 3DS, Nintendo 64, PS3 and Xbox 360 the keyboard is used when no gamepad is connected as the game starts. The other emulators keep their own factory keys.
 
 ## Building
 ```
@@ -206,7 +203,7 @@ In **Settings** (or in each game's options) choose the emulator's default, the c
 
 **Show FPS, CPU, GPU and memory in game** puts a panel in the corner of the screen. FPS is the number of frames delivered to the screen (limited to the monitor's refresh rate).
 
-**Flickering screen on some notebooks:** Aurora makes the full-screen game window 2 pixels taller than the screen (clipped, nothing shows outside it) so the graphics driver does not switch it to exclusive full screen. It can add a little input delay; turn it off in Settings, "Evitar tela piscando nos jogos".
+**Flickering screen on some notebooks:** Aurora makes the full-screen game window 2 pixels taller than the screen (clipped, nothing shows outside it) so the graphics driver does not switch it to exclusive full screen. It can add a little input delay; turn it off in Settings, "Evitar tela piscando nos jogos". With the same option on, Nintendo 64 games also run with the video plugin's buffer clearing turned off (`buff_clear=0`), so it does not paint the screen black between frames.
 
 ## PS Vita
 

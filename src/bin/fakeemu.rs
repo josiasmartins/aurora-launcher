@@ -133,9 +133,11 @@ fn project64_video(exe: &std::path::Path) {
     };
     let show = |m: (u32, u32, u32)| format!("{}x{}@{}", m.0, m.1, m.2);
     let text = format!(
-        "antes={}\ndurante={}\ntela_cheia={fullscreen}\n",
+        "antes={}\ndurante={}\ntela_cheia={fullscreen}\nlimpa={}\n",
         show(current),
-        show(chosen)
+        show(chosen),
+        // sem nada escrito, o plugin pinta o buffer de preto depois de cada quadro
+        value("buff_clear") != Some("0")
     );
     let _ = std::fs::write(exe.with_file_name("mode.txt"), text);
 }

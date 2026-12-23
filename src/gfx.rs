@@ -782,6 +782,25 @@ mod rpcs3_default_tests {
     use super::*;
 
     #[test]
+    fn without_a_pad_player_one_goes_to_the_keyboard_and_comes_back_with_it() {
+        let fresh = rpcs3_switch("", false).expect("instalação nova sem controle");
+        assert!(
+            fresh.contains("Handler: Keyboard") && fresh.contains("Cross: K"),
+            "{fresh}"
+        );
+        assert!(rpcs3_switch(&fresh, false).is_none());
+        let pad = rpcs3_switch(&fresh, true).unwrap();
+        assert_eq!(pad, RPCS3_XINPUT_DEFAULT);
+        assert_eq!(rpcs3_switch(&pad, false).unwrap(), fresh);
+        assert!(
+            rpcs3_switch("", true).is_none(),
+            "com controle quem cria é o fix_rpcs3_pad"
+        );
+        let user = "Player 1 Input:\n  Handler: SDL\n  Device: x\n";
+        assert!(rpcs3_switch(user, false).is_none() && rpcs3_switch(user, true).is_none());
+    }
+
+    #[test]
     fn the_new_default_is_already_xinput_for_player_one() {
         assert!(RPCS3_XINPUT_DEFAULT.starts_with("Player 1 Input:\n  Handler: XInput\n  Device: 'XInput Pad #1'"));
         assert!(RPCS3_XINPUT_DEFAULT.contains("Cross: A") && RPCS3_XINPUT_DEFAULT.contains("Circle: B"));
@@ -1076,7 +1095,8 @@ pub fn fix_rpcs3_pad(exe: &Path) -> bool {
         }
         return std::fs::write(&path, RPCS3_XINPUT_DEFAULT).is_ok();
     };
-    let Some(fixed) = rpcs3_pad_text(&text) else {
+    // o bloco de teclado do Aurora volta inteiro para o controle (só trocar o "Handler" deixaria as teclas)
+    let Some(fixed) = rpcs3_switch(&text, true).or_else(|| rpcs3_pad_text(&text)) else {
         return false;
     };
     let bak = path.with_extension("yml.aurora.bak");
@@ -1084,6 +1104,85 @@ pub fn fix_rpcs3_pad(exe: &Path) -> bool {
         let _ = std::fs::copy(&path, &bak);
     }
     std::fs::write(&path, fixed).is_ok()
+}
+
+/// Jogador 1 do RPCS3 no teclado (nomes de tecla do `keyboard_pad_handler.cpp`; as setas são os próprios símbolos).
+pub(crate) const RPCS3_KEYBOARD: &str = "Player 1 Input:
+  Handler: Keyboard
+  Device: Keyboard
+  Config:
+    Left Stick Left: A
+    Left Stick Down: S
+    Left Stick Right: D
+    Left Stick Up: W
+    Right Stick Left: F
+    Right Stick Down: G
+    Right Stick Right: H
+    Right Stick Up: T
+    Start: Return
+    Select: Backspace
+    PS Button: Home
+    Square: J
+    Cross: K
+    Circle: L
+    Triangle: I
+    Left: ←
+    Down: ↓
+    Right: →
+    Up: ↑
+    R1: E
+    R2: 3
+    R3: 4
+    L1: Q
+    L2: 1
+    L3: 2
+  Buddy Device: \"\"
+";
+
+/// Troca o Jogador 1 entre o teclado e o controle Xbox. Só mexe no bloco que o próprio Aurora escreveu (ou num
+/// Jogador 1 sem nada); um mapeamento do usuário fica. None = nada a mudar.
+pub(crate) fn rpcs3_switch(text: &str, pad: bool) -> Option<String> {
+    let lines: Vec<&str> = text.lines().collect();
+    let start = lines.iter().position(|l| l.starts_with("Player 1 Input:"));
+    let (before, block, after) = match start {
+        Some(a) => {
+            let b = lines[a + 1..]
+                .iter()
+                .position(|l| !l.is_empty() && !l.starts_with(' '))
+                .map_or(lines.len(), |n| a + 1 + n);
+            (&lines[..a], &lines[a..b], &lines[b..])
+        }
+        None => (&lines[..], &lines[..0], &lines[..0]),
+    };
+    let block: String = block.iter().map(|l| format!("{l}\n")).collect();
+    let empty = block.is_empty() || block.contains("Handler: \"Null\"") || block.contains("Handler: Null");
+    let (from, to) = if pad {
+        (RPCS3_KEYBOARD, RPCS3_XINPUT_DEFAULT)
+    } else {
+        (RPCS3_XINPUT_DEFAULT, RPCS3_KEYBOARD)
+    };
+    if block != from && !(empty && !pad) {
+        return None;
+    }
+    let join = |v: &[&str]| v.iter().map(|l| format!("{l}\n")).collect::<String>();
+    Some(join(before) + to + &join(after))
+}
+
+/// Antes de abrir o jogo: sem controle nenhum o RPCS3 passa para o teclado; com controle, volta.
+pub fn rpcs3_keyboard(exe: &Path, any_pad: bool) {
+    let Some(dir) = exe.parent() else { return };
+    let path = dir
+        .join("config")
+        .join("input_configs")
+        .join("global")
+        .join("Default.yml");
+    let text = std::fs::read_to_string(&path).unwrap_or_default();
+    if let Some(new) = rpcs3_switch(&text, any_pad) {
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::write(&path, new);
+    }
 }
 
 /// Configuração de controle do RPCS3 para o Jogador 1 no controle Xbox (o que ele mesmo grava ao escolher XInput).

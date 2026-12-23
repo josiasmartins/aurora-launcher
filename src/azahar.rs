@@ -31,6 +31,46 @@ const WANTED: [(&str, &str); 16] = [
 ];
 
 /// Início e fim (exclusivo) das linhas da seção `[Controls]`, se ela existe.
+/// Os mesmos botões no teclado (códigos de tecla do Qt).
+fn keyboard_value(button: &str) -> String {
+    const UP: u32 = 16777235;
+    const DOWN: u32 = 16777237;
+    const LEFT: u32 = 16777234;
+    const RIGHT: u32 = 16777236;
+    let key = |code: u32| format!("code:{code},engine:keyboard");
+    // analógico feito de quatro teclas; dentro dele ':' vira "$0" e ',' vira "$1"
+    let stick = |up: u32, down: u32, left: u32, right: u32| {
+        let k = |c: u32| format!("code${}{c}$1engine$0keyboard", 0);
+        format!(
+            "down:{},engine:analog_from_button,left:{},right:{},up:{}",
+            k(down),
+            k(left),
+            k(right),
+            k(up)
+        )
+    };
+    let ch = |c: char| key(c as u32);
+    match button {
+        "button_a" => ch('L'),
+        "button_b" => ch('K'),
+        "button_x" => ch('I'),
+        "button_y" => ch('J'),
+        "button_up" => ch('W'),
+        "button_down" => ch('S'),
+        "button_left" => ch('A'),
+        "button_right" => ch('D'),
+        "button_l" => ch('Q'),
+        "button_r" => ch('E'),
+        "button_zl" => ch('1'),
+        "button_zr" => ch('3'),
+        "button_start" => key(16777220),
+        "button_select" => key(16777219),
+        "circle_pad" => stick(UP, DOWN, LEFT, RIGHT),
+        "c_stick" => stick('T' as u32, 'G' as u32, 'F' as u32, 'H' as u32),
+        _ => String::new(),
+    }
+}
+
 fn section(lines: &[String]) -> Option<(usize, usize)> {
     let start = lines.iter().position(|l| l.trim() == "[Controls]")? + 1;
     let end = lines[start..]
@@ -61,7 +101,14 @@ fn set(lines: &mut Vec<String>, range: &mut (usize, usize), key: &str, value: &s
 }
 
 /// O `qt-config.ini` com o controle mapeado, ou `None` se não há o que mudar.
+#[cfg(test)]
 pub fn with_controller(text: &str) -> Option<String> {
+    with_input(text, true)
+}
+
+/// `pad`: há um controle ligado. O Azahar aceita uma coisa só por botão, então o Aurora troca entre os dois
+/// conforme o que está ligado, sem tocar no que o usuário mapeou.
+pub fn with_input(text: &str, pad: bool) -> Option<String> {
     let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
     if section(&lines).is_none() {
         if lines.last().is_some_and(|l| !l.trim().is_empty()) {
@@ -81,32 +128,39 @@ pub fn with_controller(text: &str) -> Option<String> {
     }
     let prefix = format!("profiles\\{}\\", current + 1);
     // quem já mapeou um controle por conta própria (qualquer botão em SDL) não é mexido
+    let pad_values = |v: &str| WANTED.iter().any(|(_, w)| *w == v);
     if lines[range.0..range.1].iter().any(|l| {
-        l.split_once('=')
-            .is_some_and(|(k, v)| k.trim().starts_with(&prefix) && v.contains("engine:sdl"))
+        l.split_once('=').is_some_and(|(k, v)| {
+            k.trim().starts_with(&prefix) && v.contains("engine:sdl") && !pad_values(v.trim().trim_matches('"'))
+        })
     }) {
-        return None;
+        return None; // controle mapeado pelo usuário
     }
     let before = lines.clone();
     for (key, value) in WANTED {
         let full = format!("{prefix}{key}");
         let is_default = value_of(&lines, range, &format!("{full}\\default")).is_none_or(|v| v == "true");
-        if !is_default {
-            continue; // o usuário mapeou este botão: fica
+        let keys = keyboard_value(key);
+        let new = if pad { value.to_string() } else { keys.clone() };
+        let current = value_of(&lines, range, &full);
+        // troca o padrão de fábrica e o que o próprio Aurora escreveu; o resto é do usuário
+        let ours = current.as_deref().is_some_and(|c| c == value || c == keys);
+        if !is_default && !ours {
+            continue;
         }
         set(&mut lines, &mut range, &format!("{full}\\default"), "false");
-        set(&mut lines, &mut range, &full, &format!("\"{value}\""));
+        set(&mut lines, &mut range, &full, &format!("\"{new}\""));
     }
     (lines != before || text.lines().count() != before.len()).then(|| lines.join("\n") + "\n")
 }
 
 /// Antes de abrir o Azahar: liga o controle.
-pub fn prepare(exe: &Path) {
+pub fn prepare(exe: &Path, pad: bool) {
     let Some(file) = crate::gfx::config_path("azahar", exe) else {
         return;
     };
     let old = std::fs::read_to_string(&file).unwrap_or_default();
-    if let Some(new) = with_controller(&old) {
+    if let Some(new) = with_input(&old, pad) {
         if let Some(d) = file.parent() {
             let _ = std::fs::create_dir_all(d);
         }
@@ -193,6 +247,22 @@ profiles\\size=1\n\n[Camera]\ncamera_inner_name=blank\n";
         let out = with_controller(&custom).unwrap();
         assert_eq!(line(&out, "profiles\\1\\button_b"), Some("\"code:90,engine:keyboard\""));
         assert!(line(&out, "profiles\\1\\button_a").unwrap().contains("engine:sdl"));
+    }
+
+    #[test]
+    fn without_a_pad_the_keyboard_is_mapped_and_the_pad_comes_back_later() {
+        let pad = with_input(FACTORY, true).unwrap();
+        let keys = with_input(&pad, false).expect("sem controle: teclado");
+        assert_eq!(
+            line(&keys, "profiles\\1\\button_a"),
+            Some("\"code:76,engine:keyboard\"")
+        );
+        assert!(line(&keys, "profiles\\1\\circle_pad")
+            .unwrap()
+            .contains("up:code$016777235$1engine$0keyboard"));
+        assert!(with_input(&keys, false).is_none());
+        let back = with_input(&keys, true).expect("o controle voltou");
+        assert!(line(&back, "profiles\\1\\button_a").unwrap().contains("engine:sdl"));
     }
 
     #[test]

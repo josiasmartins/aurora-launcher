@@ -17,6 +17,7 @@ mod firmware;
 mod gamemusic;
 mod gfx;
 mod input;
+mod keyboard;
 mod library;
 mod mesen;
 mod mgba;

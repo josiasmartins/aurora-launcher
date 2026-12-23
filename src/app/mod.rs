@@ -33,6 +33,7 @@ mod script;
 mod selfupdate;
 mod splash;
 mod store;
+mod tour;
 mod update;
 
 pub(crate) use actions::{icon_of, section_of};
@@ -58,6 +59,7 @@ pub(crate) enum Screen {
     Store,
     Update,
     Runtime,
+    Tour,
 }
 
 #[derive(Clone, PartialEq)]
@@ -85,6 +87,7 @@ pub(crate) enum Item {
     WinFs,
     GameFs,
     Emu(&'static str),
+    Tour,
     About,
     Quit,
     Close,
@@ -166,6 +169,10 @@ pub struct App {
     pub(crate) profile_rx: Receiver<(String, String)>,
     pub(crate) closing: bool,
     pub(crate) quiet_until: Option<Instant>,
+    /// Só o teclado está em uso: os avisos mostram teclas em vez de botões.
+    pub(crate) keyboard: bool,
+    /// Cartão aberto em "Como usar o Aurora".
+    pub(crate) tour_page: usize,
     pub(crate) cloud_check: Instant,
     pub(crate) cloud_live_last: Instant,
     pub(crate) cloud_live_busy: Arc<AtomicBool>,
@@ -406,6 +413,8 @@ impl App {
             skip_kill: false,
             last_screen_logged: Screen::Home,
             quiet_until: None,
+            tour_page: 0,
+            keyboard: false, // definido logo abaixo, quando já se sabe os controles
             cloud_check: Instant::now(),
             cloud_live_last: Instant::now(),
             cloud_live_busy: Arc::new(AtomicBool::new(false)),
@@ -437,6 +446,13 @@ impl App {
         };
         app.rebuild_tabs();
         app.rebuild_view(None);
+        // sem controle ligado, os avisos já abrem com as teclas; depois seguem o último aparelho usado
+        app.keyboard = app.pad.pads.is_empty();
+        paths::dbg(if app.keyboard {
+            "input: keyboard"
+        } else {
+            "input: gamepad"
+        });
         if app.cfg.window_fullscreen {
             ctx.send_viewport_cmd(ViewportCommand::Fullscreen(true));
             paths::dbg("fullscreen on start");

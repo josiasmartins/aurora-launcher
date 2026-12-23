@@ -111,7 +111,7 @@ impl App {
             return;
         }
         if emu.id == "dolphin" {
-            crate::dolphin::prepare(&exe);
+            crate::dolphin::prepare(&exe, !self.pad.pads.is_empty());
         }
         if emu.id == "vita3k" {
             crate::vita::prepare(&exe);
@@ -200,6 +200,10 @@ impl App {
                 logged[0] = content.as_ref().and_then(|c| crate::xenia::profile_in(c));
             }
             crate::xenia::set_logged(&exe, &logged);
+            crate::xenia::keyboard(&exe, !self.pad.pads.is_empty());
+        }
+        if emu.id == "rpcs3" {
+            crate::gfx::rpcs3_keyboard(&exe, !self.pad.pads.is_empty());
         }
         if emu.id == "mesen" {
             crate::mesen::prepare(&exe);
@@ -214,7 +218,7 @@ impl App {
                 .iter()
                 .filter(|c| c.kind == crate::controllers::Kind::Xbox)
                 .count();
-            crate::project64::prepare(&exe, self.cfg.fullscreen_games, xbox);
+            crate::project64::prepare(&exe, self.cfg.fullscreen_games, xbox, self.cfg.steady_games);
         }
         if emu.id == "blastem" {
             crate::blastem::prepare(&exe);
@@ -223,7 +227,7 @@ impl App {
             crate::mgba::prepare(&exe);
         }
         if emu.id == "azahar" {
-            crate::azahar::prepare(&exe);
+            crate::azahar::prepare(&exe, !self.pad.pads.is_empty());
         }
         if emu.id == "rpcs3" {
             crate::firmware::quiet_gui(&exe);

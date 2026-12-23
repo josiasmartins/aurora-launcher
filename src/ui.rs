@@ -141,6 +141,24 @@ pub fn pad_button(p: &Painter, pos: Pos2, label: &str, u: f32) -> f32 {
     }
 }
 
+/// Uma tecla do teclado (quando é ele que está em uso, no lugar do botão do controle).
+pub fn key_cap(p: &Painter, pos: Pos2, label: &str, u: f32) -> f32 {
+    let r = 15.0 * u;
+    let w = (text_width(p, label, &bold(13.0 * u)) + 18.0 * u).max(r * 2.0);
+    let rect = Rect::from_min_size(Pos2::new(pos.x, pos.y - r), Vec2::new(w, r * 2.0));
+    p.rect_filled(rect, cr(6.0 * u), Color32::from_rgb(150, 154, 172));
+    let face = rect.shrink(2.0 * u).translate(Vec2::new(0.0, -u));
+    p.rect_filled(face, cr(5.0 * u), Color32::from_rgb(232, 234, 242));
+    p.text(
+        face.center(),
+        Align2::CENTER_CENTER,
+        label,
+        bold(13.0 * u),
+        Color32::from_rgb(12, 12, 20),
+    );
+    w
+}
+
 pub fn triangle(p: &Painter, c: Pos2, s: f32, col: Color32) {
     p.add(Shape::convex_polygon(
         vec![

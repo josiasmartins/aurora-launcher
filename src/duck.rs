@@ -82,6 +82,9 @@ fn configure(text: &str) -> String {
             l.insert(a, format!("{key} = SDL-0/{btn}"));
         }
     }
+    // sem isto o teclado não faz nada: o DuckStation não completa um settings.ini que já tem a seção
+    let keys: Vec<(&str, &str)> = crate::keyboard::PS.iter().map(|k| (k.0, k.1)).collect();
+    crate::keyboard::add_to_ini(&mut l, "Pad1", &keys);
     set(&mut l, "Pad1", "Type", "AnalogController");
     l.join("\n") + "\n"
 }

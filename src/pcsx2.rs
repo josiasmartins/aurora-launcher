@@ -113,24 +113,30 @@ const PAD: [(&str, &str); 28] = [
 pub(crate) fn bind_pad(text: &str) -> Option<String> {
     let mut l: Vec<String> = text.lines().map(str::to_string).collect();
     let mut in_pad = false;
-    let mut up = None;
+    // "Up" pode aparecer duas vezes (controle e teclado): basta uma delas ser de controle
+    let mut has_pad = false;
     for x in &l {
         if x.starts_with('[') {
             in_pad = x.trim() == "[Pad1]";
         } else if in_pad && x.split('=').next().map(str::trim) == Some("Up") {
-            up = x.split_once('=').map(|(_, v)| v.trim().to_string());
+            has_pad |= x
+                .split_once('=')
+                .is_some_and(|(_, v)| !v.trim().starts_with("Keyboard/"));
         }
     }
     // O PCSX2 escreve o sinal do eixo depois da barra (`SDL-0/+LeftTrigger`). Com o sinal na frente ele recusa
     // ("Invalid binding") e gatilhos e analógicos ficam mortos: conserta o que o Aurora 1.4.23 deixou assim.
     let repaired = fix_axis_signs(&mut l);
-    if up.as_deref().is_some_and(|v| !v.starts_with("Keyboard/")) {
-        // já tem controle (ou outro mapeamento do usuário)
-        return repaired.then(|| l.join("\n") + "\n");
+    let keys: Vec<(&str, &str)> = crate::keyboard::PS.iter().map(|k| (k.0, k.2)).collect();
+    if has_pad {
+        // já tem controle (ou outro mapeamento do usuário): só garante o teclado ao lado
+        let added = crate::keyboard::add_to_ini(&mut l, "Pad1", &keys);
+        return (repaired || added).then(|| l.join("\n") + "\n");
     }
     for (k, v) in PAD {
         crate::duck::set(&mut l, "Pad1", k, v);
     }
+    crate::keyboard::add_to_ini(&mut l, "Pad1", &keys);
     crate::duck::set(&mut l, "InputSources", "SDL", "true");
     Some(l.join("\n") + "\n")
 }
@@ -264,12 +270,17 @@ mod tests {
                 && out.contains("R2 = SDL-0/+RightTrigger"),
             "{out}"
         );
-        assert!(out.contains("SDL = true") && !out.contains("Keyboard/"), "{out}");
-        assert!(bind_pad(&out).is_none(), "aplicar de novo não muda nada");
         assert!(
-            bind_pad("[Pad1]\nUp = SDL-1/DPadUp\n").is_none(),
-            "mapeamento do usuário fica como está"
+            out.contains("SDL = true") && out.contains("Up = Keyboard/Up") && out.contains("Cross = Keyboard/K"),
+            "{out}"
         );
+        assert!(bind_pad(&out).is_none(), "aplicar de novo não muda nada");
+        let user = bind_pad("[Pad1]\nUp = SDL-1/DPadUp\n").expect("ganha o teclado");
+        assert!(
+            user.contains("Up = SDL-1/DPadUp") && !user.contains("SDL-0/") && user.contains("Up = Keyboard/Up"),
+            "o controle do usuário fica como está: {user}"
+        );
+        assert!(bind_pad(&user).is_none());
         assert!(bind_pad("").is_some(), "ini novo, sem [Pad1]: também recebe o controle");
     }
 

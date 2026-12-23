@@ -292,8 +292,10 @@ pub fn launch_case_env(
             std::fs::write(roms.join(c.folder).join(c.rom), b"x").unwrap();
         }
         extra(data, roms, &emu);
+        // opções a mais que o teste queira na configuração (antes da seção [emu_manual])
+        let more = std::fs::read_to_string(data.join("extra.toml")).unwrap_or_default();
         let toml = format!(
-            "first_run_done = true\naccount_asked = true\nrom_dirs = [{:?}]\n\n[emu_manual]\n{} = {:?}\n",
+            "first_run_done = true\naccount_asked = true\nrom_dirs = [{:?}]\n{more}\n[emu_manual]\n{} = {:?}\n",
             roms.to_string_lossy(),
             c.emu,
             emu.join(&exe).to_string_lossy()

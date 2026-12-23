@@ -240,7 +240,8 @@ fn down(vk: i32) -> bool {
 
 /// Ctrl+Alt+Q (atalho global do menu em jogo).
 pub fn menu_hotkey_down() -> bool {
-    down(VK_CONTROL as i32) && down(VK_MENU as i32) && down(b'Q' as i32)
+    // Backspace + Enter = Select + Start, como no controle
+    (down(0x08) && down(0x0D)) || (down(VK_CONTROL as i32) && down(VK_MENU as i32) && down(b'Q' as i32))
 }
 
 /// Fecha o processo e seus filhos: primeiro com educação (WM_CLOSE), e à força se não sair em 6 s.

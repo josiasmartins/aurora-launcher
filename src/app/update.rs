@@ -30,6 +30,18 @@ impl eframe::App for App {
                 self.setup_accounts(ctx);
             }
         }
+        // depois do usuário criado (ou depois de atualizar o Aurora), mostra uma vez como usar. Nos testes com
+        // roteiro só quando pedido (AURORA_TOUR), para não entrar na frente dos botões deles
+        if self.splash_t0.is_none()
+            && self.frame > 3
+            && self.running.is_none()
+            && self.screen == Screen::Home
+            && self.cfg.account_asked
+            && !self.cfg.tour_done
+            && (std::env::var_os("AURORA_SCRIPT").is_none() || std::env::var_os("AURORA_TOUR").is_some())
+        {
+            self.open_tour();
+        }
         // ao abrir, vem para a frente: sem foco o Windows não entrega o controle ao app
         if self.frame == 20 && self.running.is_none() {
             crate::winutil::bring_to_front();

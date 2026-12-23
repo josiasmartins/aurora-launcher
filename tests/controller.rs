@@ -131,7 +131,7 @@ fn e2e_pad_rpcs3_fresh_install_gets_the_xbox_controller_config() {
 }
 
 #[test]
-fn e2e_pad_pcsx2_player_one_leaves_the_keyboard_for_the_xbox_controller() {
+fn e2e_pad_pcsx2_player_one_gets_the_xbox_controller_next_to_the_keyboard() {
     if skip() {
         return;
     }
@@ -156,7 +156,10 @@ fn e2e_pad_pcsx2_player_one_leaves_the_keyboard_for_the_xbox_controller() {
     });
     let ini = std::fs::read_to_string(emu.join("inis/PCSX2.ini")).unwrap();
     assert!(
-        ini.contains("Cross = SDL-0/A") && ini.contains("Up = SDL-0/DPadUp") && !ini.contains("Keyboard/"),
+        ini.contains("Cross = SDL-0/A")
+            && ini.contains("Up = SDL-0/DPadUp")
+            && ini.contains("Cross = Keyboard/K")
+            && ini.contains("Up = Keyboard/Up"),
         "o controle do PS2 ficaria sem resposta\n{ini}"
     );
     // o PCSX2 recusa ("Invalid binding") o que não segue a gramática dele; gatilhos e analógicos ficavam mortos

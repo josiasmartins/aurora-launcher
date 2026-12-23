@@ -38,6 +38,109 @@ pub struct Pad {
 
 const DIR_ACTS: [Act; 4] = [Act::Up, Act::Down, Act::Left, Act::Right];
 
+/// Teclado no Aurora: as mesmas teclas dos jogos (I J K L = os quatro botões, Q/E = LB/RB, 1/3 = LT/RT, Backspace =
+/// Select), além de Enter/Esc e das teclas F de sempre. No teclado da tela (`osk`) as letras só digitam.
+pub(crate) fn key_act(key: egui::Key, shift: bool, osk: bool) -> Option<Act> {
+    use egui::Key;
+    Some(match key {
+        Key::ArrowUp => Act::Up,
+        Key::ArrowDown => Act::Down,
+        Key::ArrowLeft => Act::Left,
+        Key::ArrowRight => Act::Right,
+        Key::Enter => Act::Accept,
+        Key::Escape => Act::Back,
+        Key::F1 => Act::Settings,
+        Key::F2 => Act::Fav,
+        Key::F3 => Act::Letter,
+        Key::F4 => Act::Menu,
+        Key::F5 => Act::Search,
+        Key::PageUp => Act::PageUp,
+        Key::PageDown => Act::PageDown,
+        Key::Tab if shift => Act::TabPrev,
+        Key::Tab => Act::TabNext,
+        _ if osk => return None,
+        Key::K => Act::Accept,
+        Key::L => Act::Back,
+        Key::J => Act::Menu,
+        Key::I => Act::Fav,
+        Key::Q => Act::TabPrev,
+        Key::E => Act::TabNext,
+        Key::Num1 => Act::PageUp,
+        Key::Num3 => Act::PageDown,
+        Key::O => Act::Settings,
+        Key::Backspace => Act::Search,
+        _ => return None,
+    })
+}
+
+/// A tecla que faz o papel de um botão, para os avisos na tela quando só o teclado está em uso.
+pub(crate) fn key_name(button: &str) -> &str {
+    match button {
+        "A" => "Enter",
+        "B" => "Esc",
+        "X" => "J",
+        "Y" => "I",
+        "LB" => "Q",
+        "RB" => "E",
+        "SELECT" => "Backspace",
+        "START" => "O",
+        other => other,
+    }
+}
+
+/// "A = atualizar" vira "Enter = atualizar" quando é o teclado que está em uso.
+pub(crate) fn key_text(text: &str, keyboard: bool) -> String {
+    if !keyboard {
+        return text.to_string();
+    }
+    text.replace("A = ", "Enter = ")
+        .replace("pressione A ", "pressione Enter ")
+        .replace("— A para", "— Enter para")
+}
+
+/// Os ícones seguem o último aparelho usado: tecla apertada = teclado, botão do controle = controle.
+pub(crate) fn keyboard_in_use(current: bool, key_pressed: bool, pad_used: bool) -> bool {
+    if pad_used {
+        false
+    } else {
+        current || key_pressed
+    }
+}
+
+#[cfg(test)]
+mod keyboard_tests {
+    use super::*;
+    use egui::Key;
+
+    #[test]
+    fn the_app_uses_the_same_keys_as_the_games() {
+        for (key, act) in [
+            (Key::K, Act::Accept),
+            (Key::L, Act::Back),
+            (Key::J, Act::Menu),
+            (Key::I, Act::Fav),
+            (Key::Q, Act::TabPrev),
+            (Key::E, Act::TabNext),
+            (Key::Backspace, Act::Search),
+        ] {
+            assert_eq!(key_act(key, false, false), Some(act), "{key:?}");
+            assert_eq!(key_act(key, false, true), None, "no teclado da tela {key:?} só digita");
+        }
+        assert_eq!(key_act(Key::Enter, false, true), Some(Act::Accept));
+    }
+
+    #[test]
+    fn the_icons_follow_the_last_device_used() {
+        assert!(keyboard_in_use(false, true, false));
+        assert!(keyboard_in_use(true, false, false));
+        assert!(!keyboard_in_use(true, false, true));
+        assert_eq!(key_name("A"), "Enter");
+        assert_eq!(key_name("▲▼"), "▲▼");
+        assert_eq!(key_text("A = remover", true), "Enter = remover");
+        assert_eq!(key_text("A = remover", false), "A = remover");
+    }
+}
+
 /// Rodando um roteiro (`AURORA_SCRIPT`)? Então a entrada real é ignorada.
 fn scripted() -> bool {
     static S: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
