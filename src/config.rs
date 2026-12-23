@@ -18,6 +18,8 @@ pub struct Config {
     /// Música do jogo (PSP, PS3 e 3DS) tocando enquanto ele está selecionado.
     pub game_music: bool,
     pub window_fullscreen: bool,
+    /// Ajusta a janela do jogo em tela cheia para não piscar em alguns notebooks.
+    pub steady_games: bool,
     pub first_run_done: bool,
     pub gfx_global: crate::gfx::Gfx,
     pub gfx_saved: crate::gfx::Saved,
@@ -46,6 +48,7 @@ impl Default for Config {
             cover_3d: false,
             game_music: false,
             window_fullscreen: true,
+            steady_games: true,
             first_run_done: false,
             gfx_global: Default::default(),
             gfx_saved: HashMap::new(),

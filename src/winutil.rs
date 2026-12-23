@@ -1,5 +1,5 @@
 //! Utilidades Win32: trazer o Aurora à frente, minimizar, teclas globais, encerrar jogo.
-use windows_sys::Win32::Foundation::{HWND, RECT};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
     CreateRectRgn, GetMonitorInfoW, MonitorFromWindow, SetWindowRgn, MONITORINFO, MONITOR_DEFAULTTONEAREST,
 };
@@ -8,11 +8,11 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     keybd_event, GetAsyncKeyState, KEYEVENTF_KEYUP, VK_CONTROL, VK_MENU,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, FindWindowExW, GetForegroundWindow, GetSystemMetrics, GetWindowLongW, GetWindowRect,
-    GetWindowThreadProcessId, IsIconic, PostMessageW, SetCursorPos, SetForegroundWindow, SetWindowLongW, SetWindowPos,
-    ShowWindow, GWL_EXSTYLE, GWL_STYLE, HWND_NOTOPMOST, HWND_TOPMOST, SM_CXSCREEN, SM_CYSCREEN, SWP_FRAMECHANGED,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_MINIMIZE, SW_RESTORE, WM_KEYDOWN, WM_KEYUP, WS_BORDER,
-    WS_EX_TOPMOST,
+    BringWindowToTop, EnumWindows, FindWindowExW, GetForegroundWindow, GetSystemMetrics, GetWindowLongW, GetWindowRect,
+    GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW, SetCursorPos, SetForegroundWindow,
+    SetWindowLongW, SetWindowPos, ShowWindow, GWL_EXSTYLE, GWL_STYLE, HWND_NOTOPMOST, HWND_TOPMOST, SM_CXSCREEN,
+    SM_CYSCREEN, SWP_ASYNCWINDOWPOS, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    SW_MINIMIZE, SW_RESTORE, WM_KEYDOWN, WM_KEYUP, WS_BORDER, WS_EX_TOPMOST,
 };
 
 /// A janela do Aurora: título "Aurora" E deste processo (uma pasta do Explorer chamada Aurora tem o mesmo título).
@@ -35,6 +35,92 @@ const PAST_SCREEN: i32 = 2;
 /// Se o recorte abaixo está aplicado (para tirá-lo ao voltar para janela).
 static CLIPPED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Se a janela está exatamente do tamanho da tela (tela cheia), deixa-a 2 pontos mais alta e recorta o excesso.
+fn stretch_past_screen(h: HWND, extra_flags: u32) -> bool {
+    unsafe {
+        let mut r: RECT = std::mem::zeroed();
+        let mut mi: MONITORINFO = std::mem::zeroed();
+        mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        if GetWindowRect(h, &mut r) == 0
+            || GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut mi) == 0
+        {
+            return false;
+        }
+        let m = mi.rcMonitor;
+        if (r.left, r.top, r.right, r.bottom) != (m.left, m.top, m.right, m.bottom) {
+            return false;
+        }
+        let (w, hgt) = (m.right - m.left, m.bottom - m.top);
+        SetWindowPos(
+            h,
+            std::ptr::null_mut(),
+            m.left,
+            m.top,
+            w,
+            hgt + PAST_SCREEN,
+            SWP_NOZORDER | SWP_NOACTIVATE | extra_flags,
+        );
+        SetWindowRgn(h, CreateRectRgn(0, 0, w, hgt), 1); // o Windows passa a ser dono da região
+        true
+    }
+}
+
+/// Janelas visíveis de um processo.
+fn visible_windows(pid: u32) -> Vec<HWND> {
+    struct Find(u32, Vec<HWND>);
+    unsafe extern "system" fn each(h: HWND, l: LPARAM) -> i32 {
+        let f = &mut *(l as *mut Find);
+        let mut pid = 0;
+        GetWindowThreadProcessId(h, &mut pid);
+        if pid == f.0 && IsWindowVisible(h) != 0 {
+            f.1.push(h);
+        }
+        1
+    }
+    let mut f = Find(pid, vec![]);
+    unsafe { EnumWindows(Some(each), &mut f as *mut Find as LPARAM) };
+    f.1
+}
+
+/// Quantas vezes o ajuste é refeito numa mesma janela de jogo: se o emulador insiste em voltar ao tamanho dele, o
+/// Aurora desiste (ficar brigando com ele faria a tela piscar mais).
+const GAME_TRIES: u8 = 3;
+
+/// O mesmo ajuste de `keep_fullscreen_composed` nas janelas do JOGO, enquanto `alive` for verdadeiro. Só mexe numa
+/// janela que ficou do tamanho da tela em duas olhadas seguidas (o emulador já terminou de entrar em tela cheia).
+pub fn watch_game_windows(pid: u32, alive: std::sync::Arc<std::sync::atomic::AtomicBool>) {
+    std::thread::spawn(move || {
+        let mut seen: std::collections::HashMap<usize, (bool, u8)> = Default::default();
+        while alive.load(std::sync::atomic::Ordering::SeqCst) {
+            for h in visible_windows(pid) {
+                let e = seen.entry(h as usize).or_default();
+                let full = exactly_monitor(h);
+                if full && e.0 && e.1 < GAME_TRIES && stretch_past_screen(h, SWP_ASYNCWINDOWPOS) {
+                    e.1 += 1;
+                    crate::paths::dbg(&format!("game window kept composed ({}x)", e.1));
+                }
+                e.0 = full;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
+    });
+}
+
+fn exactly_monitor(h: HWND) -> bool {
+    unsafe {
+        let mut r: RECT = std::mem::zeroed();
+        let mut mi: MONITORINFO = std::mem::zeroed();
+        mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        if GetWindowRect(h, &mut r) == 0
+            || GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut mi) == 0
+        {
+            return false;
+        }
+        let m = mi.rcMonitor;
+        (r.left, r.top, r.right, r.bottom) == (m.left, m.top, m.right, m.bottom)
+    }
+}
+
 /// Em tela cheia a janela fica 2 pontos mais alta que a tela. Uma janela OpenGL do tamanho exato da tela pode passar
 /// para "tela cheia exclusiva" pela placa de vídeo, e em alguns notebooks isso pisca: aparece só o fundo e o resto some
 /// e volta. É o que o Godot faz (`display_server_windows.cpp`, "prevent switching to exclusive_fs"). O excesso é
@@ -52,30 +138,9 @@ pub fn keep_fullscreen_composed(fullscreen: bool) -> bool {
             }
             return false;
         }
-        let mut r: RECT = std::mem::zeroed();
-        let mut mi: MONITORINFO = std::mem::zeroed();
-        mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
-        if GetWindowRect(h, &mut r) == 0
-            || GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut mi) == 0
-        {
+        if !stretch_past_screen(h, 0) {
             return false;
         }
-        let m = mi.rcMonitor;
-        // só mexe na janela que está exatamente do tamanho da tela (a tela cheia do winit)
-        if (r.left, r.top, r.right, r.bottom) != (m.left, m.top, m.right, m.bottom) {
-            return false;
-        }
-        let (w, hgt) = (m.right - m.left, m.bottom - m.top);
-        SetWindowPos(
-            h,
-            std::ptr::null_mut(),
-            m.left,
-            m.top,
-            w,
-            hgt + PAST_SCREEN,
-            SWP_NOZORDER | SWP_NOACTIVATE,
-        );
-        SetWindowRgn(h, CreateRectRgn(0, 0, w, hgt), 1); // o Windows passa a ser dono da região
         CLIPPED.store(true, Ordering::SeqCst);
         true
     }
@@ -390,6 +455,60 @@ pub fn ensure_fullscreen(pid: u32) {
 
 #[cfg(test)]
 mod tests {
+    /// Abre um emulador de verdade em tela cheia e mostra a janela antes e depois do ajuste
+    /// (AURORA_REAL_EMU = "exe|argumento|argumento...").
+    #[test]
+    #[ignore]
+    fn real_emulator_window() {
+        use super::*;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{GetClassNameW, SetProcessDPIAware};
+        let line = std::env::var("AURORA_REAL_EMU").unwrap();
+        let mut parts = line.split('|');
+        let exe = std::path::PathBuf::from(parts.next().unwrap());
+        unsafe { SetProcessDPIAware() };
+        let mut c = std::process::Command::new(&exe)
+            .current_dir(exe.parent().unwrap())
+            .args(parts)
+            .spawn()
+            .unwrap();
+        let show = |when: &str, pid: u32| {
+            for h in visible_windows(pid) {
+                let mut r: RECT = unsafe { std::mem::zeroed() };
+                let mut class = [0u16; 64];
+                let mut title = [0u16; 128];
+                let t =
+                    unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetWindowTextW(h, title.as_mut_ptr(), 128) }
+                        as usize;
+                println!("titulo: {}", String::from_utf16_lossy(&title[..t]));
+
+                let n = unsafe {
+                    GetWindowRect(h, &mut r);
+                    GetClassNameW(h, class.as_mut_ptr(), 64)
+                } as usize;
+                println!(
+                    "{when}: {} {},{} {}x{}",
+                    String::from_utf16_lossy(&class[..n]),
+                    r.left,
+                    r.top,
+                    r.right - r.left,
+                    r.bottom - r.top
+                );
+            }
+        };
+        std::thread::sleep(std::time::Duration::from_secs(14));
+        show("antes", c.id());
+        let alive = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        watch_game_windows(c.id(), alive.clone());
+        std::thread::sleep(std::time::Duration::from_secs(7));
+        show("depois", c.id());
+        alive.store(false, std::sync::atomic::Ordering::SeqCst);
+        println!("vivo={}", c.try_wait().unwrap().is_none());
+        let _ = std::process::Command::new("taskkill")
+            .args(["/PID", &c.id().to_string(), "/T", "/F"])
+            .output();
+        let _ = c.wait();
+    }
+
     /// Abre um Xenia em janela e confirma que vai para tela cheia (AURORA_XENIA_TEST = caminho do exe numa cópia).
     #[test]
     #[ignore]

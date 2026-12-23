@@ -203,6 +203,8 @@ In **Settings** (or in each game's options) choose the emulator's default, the c
 
 **Show FPS, CPU, GPU and memory in game** puts a panel in the corner of the screen. FPS is the number of frames delivered to the screen (limited to the monitor's refresh rate).
 
+**Flickering screen on some notebooks:** Aurora makes the full-screen game window 2 pixels taller than the screen (clipped, nothing shows outside it) so the graphics driver does not switch it to exclusive full screen. It can add a little input delay; turn it off in Settings, "Evitar tela piscando nos jogos".
+
 ## PS Vita
 
 With Vita3K (in the Emulator store), Aurora lists the games you extracted from your console: `.vpk`, `.zip` (inside a `PSVITA` folder) or the game folder. The official firmware is downloaded from Sony the first time. Store `.pkg` packages are encrypted and not supported.

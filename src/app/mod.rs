@@ -62,6 +62,7 @@ pub(crate) enum Screen {
 
 #[derive(Clone, PartialEq)]
 pub(crate) enum Item {
+    Steady,
     Stats,
     Cover3d,
     GameMusic,

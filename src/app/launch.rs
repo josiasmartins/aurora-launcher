@@ -268,6 +268,10 @@ impl App {
                     if emu.id == "xenia" && self.cfg.fullscreen_games {
                         crate::winutil::ensure_fullscreen(pid);
                     }
+                    let alive = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+                    if self.cfg.steady_games {
+                        crate::winutil::watch_game_windows(pid, alive.clone());
+                    }
                     self.running = Some(Running {
                         pid,
                         game: idx,
@@ -284,6 +288,7 @@ impl App {
                     let (tx, c2) = (self.exit_tx.clone(), ctx.clone());
                     std::thread::spawn(move || {
                         let _ = child.wait();
+                        alive.store(false, Ordering::SeqCst);
                         crate::winutil::bring_to_front();
                         let _ = tx.send(());
                         c2.request_repaint();

@@ -8,6 +8,92 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
+// ---- a janela do JOGO ----
+
+/// Estes abrem janelas em tela cheia: um de cada vez.
+static ONE_GAME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Abre um "jogo" com a janela `mode` e devolve (Aurora, janela do jogo). `tag` é único por teste.
+fn game(tag: &str, mode: &'static str, extra_config: &'static str) -> (Run, HWND) {
+    unsafe { SetProcessDPIAware() };
+    let exe = format!("{tag}_mGBA");
+    let file = format!("{exe}.exe");
+    let mut r = start_with(tag, "accept", move |data, roms| {
+        library_setup(data, roms);
+        let emu = data.join("emulators").join("mgba");
+        std::fs::create_dir_all(&emu).unwrap();
+        std::fs::copy(env!("CARGO_BIN_EXE_fakeemu"), emu.join(&file)).unwrap();
+        std::fs::write(emu.join("window.txt"), mode).unwrap();
+        std::fs::write(emu.join("sleep_ms.txt"), "60000").unwrap();
+        let mut t = std::fs::read_to_string(data.join("config.toml")).unwrap();
+        t = format!(
+            "{extra_config}{t}[emu_manual]\nmgba = {:?}\n",
+            emu.join(&file).to_string_lossy()
+        );
+        std::fs::write(data.join("config.toml"), t).unwrap();
+    });
+    wait_log(&mut r, "launch ", 30);
+    let class: Vec<u16> = exe.encode_utf16().chain(Some(0)).collect();
+    let mut h: HWND = std::ptr::null_mut();
+    wait_until(20, "a janela do jogo", || {
+        h = unsafe { FindWindowW(class.as_ptr(), std::ptr::null()) };
+        !h.is_null()
+    });
+    (r, h)
+}
+
+fn adjusted(r: &Run) -> usize {
+    log_of(r).matches("game window kept composed").count()
+}
+
+#[test]
+fn e2e_game_window_in_fullscreen_gets_the_same_fix() {
+    if skip() {
+        return;
+    }
+    let _one = ONE_GAME.lock().unwrap_or_else(|e| e.into_inner());
+    let (r, h) = game("game-full", "full", "");
+    wait_until(20, "a janela do jogo 2 pontos além da tela", || shape(h) == COMPOSED);
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    assert_eq!(adjusted(&r), 1, "ajusta uma vez só\n{}", log_of(&r));
+}
+
+#[test]
+fn e2e_game_window_that_is_not_fullscreen_is_left_alone() {
+    if skip() {
+        return;
+    }
+    let _one = ONE_GAME.lock().unwrap_or_else(|e| e.into_inner());
+    let (r, h) = game("game-small", "small", "");
+    std::thread::sleep(std::time::Duration::from_secs(3));
+    assert!(untouched(&shape(h)), "{:?}", shape(h));
+    assert_eq!(adjusted(&r), 0, "{}", log_of(&r));
+}
+
+#[test]
+fn e2e_game_window_that_insists_on_its_size_is_given_up_on() {
+    if skip() {
+        return;
+    }
+    let _one = ONE_GAME.lock().unwrap_or_else(|e| e.into_inner());
+    let (r, _) = game("game-stubborn", "stubborn", "");
+    wait_until(20, "as três tentativas", || adjusted(&r) >= 3);
+    std::thread::sleep(std::time::Duration::from_secs(3));
+    assert_eq!(adjusted(&r), 3, "não fica brigando com o emulador\n{}", log_of(&r));
+}
+
+#[test]
+fn e2e_game_window_fix_can_be_turned_off() {
+    if skip() {
+        return;
+    }
+    let _one = ONE_GAME.lock().unwrap_or_else(|e| e.into_inner());
+    let (r, h) = game("game-off", "full", "steady_games = false\n");
+    std::thread::sleep(std::time::Duration::from_secs(3));
+    assert_eq!(shape(h).past, (0, 0), "desligado, a janela fica como o emulador deixou");
+    assert_eq!(adjusted(&r), 0);
+}
+
 /// A janela principal ("Aurora") do processo `pid`.
 fn window_of(pid: u32) -> Option<HWND> {
     struct Find(u32, HWND);

@@ -43,7 +43,58 @@ fn always_on_top_window() {
     }
 }
 
+/// "window.txt" ao lado do exe abre uma janela de jogo (a classe é o nome do exe, para o teste achá-la):
+/// "full" = tela cheia; "small" = em janela; "stubborn" = tela cheia que volta ao tamanho dela a cada 100 ms.
+#[cfg(windows)]
+fn game_window(mode: String, class: String) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::*;
+    unsafe {
+        SetProcessDPIAware();
+        let class: Vec<u16> = class.encode_utf16().chain(Some(0)).collect();
+        let mut wc: WNDCLASSW = std::mem::zeroed();
+        wc.lpfnWndProc = Some(DefWindowProcW);
+        wc.lpszClassName = class.as_ptr();
+        RegisterClassW(&wc);
+        let (w, h) = match mode.as_str() {
+            "small" => (640, 480),
+            _ => (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)),
+        };
+        let hwnd = CreateWindowExW(
+            WS_EX_TOOLWINDOW,
+            class.as_ptr(),
+            class.as_ptr(),
+            WS_POPUP | WS_VISIBLE,
+            0,
+            0,
+            w,
+            h,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null(),
+        );
+        let mut msg: MSG = std::mem::zeroed();
+        loop {
+            while PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+            if mode == "stubborn" {
+                SetWindowPos(hwnd, std::ptr::null_mut(), 0, 0, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    }
+}
+
 fn main() {
+    #[cfg(windows)]
+    if let Some(exe) = std::env::current_exe().ok() {
+        if let Ok(mode) = std::fs::read_to_string(exe.with_file_name("window.txt")) {
+            let class = exe.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+            std::thread::spawn(move || game_window(mode.trim().to_string(), class));
+        }
+    }
     #[cfg(windows)]
     if std::env::current_exe()
         .ok()
