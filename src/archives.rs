@@ -43,6 +43,54 @@ pub(crate) fn tar() -> Command {
     c
 }
 
+fn is_7z(p: &Path) -> bool {
+    ext(&p.to_string_lossy()) == "7z"
+}
+
+/// Extrai para `dest`, sobrescrevendo o que tiver o mesmo nome. O .7z é lido pelo próprio Aurora, porque o
+/// tar.exe de várias versões do Windows não abre LZMA; o .zip continua com o tar do Windows. Os dois
+/// recusam caminhos que sairiam de `dest`.
+pub(crate) fn unpack(archive: &Path, dest: &Path) -> Result<(), String> {
+    if is_7z(archive) {
+        return sevenz_rust2::decompress_file(archive, dest).map_err(|e| e.to_string());
+    }
+    let o = tar()
+        .arg("-xf")
+        .arg(archive)
+        .arg("-C")
+        .arg(dest)
+        .output()
+        .map_err(|e| e.to_string())?;
+    if o.status.success() {
+        return Ok(());
+    }
+    let err = String::from_utf8_lossy(&o.stderr);
+    Err(err.lines().next().unwrap_or("").to_string())
+}
+
+/// Nomes dentro do pacote (pastas terminam em "/"). `None` se não der para ler.
+fn entry_names(archive: &Path) -> Option<Vec<String>> {
+    if is_7z(archive) {
+        let a = sevenz_rust2::Archive::open(archive).ok()?;
+        return Some(
+            a.files
+                .iter()
+                .map(|f| match f.is_directory() {
+                    true => format!("{}/", f.name()),
+                    false => f.name().to_string(),
+                })
+                .collect(),
+        );
+    }
+    let list = tar().arg("-tf").arg(archive).output().ok()?;
+    list.status.success().then(|| {
+        String::from_utf8_lossy(&list.stdout)
+            .lines()
+            .map(str::to_string)
+            .collect()
+    })
+}
+
 fn extract(archive: &Path) {
     let Some(stem) = archive.file_stem() else { return };
     let dest = archive.with_file_name(stem);
@@ -50,11 +98,8 @@ fn extract(archive: &Path) {
         return; // já descompactado
     }
     // arquivo com senha ou corrompido não é listado: fica como está
-    let Ok(list) = tar().arg("-tf").arg(archive).output() else {
-        return;
-    };
-    let text = String::from_utf8_lossy(&list.stdout);
-    if !list.status.success() || !safe_contents(&text.lines().collect::<Vec<_>>()) {
+    let Some(names) = entry_names(archive) else { return };
+    if !safe_contents(&names.iter().map(String::as_str).collect::<Vec<_>>()) {
         return;
     }
     let mut tmp = dest.clone().into_os_string();
@@ -63,14 +108,7 @@ fn extract(archive: &Path) {
     if tmp.exists() || std::fs::create_dir(&tmp).is_err() {
         return;
     }
-    let ok = tar()
-        .arg("-xf")
-        .arg(archive)
-        .arg("-C")
-        .arg(&tmp)
-        .output()
-        .is_ok_and(|o| o.status.success());
-    if !ok || std::fs::rename(&tmp, &dest).is_err() {
+    if unpack(archive, &tmp).is_err() || std::fs::rename(&tmp, &dest).is_err() {
         let _ = std::fs::remove_dir_all(&tmp); // pasta criada aqui mesmo, incompleta
     }
 }
@@ -120,6 +158,58 @@ mod tests {
         extract_all(std::slice::from_ref(&base));
         assert!(ps1.join("Jogo").join("a.cue").is_file());
         assert!(ps1.join("Jogo.zip").is_file());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Cria um .7z com o método pedido (o tar desta máquina de testes tem LZMA; o do usuário pode não ter).
+    fn make_7z(dir: &Path, out: &str, method: &str, files: &[&str]) {
+        assert!(tar()
+            .args(["--format", "7zip", "--options"])
+            .arg(format!("7zip:compression={method}"))
+            .args(["-cf", out])
+            .args(files)
+            .current_dir(dir)
+            .status()
+            .unwrap()
+            .success());
+    }
+
+    #[test]
+    fn unpacks_every_7z_method_and_keeps_the_user_files() {
+        let base = std::env::temp_dir().join(format!("aurora-7z-{}", std::process::id()));
+        for method in ["lzma1", "lzma2", "deflate", "bzip2", "ppmd", "store"] {
+            let src = base.join(method).join("src");
+            let dest = base.join(method).join("dest");
+            std::fs::create_dir_all(src.join("emu").join("bios")).unwrap();
+            std::fs::create_dir_all(dest.join("emu")).unwrap();
+            let new = "versão nova ".repeat(2000);
+            std::fs::write(src.join("emu").join("emu.exe"), &new).unwrap();
+            std::fs::write(src.join("emu").join("bios").join("leia.txt"), "ok").unwrap();
+            std::fs::write(dest.join("emu").join("emu.exe"), "antiga").unwrap();
+            std::fs::write(dest.join("emu").join("config.ini"), "do usuário").unwrap();
+            make_7z(&src, "../pacote.7z", method, &["emu"]);
+            unpack(&base.join(method).join("pacote.7z"), &dest).unwrap_or_else(|e| panic!("{method}: {e}"));
+            let read = |p: &str| std::fs::read_to_string(dest.join("emu").join(p)).unwrap();
+            assert_eq!(read("emu.exe"), new, "{method}");
+            assert_eq!(read("bios/leia.txt"), "ok", "{method}");
+            assert_eq!(read("config.ini"), "do usuário", "{method}");
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_broken_7z_is_an_error_and_a_game_7z_is_extracted() {
+        let base = std::env::temp_dir().join(format!("aurora-7zg-{}", std::process::id()));
+        let ps1 = base.join("PS1");
+        std::fs::create_dir_all(&ps1).unwrap();
+        std::fs::write(ps1.join("a.cue"), "FILE").unwrap();
+        make_7z(&ps1, "Jogo.7z", "lzma2", &["a.cue"]);
+        std::fs::remove_file(ps1.join("a.cue")).unwrap();
+        std::fs::write(ps1.join("Ruim.7z"), "isto não é um 7z").unwrap();
+        assert!(unpack(&ps1.join("Ruim.7z"), &ps1).is_err());
+        extract_all(std::slice::from_ref(&base));
+        assert!(ps1.join("Jogo").join("a.cue").is_file());
+        assert!(!ps1.join("Ruim").exists());
         let _ = std::fs::remove_dir_all(&base);
     }
 

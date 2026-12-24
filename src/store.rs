@@ -2,7 +2,6 @@
 //! mais recente do repositório oficial, confere o hash e instala numa pasta do Aurora.
 use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
 
@@ -639,22 +638,7 @@ pub fn install(p: &Pkg, rel: &Release, prog: &Progress, on_tick: &dyn Fn()) -> R
         }
         prog.phase.store(2, Ordering::Relaxed);
         on_tick();
-        // tar do Windows 10/11 (libarchive) lê .zip e .7z; recusa caminhos com ".." ou absolutos
-        let sys = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
-        let st = std::process::Command::new(format!("{sys}\\System32\\tar.exe"))
-            .arg("-xf")
-            .arg(&file)
-            .arg("-C")
-            .arg(&dir)
-            .creation_flags(0x0800_0000)
-            .output()
-            .map_err(|e| format!("não consegui extrair ({e})"))?;
-        if !st.status.success() {
-            return Err(format!(
-                "falha ao extrair: {}",
-                String::from_utf8_lossy(&st.stderr).lines().next().unwrap_or("")
-            ));
-        }
+        crate::archives::unpack(&file, &dir).map_err(|e| format!("falha ao extrair: {e}"))?;
         find_exe(p.id, &dir).ok_or_else(|| "executável não encontrado no pacote".to_string())
     })();
     let _ = std::fs::remove_file(&file);

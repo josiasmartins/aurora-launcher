@@ -319,6 +319,10 @@ fn e2e_cloud_save_reaches_the_folder_while_the_game_is_still_open() {
     wait_until(15, "o save chegar na nuvem com o jogo aberto", || {
         walkdir_find(&cloud, "Jogo (USA).sav").is_some()
     });
+    // o arquivo aparece antes da linha no log: espera a linha em vez de ler o log uma vez só
+    wait_until(10, "o registro do envio durante o jogo", || {
+        std::fs::read_to_string(r.data.join("debug.log")).is_ok_and(|l| l.contains("cloud live:"))
+    });
     let log = std::fs::read_to_string(r.data.join("debug.log")).unwrap_or_default();
     assert!(
         !log.contains("exited after"),
