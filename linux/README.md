@@ -1,14 +1,29 @@
-# Aurora no Linux (primeira versão, em desenvolvimento)
+# Aurora no Linux (em desenvolvimento, branch feature/linux)
 
     docker build -t aurora-linux-dev linux
     docker run --rm -v "${PWD}:/src" -v aurora-linux-target:/target aurora-linux-dev cargo build --release
-    docker run --rm -v "${PWD}:/src" -v aurora-linux-target:/target aurora-linux-dev xvfb-run -a cargo test --release
+    docker run --rm -v "${PWD}:/src" -v aurora-linux-target:/target aurora-linux-dev sh linux/test.sh
 
-`linux/screenshot.sh` abre a Aurora numa tela virtual; `linux/game.sh` abre um jogo no mGBA por ela.
+Scripts: `screenshot.sh` (abre a Aurora), `game.sh` (abre um jogo no mGBA), `store-test.sh` e `wine-test.sh`
+(instalam os emuladores de verdade pela loja; baixam centenas de MB).
 
-Funciona: biblioteca, capas, navegação, achar o emulador instalado (mGBA testado) e abrir o jogo.
-Precisa do `bsdtar` para jogos em .zip.
+## Pronto
+- Biblioteca, capas, navegação.
+- Menu no jogo por cima do emulador e tela cheia (X11/XWayland).
+- Som, abertura e música dos jogos (ALSA).
+- Loja: versão Linux oficial de 15 emuladores; Dolphin, bsnes e Project64 pelo Wine, que a Aurora baixa sozinha.
 
-Ainda não existe no Linux: menu por cima do jogo, esconder janelas do emulador, som, loja de emuladores,
-atualização automática, medidor de FPS e ícones das Configurações. Nintendo 64 (Project64) e Xbox 360 (Xenia)
-são só do Windows. O controle físico ainda não foi testado.
+## Falta
+- Configuração automática de cada emulador (sem janelas de boas-vindas, controle, teclado, saves, nuvem).
+- Ícones das Configurações, medidor de FPS, nuvem.
+- Pacote de instalação e atualização automática.
+
+## Não confirmado
+- Controle físico e jogos de verdade num Linux real.
+- KytyPS5, shadPS4 e Azahar exigem GLIBC 2.38 (Ubuntu 24.04 ou mais novo); o container de teste é mais antigo.
+- Requisitos do sistema: `bsdtar` e um gerenciador de janelas X11/XWayland.
+
+## Estado dos testes
+
+A suíte do Linux tem falhas: todo arquivo terminado em `.exe`, inclusive o emulador de mentira dos testes, é
+aberto pelo Wine. No Windows os 348 testes passam.
