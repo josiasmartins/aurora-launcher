@@ -18,6 +18,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 mod actions;
+mod bios;
 mod browser;
 mod cloud_sync;
 mod details_view;
@@ -60,6 +61,7 @@ pub(crate) enum Screen {
     Store,
     Update,
     Runtime,
+    Bios,
     Tour,
 }
 
@@ -199,6 +201,7 @@ pub struct App {
     pub(crate) store_info_rx: Option<Receiver<(String, Result<crate::store::Release, String>)>>,
     pub(crate) app_upd: Option<selfupdate::AppUpd>,
     pub(crate) runtime: Option<runtime::Runtime>,
+    pub(crate) bios: Option<bios::Bios>,
     pub(crate) store_prog: Option<(String, Arc<crate::store::Progress>)>,
     pub(crate) store_rx: Option<Receiver<(String, Result<std::path::PathBuf, String>)>>,
     pub(crate) store_err: HashMap<String, String>,
@@ -438,6 +441,7 @@ impl App {
             store_info_rx: None,
             app_upd: None,
             runtime: None,
+            bios: None,
             store_prog: None,
             store_rx: None,
             store_err: HashMap::new(),

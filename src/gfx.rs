@@ -120,8 +120,9 @@ pub fn config_path(emu: &str, exe: &Path) -> Option<PathBuf> {
     let c: Vec<PathBuf> = match emu {
         "pcsx2" => {
             let (a, b) = (dir.join("inis/PCSX2.ini"), docs().join("PCSX2/inis/PCSX2.ini"));
-            if dir.join("portable.ini").exists() {
-                vec![a, b]
+            // portátil: só o arquivo dele vale, mesmo que ainda não exista (o dos Documentos é de outra instalação)
+            if dir.join("portable.ini").exists() || dir.join("portable.txt").exists() {
+                vec![a]
             } else {
                 vec![b, a]
             }

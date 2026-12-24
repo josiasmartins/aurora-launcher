@@ -90,8 +90,10 @@ impl App {
             self.toast("Ainda preparando o console… o jogo abre em seguida".to_string());
             return;
         }
-        if emu.id == "pcsx2" {
-            crate::pcsx2::prepare(&exe, &self.cfg.rom_dirs);
+        // sem BIOS o PCSX2 abriria o assistente dele: quem pede o arquivo é a Aurora
+        if emu.id == "pcsx2" && !crate::pcsx2::prepare(&exe, &self.cfg.rom_dirs) {
+            self.ask_bios(idx, exe);
+            return;
         }
         // o que falta além do jogo é baixado sozinho; o jogo abre quando terminar
         if emu.id == "duckstation" {

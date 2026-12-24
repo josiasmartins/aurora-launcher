@@ -76,6 +76,7 @@ impl App {
             Screen::Store => self.apply_store(ctx, a),
             Screen::Update => self.apply_update(ctx, a),
             Screen::Runtime => self.apply_runtime(ctx, a),
+            Screen::Bios => self.apply_bios(ctx, a),
             Screen::Browser => self.apply_browser(ctx, a),
             Screen::Osk => self.apply_osk(a),
             Screen::GameMenu => self.apply_menu(ctx, a),

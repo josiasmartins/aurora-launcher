@@ -217,6 +217,10 @@ fn e2e_ps2_game_opens_with_the_bios_found_on_the_drive() {
     wait_log(&mut r, "exited after", 40);
     let ini = std::fs::read_to_string(r.data.join("emulators/pcsx2/inis/PCSX2.ini")).unwrap();
     assert!(
+        ini.contains("SettingsVersion = 1"),
+        "o PCSX2 descartaria o arquivo e abriria o assistente\n{ini}"
+    );
+    assert!(
         ini.contains("SetupWizardIncomplete = false"),
         "o assistente ia aparecer\n{ini}"
     );
@@ -224,6 +228,69 @@ fn e2e_ps2_game_opens_with_the_bios_found_on_the_drive() {
         ini.contains("BIOS = scph77001-us.bin") && ini.contains("PS2"),
         "sem BIOS: o PCSX2 mostraria o erro\n{ini}"
     );
+}
+
+/// Um PS2 com o PCSX2 instalado e nenhuma BIOS no PC. `dump` = pasta com um arquivo que o usuário pode escolher.
+fn ps2_without_bios(name: &str, script: &str, dump: bool) -> Run {
+    // nome próprio: os testes rodam juntos, e o Aurora fecha um emulador de mesmo nome que já esteja aberto
+    let exe = format!("{name}_pcsx2-qt.exe");
+    start_with(name, script, move |data, roms| {
+        let emu = data.join("emulators").join("pcsx2");
+        std::fs::create_dir_all(&emu).unwrap();
+        std::fs::copy(env!("CARGO_BIN_EXE_fakeemu"), emu.join(&exe)).unwrap();
+        std::fs::write(emu.join("portable.ini"), "").unwrap();
+        std::fs::create_dir_all(roms.join("PS2")).unwrap();
+        std::fs::write(roms.join("PS2/Dragon Ball.iso"), b"x").unwrap();
+        if dump {
+            // nome de pasta que a procura automática não olha
+            std::fs::create_dir_all(roms.join("Meu console")).unwrap();
+            std::fs::write(roms.join("Meu console/scph.bin"), vec![0u8; 4 * 1024 * 1024]).unwrap();
+        }
+        let toml = format!(
+            "first_run_done = true\naccount_asked = true\nrom_dirs = [{:?}]\n\n[emu_manual]\npcsx2 = {:?}\n",
+            roms.to_string_lossy(),
+            emu.join(&exe).to_string_lossy()
+        );
+        std::fs::write(data.join("config.toml"), toml).unwrap();
+    })
+}
+
+#[test]
+fn e2e_ps2_without_bios_aurora_asks_and_never_opens_the_emulator() {
+    if skip() {
+        return;
+    }
+    // abre o jogo, pede para verificar de novo (continua sem BIOS) e volta
+    let mut r = ps2_without_bios("ps2nobios", "accept,down,accept,back", false);
+    let log = wait_log(&mut r, "act Back -> home", 40);
+    assert!(log.contains("bios missing"), "{log}");
+    assert!(log.contains("-> bios"), "a tela da Aurora apareceu\n{log}");
+    assert_eq!(log.matches("bios missing").count(), 2, "{log}");
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    assert!(
+        !r.data.join("emulators/pcsx2/args.txt").exists(),
+        "o PCSX2 foi aberto sem BIOS: ele mostraria o assistente ao usuário\n{log}"
+    );
+}
+
+#[test]
+fn e2e_ps2_bios_chosen_in_aurora_is_copied_and_the_game_opens_by_itself() {
+    if skip() {
+        return;
+    }
+    // abre o jogo, "procurar", entra na pasta e escolhe o arquivo
+    let mut r = ps2_without_bios("ps2pick", "accept,accept,accept,accept", true);
+    let log = wait_log(&mut r, "exited after", 40);
+    assert!(log.contains("bios missing") && log.contains("bios imported"), "{log}");
+    let emu = r.data.join("emulators/pcsx2");
+    assert!(emu.join("bios/scph.bin").is_file(), "{log}");
+    let ini = std::fs::read_to_string(emu.join("inis/PCSX2.ini")).unwrap();
+    assert!(
+        ini.contains("BIOS = scph.bin") && ini.contains("SettingsVersion = 1"),
+        "{ini}"
+    );
+    let args = std::fs::read_to_string(emu.join("args.txt")).unwrap();
+    assert!(args.contains("Dragon Ball.iso"), "{args}");
 }
 
 fn debug_log(r: &Run) -> String {

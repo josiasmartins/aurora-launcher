@@ -11,6 +11,8 @@ pub enum FolderFor {
 pub enum BrowseMode {
     Folder(FolderFor),
     Exe(&'static str),
+    /// Arquivo de BIOS do PS2.
+    Bios,
 }
 
 pub struct Browser {
@@ -47,6 +49,10 @@ impl App {
                 self.browser.cwd = Some(p);
             }
         }
+        if mode == BrowseMode::Bios {
+            // começa onde estão os jogos: é o lugar mais provável
+            self.browser.cwd = self.cfg.rom_dirs.first().filter(|d| d.is_dir()).cloned();
+        }
         self.refresh_browser();
         self.screen = Screen::Browser;
     }
@@ -76,7 +82,9 @@ impl App {
                         let p = it.path();
                         if p.is_dir() {
                             dirs.push((name, p));
-                        } else if exe_mode && name.to_lowercase().ends_with(".exe") {
+                        } else if (exe_mode && name.to_lowercase().ends_with(".exe"))
+                            || (self.browser.mode == BrowseMode::Bios && crate::pcsx2::looks_like_bios(&p))
+                        {
                             files.push((name, p));
                         }
                     }
@@ -97,11 +105,19 @@ impl App {
 
     pub(crate) fn browser_up(&mut self) {
         match self.browser.cwd.clone() {
-            None => self.screen = Screen::Settings,
+            None => self.screen = self.browser_home(),
             Some(d) => {
                 self.browser.cwd = d.parent().map(|p| p.to_path_buf());
                 self.refresh_browser();
             }
+        }
+    }
+
+    /// Para onde o navegador volta quando é fechado.
+    fn browser_home(&self) -> Screen {
+        match self.browser.mode {
+            BrowseMode::Bios => Screen::Bios,
+            _ => Screen::Settings,
         }
     }
 
@@ -132,7 +148,7 @@ impl App {
             Act::PageUp => self.browser.sel = self.browser.sel.saturating_sub(8),
             Act::PageDown => self.browser.sel = (self.browser.sel + 8).min(n - 1),
             Act::Back | Act::Left => self.browser_up(),
-            Act::Settings => self.screen = Screen::Settings,
+            Act::Settings => self.screen = self.browser_home(),
             Act::Fav => {
                 if let (BrowseMode::Folder(f), Some(d)) = (self.browser.mode, self.browser.cwd.clone()) {
                     self.choose_folder(ctx, d, f);
@@ -157,13 +173,15 @@ impl App {
                             self.refresh_browser();
                         }
                     }
-                } else if let (Some(p), BrowseMode::Exe(id)) = (path, self.browser.mode) {
+                } else if let (Some(p), BrowseMode::Exe(id)) = (path.clone(), self.browser.mode) {
                     self.cfg
                         .emu_manual
                         .insert(id.to_string(), p.to_string_lossy().to_string());
                     self.cfg.save();
                     self.toast("Emulador definido");
                     self.screen = Screen::Settings;
+                } else if let (Some(p), BrowseMode::Bios) = (path, self.browser.mode) {
+                    self.choose_bios(ctx, p);
                 }
             }
             _ => {}
@@ -181,6 +199,7 @@ impl App {
                 "A abrir  ·  Y usar a pasta atual  ·  X usar a pasta destacada  ·  B voltar",
             ),
             BrowseMode::Exe(_) => ("Escolher o executável do emulador", "A abrir/selecionar  ·  B voltar"),
+            BrowseMode::Bios => ("Escolher a BIOS do PS2", "A abrir/selecionar  ·  B voltar"),
         };
         let path = self
             .browser

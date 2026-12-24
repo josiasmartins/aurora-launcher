@@ -195,6 +195,8 @@ A `.zip` or `.7z` inside a console's folder (e.g. `D:\PS1`) is unpacked automati
 
 ## PS1
 
+**PlayStation 2** needs the BIOS dumped from your own console; Aurora never downloads it. If none is found (in a `BIOS` folder near your games, or in PCSX2's `bios` folder), Aurora asks for the file on its own screen, controller in hand, before starting the game. PCSX2's setup wizard never shows up.
+
 Aurora opens DuckStation already configured, with no wizard and with the controller mapped. If your console's BIOS is in the `PS1` folder (e.g. `scph5501.bin`), it is used; if not, Aurora downloads [OpenBIOS](https://github.com/grumpycoders/pcsx-redux/tree/main/src/mips/openbios), which is free and open, with lower compatibility than the original.
 
 ## PS3

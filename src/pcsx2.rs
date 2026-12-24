@@ -64,8 +64,34 @@ fn bios_dirs(rom_dirs: &[PathBuf]) -> Vec<PathBuf> {
     out
 }
 
+/// Os atalhos que o próprio PCSX2 cria na primeira vez (salvar e carregar estado, menu...). Como a Aurora entrega o
+/// arquivo pronto, é ela quem precisa escrevê-los.
+const HOTKEYS: [(&str, &str); 9] = [
+    ("ToggleFullscreen", "Keyboard/Alt & Keyboard/Return"),
+    ("LoadStateFromSlot", "Keyboard/F3"),
+    ("SaveStateToSlot", "Keyboard/F1"),
+    ("NextSaveStateSlot", "Keyboard/F2"),
+    ("PreviousSaveStateSlot", "Keyboard/Shift & Keyboard/F2"),
+    ("OpenPauseMenu", "Keyboard/Escape"),
+    ("TogglePause", "Keyboard/Space"),
+    ("ToggleTurbo", "Keyboard/Tab"),
+    ("Screenshot", "Keyboard/F8"),
+];
+
 pub(crate) fn configure(text: &str, bios: Option<(&Path, &str)>) -> String {
     let mut l: Vec<String> = text.lines().map(str::to_string).collect();
+    // sem SettingsVersion o PCSX2 recusa o arquivo, apaga tudo e abre o assistente de configuração
+    if !l
+        .iter()
+        .any(|x| x.split('=').next().map(str::trim) == Some("SettingsVersion"))
+    {
+        crate::duck::set(&mut l, "UI", "SettingsVersion", "1");
+        if !l.iter().any(|x| x.trim() == "[Hotkeys]") {
+            for (k, v) in HOTKEYS {
+                crate::duck::set(&mut l, "Hotkeys", k, v);
+            }
+        }
+    }
     crate::duck::set(&mut l, "UI", "SetupWizardIncomplete", "false");
     crate::duck::set(&mut l, "UI", "ConfirmShutdown", "false");
     // sem isto a janela principal (a lista de jogos) fica aberta por cima do jogo em tela cheia
@@ -166,23 +192,46 @@ fn fix_axis_signs(l: &mut [String]) -> bool {
     changed
 }
 
-/// Antes de abrir um jogo de PS2. Devolve true se mexeu no arquivo.
-pub(crate) fn prepare(exe: &Path, rom_dirs: &[PathBuf]) -> bool {
-    let Some(ini) = crate::gfx::config_path("pcsx2", exe).or_else(|| {
+/// O arquivo de configuração que este PCSX2 usa (mesmo que ainda não exista).
+fn ini_path(exe: &Path) -> Option<PathBuf> {
+    crate::gfx::config_path("pcsx2", exe).or_else(|| {
         let d = exe.parent()?;
-        Some(if d.join("portable.ini").exists() {
+        Some(if d.join("portable.ini").exists() || d.join("portable.txt").exists() {
             d.join("inis/PCSX2.ini")
         } else {
             directories::UserDirs::new()?
                 .document_dir()?
                 .join("PCSX2/inis/PCSX2.ini")
         })
-    }) else {
+    })
+}
+
+/// A pasta `bios` do próprio PCSX2.
+pub(crate) fn bios_folder(exe: &Path) -> Option<PathBuf> {
+    Some(ini_path(exe)?.parent()?.parent()?.join("bios"))
+}
+
+/// Pasta de BIOS que o PCSX2 já está configurado para usar.
+fn configured_bios(ini: &str, data: &Path) -> Option<PathBuf> {
+    let folders = ini.split("[Folders]").nth(1)?.split("\n[").next()?;
+    folders.lines().find_map(|l| {
+        let (k, v) = l.split_once('=')?;
+        (k.trim() == "Bios" && !v.trim().is_empty()).then(|| data.join(v.trim()))
+    })
+}
+
+/// Antes de abrir um jogo de PS2. Devolve false se não há BIOS: aí o PCSX2 não pode ser aberto, porque ele mesmo
+/// mostraria o assistente ou um erro. Quem pede a BIOS é a Aurora.
+pub(crate) fn prepare(exe: &Path, rom_dirs: &[PathBuf]) -> bool {
+    let Some(ini) = ini_path(exe) else {
         return false;
     };
     let old = std::fs::read_to_string(&ini).unwrap_or_default();
-    let bios = bios_dirs(rom_dirs)
+    let data = ini.parent().and_then(Path::parent).unwrap_or(Path::new("."));
+    let bios = configured_bios(&old, data)
         .into_iter()
+        .chain([data.join("bios")])
+        .chain(bios_dirs(rom_dirs))
         .find_map(|d| find_bios(&d).map(|f| (d, f)));
     let bios_ref = bios.as_ref().map(|(d, f)| {
         (
@@ -196,13 +245,33 @@ pub(crate) fn prepare(exe: &Path, rom_dirs: &[PathBuf]) -> bool {
             new = n;
         }
     }
-    if new.trim() == old.trim() {
-        return false;
+    if new.trim() != old.trim() {
+        if let Some(p) = ini.parent() {
+            let _ = std::fs::create_dir_all(p);
+        }
+        let _ = std::fs::write(&ini, new);
     }
-    if let Some(p) = ini.parent() {
-        let _ = std::fs::create_dir_all(p);
+    bios.is_some()
+}
+
+/// Tamanho mínimo de um arquivo para ser uma BIOS de PS2.
+pub(crate) fn looks_like_bios(p: &Path) -> bool {
+    p.extension().is_some_and(|x| x.eq_ignore_ascii_case("bin"))
+        && p.metadata().is_ok_and(|m| m.len() >= 3 * 1024 * 1024)
+}
+
+/// Copia a BIOS que o usuário escolheu para a pasta do PCSX2 (o arquivo original fica onde está).
+pub(crate) fn import_bios(exe: &Path, file: &Path) -> Result<(), String> {
+    let dir = bios_folder(exe).ok_or("pasta do PCSX2 não encontrada")?;
+    let name = file.file_name().ok_or("arquivo inválido")?;
+    let dest = dir.join(name);
+    if looks_like_bios(&dest) {
+        return Ok(());
     }
-    std::fs::write(&ini, new).is_ok()
+    std::fs::create_dir_all(&dir)
+        .and_then(|_| std::fs::copy(file, &dest))
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -344,6 +413,42 @@ mod tests {
     fn an_empty_or_missing_file_also_gets_configured() {
         let out = configure("", None);
         assert!(out.contains("[UI]") && out.contains("SetupWizardIncomplete = false"));
+        assert!(
+            out.contains("SettingsVersion = 1"),
+            "sem isto o PCSX2 descarta o arquivo e abre o assistente\n{out}"
+        );
+        assert!(out.contains("SaveStateToSlot = Keyboard/F1"), "{out}");
+        let kept = configure("[UI]\nSettingsVersion = 2\n", None);
+        assert!(
+            kept.contains("SettingsVersion = 2") && !kept.contains("SettingsVersion = 1"),
+            "{kept}"
+        );
+        assert!(
+            !kept.contains("[Hotkeys]"),
+            "quem já tem arquivo não ganha atalhos novos\n{kept}"
+        );
+    }
+
+    #[test]
+    fn without_a_bios_pcsx2_is_not_ready_until_the_user_gives_one() {
+        let t = std::env::temp_dir().join(format!("aurora-ps2nobios-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&t);
+        std::fs::create_dir_all(t.join("emu")).unwrap();
+        std::fs::create_dir_all(t.join("disk")).unwrap();
+        std::fs::write(t.join("emu/portable.ini"), b"").unwrap();
+        std::fs::write(t.join("emu/pcsx2-qt.exe"), b"x").unwrap();
+        let (exe, roms) = (t.join("emu/pcsx2-qt.exe"), [t.join("disk")]);
+        assert!(!prepare(&exe, &roms));
+        std::fs::write(t.join("pequeno.bin"), vec![0u8; 512 * 1024]).unwrap();
+        assert!(!looks_like_bios(&t.join("pequeno.bin")), "BIOS de PS1 não serve");
+        let mine = t.join("minha.bin");
+        std::fs::write(&mine, vec![0u8; 4 * 1024 * 1024]).unwrap();
+        import_bios(&exe, &mine).unwrap();
+        assert!(mine.is_file(), "o original continua onde estava");
+        assert!(prepare(&exe, &roms));
+        let ini = std::fs::read_to_string(t.join("emu/inis/PCSX2.ini")).unwrap();
+        assert!(ini.contains("BIOS = minha.bin"), "{ini}");
+        let _ = std::fs::remove_dir_all(&t);
     }
 
     #[test]
