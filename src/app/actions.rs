@@ -351,7 +351,11 @@ impl App {
             };
             v.push((Item::Emu(e.id), format!("Emulador: {}", e.name), val));
         }
-        v.push((Item::Tour, "Como usar o Aurora".into(), "3 telas rápidas".into()));
+        v.push((
+            Item::Tour,
+            "Como usar o Aurora".into(),
+            "Tudo o que o Aurora faz".into(),
+        ));
         v.push((
             Item::About,
             "Sobre".into(),

@@ -1,14 +1,15 @@
 //! "Como usar o Aurora": os recursos do Aurora, como usar, e no fim o controle e o teclado inteiros na primeira abertura (e depois em Configurações). Os desenhos seguem o
 //! aparelho em uso: botões no controle, teclas no teclado.
-use super::tour_maps::{draw_gamepad, draw_keyboard, draw_systems};
+use super::tour_maps::{draw_gamepad, draw_keyboard, draw_settings, draw_systems};
 use super::*;
 
 /// (botões da linha, o que fazem). Um "botão" de um símbolo só da fonte de ícones é desenhado como ícone.
 type Row = (&'static [&'static str], &'static str);
 
 const SYSTEMS_PAGE: &str = "Videogames e emuladores";
+const SETTINGS_PAGE: &str = "O que dá para ajustar";
 
-pub(crate) const PAGES: [(&str, &str, &[Row]); 9] = [
+pub(crate) const PAGES: [(&str, &str, &[Row]); 10] = [
     (
         "Bem-vindo ao Aurora",
         "Seu videogame com todos os emuladores, e o trabalho chato por conta dele.",
@@ -65,6 +66,11 @@ pub(crate) const PAGES: [(&str, &str, &[Row]); 9] = [
             (&["SELECT"], "Buscar pelo nome"),
             (&["START"], "Adicionar jogos, emuladores e ajustes"),
         ],
+    ),
+    (
+        SETTINGS_PAGE,
+        "Aperte START (no teclado, a letra O) para abrir as Configurações.",
+        &[],
     ),
     (
         "Para sair de um jogo",
@@ -161,7 +167,9 @@ impl App {
         );
         if rows.is_empty() {
             let middle = Pos2::new(card.center().x, card.center().y + 40.0 * u);
-            if title == SYSTEMS_PAGE {
+            if title == SETTINGS_PAGE {
+                draw_settings(p, middle, u);
+            } else if title == SYSTEMS_PAGE {
                 draw_systems(p, middle, u);
             } else if page + 1 == PAGES.len() {
                 draw_keyboard(p, middle, u);

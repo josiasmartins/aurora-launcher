@@ -137,6 +137,92 @@ const FACE: [(&str, &str, Color32); 4] = [
     ("Y", "Favorito", YELLOW),
 ];
 
+/// (grupo das Configurações, opção, o que dá para fazer)
+pub(crate) const SETTINGS: [(&str, &[(&str, &str)]); 4] = [
+    (
+        "Imagem e som",
+        &[
+            ("Aumentar a resolução", "720p, 1080p, 2K ou 4K"),
+            ("Renderizador", "Vulkan, DirectX ou OpenGL"),
+            ("VSync", "ligar ou desligar"),
+            ("FPS, CPU, GPU e memória", "mostrar no jogo"),
+            ("Tela cheia", "nos jogos e no Aurora"),
+            ("Capas em 3D", "ligar ou desligar"),
+            ("Música do jogo", "PSP, PS3 e 3DS"),
+        ],
+    ),
+    (
+        "Biblioteca de jogos",
+        &[
+            ("Pastas de jogos", "adicionar e remover"),
+            ("Atualizar biblioteca", "procurar jogos novos"),
+            ("Jogos ocultos", "mostrar de novo"),
+        ],
+    ),
+    (
+        "Emuladores e jogadores",
+        &[
+            ("Loja de emuladores", "baixar e atualizar"),
+            ("Detectar emuladores", "procurar nos discos"),
+            ("Caminho do emulador", "escolher à mão"),
+            ("Perfil de cada jogador", "um por controle"),
+        ],
+    ),
+    (
+        "Saves na nuvem",
+        &[
+            ("Serviço e pasta", "OneDrive ou Dropbox"),
+            ("Sincronização", "automática"),
+            ("Enviar ou baixar", "quando você quiser"),
+        ],
+    ),
+];
+
+pub(crate) fn draw_settings(p: &egui::Painter, center: Pos2, u: f32) {
+    let row_h = 45.0 * u;
+    let top = center.y - 237.0 * u;
+    // esquerda: imagem e som, e biblioteca; direita: emuladores e nuvem
+    let mut y = [top, top];
+    for (i, (group, items)) in SETTINGS.iter().enumerate() {
+        let side = usize::from(i >= 2);
+        let x = center.x + if side == 0 { -680.0 } else { 20.0 } * u;
+        text(
+            p,
+            Pos2::new(x, y[side]),
+            Align2::LEFT_CENTER,
+            group,
+            bold(24.0 * u),
+            Color32::from_rgb(150, 140, 245),
+        );
+        y[side] += row_h;
+        for (name, what) in *items {
+            let line = Rect::from_min_size(
+                Pos2::new(x, y[side] - (row_h - 6.0 * u) / 2.0),
+                Vec2::new(660.0 * u, row_h - 6.0 * u),
+            );
+            p.rect_filled(line, cr(10.0 * u), Color32::from_white_alpha(12));
+            text(
+                p,
+                Pos2::new(x + 18.0 * u, y[side]),
+                Align2::LEFT_CENTER,
+                name,
+                reg(21.0 * u),
+                Color32::WHITE,
+            );
+            text(
+                p,
+                Pos2::new(line.right() - 18.0 * u, y[side]),
+                Align2::RIGHT_CENTER,
+                what,
+                reg(19.0 * u),
+                Color32::from_gray(185),
+            );
+            y[side] += row_h;
+        }
+        y[side] += 14.0 * u;
+    }
+}
+
 /// (videogame, cor, emuladores): sai da própria tabela do programa, para a tela nunca ficar desatualizada.
 pub(crate) fn supported() -> Vec<(&'static str, [u8; 3], String)> {
     crate::systems::SYSTEMS
@@ -318,6 +404,14 @@ mod tests {
             "{list:?}"
         );
         assert!(list.iter().any(|(n, _, e)| *n == "PlayStation 2" && e == "PCSX2"));
+    }
+
+    #[test]
+    fn the_tour_names_every_resolution_the_settings_offer() {
+        let what = SETTINGS[0].1[0].1;
+        for r in ["720p", "1080p", "2K", "4K"] {
+            assert!(what.contains(r), "{r}");
+        }
     }
 
     #[test]
