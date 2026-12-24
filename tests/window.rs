@@ -1,3 +1,4 @@
+#![cfg(windows)]
 //! A janela em tela cheia passa 2 pontos da tela (e o excesso é recortado): do tamanho exato ela pode virar "tela cheia
 //! exclusiva" na placa de vídeo, e em alguns notebooks a tela pisca.
 mod common;

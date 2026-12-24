@@ -210,6 +210,23 @@ const SKIP_DIRS: &[&str] = &[
     "microsoft",
 ];
 
+/// Sem versão Linux oficial: usa o programa do Windows pelo Wine.
+#[cfg(not(windows))]
+pub(crate) const WINE_ONLY: [&str; 3] = ["dolphin", "bsnes", "project64"];
+
+#[cfg(not(windows))]
+pub(crate) fn exe_matches(emu: &Emu, fname: &str) -> bool {
+    let l = fname.to_lowercase();
+    // programa sem extensão (pacote do sistema) ou AppImage
+    let program = l.ends_with(".appimage") || !l.contains('.') || (l.ends_with(".exe") && WINE_ONLY.contains(&emu.id));
+    // "dolphin" sozinho é o gerenciador de arquivos do KDE; o emulador é "dolphin-emu"
+    if emu.id == "dolphin" && l == "dolphin" {
+        return false;
+    }
+    program && emu.prefixes.iter().any(|p| l.starts_with(p)) && !BAD_WORDS.iter().any(|b| l.contains(b))
+}
+
+#[cfg(windows)]
 pub(crate) fn exe_matches(emu: &Emu, fname: &str) -> bool {
     let l = fname.to_lowercase();
     l.ends_with(".exe") && emu.prefixes.iter().any(|p| l.starts_with(p)) && !BAD_WORDS.iter().any(|b| l.contains(b))
@@ -234,7 +251,10 @@ fn walk(root: &Path, depth: usize, found: &mut HashMap<String, String>) {
         }
         let name = e.file_name().to_string_lossy().to_string();
         for emu in EMUS {
-            if !found.contains_key(emu.id) && exe_matches(emu, &name) {
+            // no Linux o mesmo pacote traz a versão simples e a Qt: fica a Qt
+            let better =
+                cfg!(not(windows)) && name.ends_with("-qt") && found.get(emu.id).is_some_and(|p| !p.ends_with("-qt"));
+            if (!found.contains_key(emu.id) || better) && exe_matches(emu, &name) {
                 found.insert(emu.id.to_string(), e.path().to_string_lossy().to_string());
             }
         }
@@ -248,6 +268,15 @@ pub fn detect(extra: &[PathBuf]) -> HashMap<String, String> {
         walk(d, 5, &mut found);
     }
     let mut roots: Vec<(PathBuf, usize)> = vec![];
+    #[cfg(not(windows))]
+    {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        roots.extend(std::env::split_paths(&path).map(|p| (p, 1)));
+        roots.push((PathBuf::from("/usr/games"), 1));
+        if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+            roots.push((home.join("Applications"), 2));
+        }
+    }
     if let Some(u) = directories::UserDirs::new() {
         let home = u.home_dir().to_path_buf();
         for sub in [
@@ -319,6 +348,11 @@ pub fn build_command(
     }
     if let Some(dir) = exe.parent() {
         cmd.current_dir(dir);
+    }
+    #[cfg(not(windows))]
+    if exe.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")) {
+        let args: Vec<_> = cmd.get_args().map(|a| a.to_os_string()).collect();
+        return crate::wine::command(exe, &args);
     }
     Ok(cmd)
 }

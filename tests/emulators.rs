@@ -482,6 +482,7 @@ fn e2e_emu_vita3k_is_prepared_and_gets_the_game_to_run() {
     );
 }
 
+#[cfg(windows)]
 /// Project64: o jogo vai como único argumento (ele exige que seja o último) e o Aurora deixa a configuração pronta,
 /// sem tela de boas-vindas, em tela cheia e com o controle ligado.
 #[test]
@@ -540,6 +541,7 @@ fn n64_display(name: &str, display: Option<&str>, before: &'static str) -> (Stri
     (get("antes="), get("durante="), get("tela_cheia=") == "true")
 }
 
+#[cfg(windows)]
 /// O monitor em que a tela apagou: sozinho, o Project64 iria de 60 para 29 Hz (o último 1080p da lista).
 #[test]
 fn e2e_n64_fullscreen_keeps_a_portable_monitor_at_60hz() {
@@ -553,6 +555,7 @@ fn e2e_n64_fullscreen_keeps_a_portable_monitor_at_60hz() {
     assert_eq!((before.as_str(), during.as_str()), ("1920x1080@60", "1920x1080@60"));
 }
 
+#[cfg(windows)]
 #[test]
 fn e2e_n64_fullscreen_keeps_a_144hz_screen_even_over_a_saved_choice() {
     if skip() {
@@ -565,6 +568,7 @@ fn e2e_n64_fullscreen_keeps_a_144hz_screen_even_over_a_saved_choice() {
     assert_eq!((before.as_str(), during.as_str()), ("1920x1080@144", "1920x1080@144"));
 }
 
+#[cfg(windows)]
 /// Com os modos do monitor de verdade desta máquina.
 #[test]
 fn e2e_n64_fullscreen_does_not_change_the_real_monitor_mode() {
@@ -576,6 +580,7 @@ fn e2e_n64_fullscreen_does_not_change_the_real_monitor_mode() {
     assert_eq!(before, during);
 }
 
+#[cfg(windows)]
 /// A piscada no notebook Dell: o plugin pintava o buffer de preto entre um quadro e outro. O Aurora desliga isso,
 /// mesmo por cima do que estiver salvo.
 #[test]

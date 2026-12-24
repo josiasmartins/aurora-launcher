@@ -113,20 +113,26 @@ fn parse_mode(t: &str) -> Option<(u32, u32, u32)> {
 
 /// Modos do monitor principal e o que está em uso. `AURORA_DISPLAY` ("atual|modo,modo,...") simula um monitor.
 fn display_modes() -> Option<(Vec<Mode>, (u32, u32, u32))> {
-    use windows_sys::Win32::Graphics::Gdi::{EnumDisplaySettingsW, DEVMODEW, ENUM_CURRENT_SETTINGS};
     if let Ok(fake) = std::env::var("AURORA_DISPLAY") {
         let (current, list) = fake.split_once('|')?;
         let modes = list.split(',').filter_map(parse_mode).map(|(w, h, f)| (w, h, f, 32));
         return Some((modes.collect(), parse_mode(current)?));
     }
-    let read = |i: u32| -> Option<Mode> {
-        let mut m: DEVMODEW = unsafe { std::mem::zeroed() };
-        m.dmSize = std::mem::size_of::<DEVMODEW>() as u16;
-        let ok = unsafe { EnumDisplaySettingsW(std::ptr::null(), i, &mut m) } != 0;
-        ok.then_some((m.dmPelsWidth, m.dmPelsHeight, m.dmDisplayFrequency, m.dmBitsPerPel))
-    };
-    let (w, h, f, _) = read(ENUM_CURRENT_SETTINGS)?;
-    Some(((0..).map_while(read).collect(), (w, h, f)))
+    // o Project64 é só do Windows
+    #[cfg(not(windows))]
+    return None;
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Graphics::Gdi::{EnumDisplaySettingsW, DEVMODEW, ENUM_CURRENT_SETTINGS};
+        let read = |i: u32| -> Option<Mode> {
+            let mut m: DEVMODEW = unsafe { std::mem::zeroed() };
+            m.dmSize = std::mem::size_of::<DEVMODEW>() as u16;
+            let ok = unsafe { EnumDisplaySettingsW(std::ptr::null(), i, &mut m) } != 0;
+            ok.then_some((m.dmPelsWidth, m.dmPelsHeight, m.dmDisplayFrequency, m.dmBitsPerPel))
+        };
+        let (w, h, f, _) = read(ENUM_CURRENT_SETTINGS)?;
+        Some(((0..).map_while(read).collect(), (w, h, f)))
+    }
 }
 
 /// Índice para `[Video] FullScreenRes` com que a tela cheia não troca o modo do monitor.

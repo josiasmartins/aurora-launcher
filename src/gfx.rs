@@ -856,6 +856,7 @@ mod tests {
         }
     }
 
+    #[cfg(windows)]
     #[test]
     fn real_configs() {
         let docs = std::env::var("USERPROFILE").unwrap();
@@ -1068,11 +1069,16 @@ mod tests {
 
 /// Há um controle XInput (Xbox) conectado?
 pub fn xinput_connected() -> bool {
-    use windows_sys::Win32::UI::Input::XboxController::{XInputGetState, XINPUT_STATE};
-    (0..4u32).any(|i| {
-        let mut st: XINPUT_STATE = unsafe { std::mem::zeroed() };
-        unsafe { XInputGetState(i, &mut st) == 0 }
-    })
+    #[cfg(not(windows))]
+    return crate::winutil::first_pad().is_some();
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::Input::XboxController::{XInputGetState, XINPUT_STATE};
+        (0..4u32).any(|i| {
+            let mut st: XINPUT_STATE = unsafe { std::mem::zeroed() };
+            unsafe { XInputGetState(i, &mut st) == 0 }
+        })
+    }
 }
 
 /// RPCS3: se o Jogador 1 não usa XInput (ex.: ficou ligado a outro controle via SDL),

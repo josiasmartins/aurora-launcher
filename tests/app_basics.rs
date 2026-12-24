@@ -77,7 +77,7 @@ fn the_whole_app_walks_through_screens_and_launches_a_game() {
             std::fs::create_dir_all(roms.join("GBA")).unwrap();
             std::fs::write(roms.join("GBA").join("Jogo de Teste (USA).gba"), b"rom").unwrap();
             let fake = data.join("mgba.exe");
-            std::fs::copy(r"C:\Windows\System32\cmd.exe", &fake).unwrap();
+            std::fs::copy(env!("CARGO_BIN_EXE_fakeemu"), &fake).unwrap();
             let toml = format!(
                 "first_run_done = true\naccount_asked = true\nrom_dirs = [{:?}]\n[emu_manual]\nmgba = {:?}\n",
                 roms.to_string_lossy(),

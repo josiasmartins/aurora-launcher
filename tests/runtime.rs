@@ -1,6 +1,8 @@
 //! Visual C++: o Aurora abre sem ele, e quando um emulador precisa, um botão baixa, instala e segue sozinho.
 //! "Windows limpo" = AURORA_SYSTEM32 apontando para uma pasta vazia; a Microsoft = um servidor local que entrega o
 //! emulador de mentira fazendo papel de instalador (nada é instalado no PC de quem roda o teste).
+// o Visual C++ é só do Windows
+#![cfg(windows)]
 mod common;
 use common::*;
 use std::io::{Read, Write};

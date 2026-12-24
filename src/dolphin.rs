@@ -1,6 +1,5 @@
 //! Dolphin: os avisos são respondidos pela linha de comando (ver emulators.rs); aqui, só o controle.
 use std::path::{Path, PathBuf};
-use windows_sys::Win32::UI::Input::XboxController::{XInputGetState, XINPUT_STATE};
 
 pub(crate) fn user_dir(exe: &Path) -> Option<PathBuf> {
     let beside = exe.parent()?;
@@ -101,10 +100,14 @@ fn map_pad(ini: &str, slot: Option<u32>) -> Option<String> {
 }
 
 pub fn prepare(exe: &Path, any_pad: bool) {
+    #[cfg(windows)]
     let connected = (0..4u32).find(|&i| {
+        use windows_sys::Win32::UI::Input::XboxController::{XInputGetState, XINPUT_STATE};
         let mut st: XINPUT_STATE = unsafe { std::mem::zeroed() };
         unsafe { XInputGetState(i, &mut st) == 0 }
     });
+    #[cfg(not(windows))]
+    let connected = crate::winutil::first_pad();
     // controle que não é XInput: o Dolphin fica como está
     let slot = match connected {
         Some(n) => Some(n),

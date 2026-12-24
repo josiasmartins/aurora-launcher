@@ -126,9 +126,11 @@ pub fn detect_drive() -> Option<PathBuf> {
 /// O OneDrive e o Dropbox só enviam os arquivos se o programa deles estiver aberto. Se estiver fechado,
 /// abre em segundo plano (sem janela).
 pub fn ensure_sync_running(cloud: &Path) {
-    if std::env::var_os("AURORA_DATA").is_some() {
+    // no Linux quem sincroniza a pasta é o serviço que o usuário já usa; não há o que abrir
+    if cfg!(not(windows)) || std::env::var_os("AURORA_DATA").is_some() {
         return;
     }
+    #[cfg(windows)]
     use std::os::windows::process::CommandExt;
     let env_dir = |v: &str| std::env::var_os(v).map(PathBuf::from);
     match provider_name(cloud) {
@@ -137,10 +139,11 @@ pub fn ensure_sync_running(cloud: &Path) {
                 .map(|l| l.join("Microsoft/OneDrive/OneDrive.exe"))
                 .filter(|p| p.is_file());
             if let Some(exe) = exe {
-                let _ = std::process::Command::new(exe)
-                    .arg("/background")
-                    .creation_flags(0x0800_0000)
-                    .spawn();
+                let mut c = std::process::Command::new(exe);
+                c.arg("/background");
+                #[cfg(windows)]
+                c.creation_flags(0x0800_0000);
+                let _ = c.spawn();
             }
         }
         "Dropbox" if !crate::winutil::process_running("Dropbox.exe") => {
@@ -150,7 +153,10 @@ pub fn ensure_sync_running(cloud: &Path) {
                 .map(|d| d.join("Dropbox/Client/Dropbox.exe"))
                 .find(|p| p.is_file());
             if let Some(exe) = exe {
-                let _ = std::process::Command::new(exe).creation_flags(0x0800_0000).spawn();
+                let mut c = std::process::Command::new(exe);
+                #[cfg(windows)]
+                c.creation_flags(0x0800_0000);
+                let _ = c.spawn();
             }
         }
         _ => {}

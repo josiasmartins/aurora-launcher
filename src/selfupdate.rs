@@ -115,6 +115,10 @@ fn fetch_latest_web() -> Result<AppRelease, String> {
 
 /// A versão mais recente publicada. Bloqueia (usar em thread).
 pub fn fetch_latest() -> Result<AppRelease, String> {
+    // os arquivos publicados são .exe: nunca trocar o programa do Linux por um deles
+    if cfg!(not(windows)) {
+        return Err("a versão Linux ainda não se atualiza sozinha".into());
+    }
     let api = agent().get(&api_url()).call();
     match api {
         Ok(r) => parse_release(&r.into_json::<serde_json::Value>().map_err(|e| e.to_string())?),
@@ -219,18 +223,23 @@ pub fn cleanup_old() {
 
 /// Se o Aurora foi instalado (Programs\Aurora), a versão mostrada em "Aplicativos" acompanha a atualização.
 pub fn update_installed_version(tag: &str) {
-    use std::os::windows::process::CommandExt;
-    let key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Aurora";
-    let run = |args: &[&str]| {
-        std::process::Command::new("reg")
-            .args(args)
-            .creation_flags(0x0800_0000)
-            .output()
-            .is_ok_and(|o| o.status.success())
-    };
-    if run(&["query", key]) {
-        let v = tag.trim_start_matches('v');
-        run(&["add", key, "/v", "DisplayVersion", "/d", v, "/f"]);
+    #[cfg(not(windows))]
+    let _ = tag;
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Aurora";
+        let run = |args: &[&str]| {
+            std::process::Command::new("reg")
+                .args(args)
+                .creation_flags(0x0800_0000)
+                .output()
+                .is_ok_and(|o| o.status.success())
+        };
+        if run(&["query", key]) {
+            let v = tag.trim_start_matches('v');
+            run(&["add", key, "/v", "DisplayVersion", "/d", v, "/f"]);
+        }
     }
 }
 

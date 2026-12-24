@@ -1,6 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod app;
 mod archives;
+#[cfg(not(windows))]
+#[path = "linux/audio.rs"]
+mod audio;
 mod azahar;
 mod blastem;
 mod bsnes;
@@ -20,6 +23,9 @@ mod input;
 mod keyboard;
 mod keys2d;
 mod library;
+#[cfg(not(windows))]
+#[path = "linux/store.rs"]
+mod linux_store;
 mod mesen;
 mod mgba;
 mod music3ds;
@@ -29,6 +35,7 @@ mod pcsx2;
 mod project64;
 mod selfupdate;
 mod sound;
+#[cfg_attr(not(windows), path = "linux/stats.rs")]
 mod stats;
 mod store;
 #[cfg(test)]
@@ -38,10 +45,26 @@ mod ui;
 mod updates;
 mod vcredist;
 mod vita;
+#[cfg(not(windows))]
+#[path = "linux/wine.rs"]
+mod wine;
+#[cfg_attr(not(windows), path = "linux/winutil.rs")]
 mod winutil;
+#[cfg(not(windows))]
+#[path = "linux/x11.rs"]
+mod x11;
 mod xenia;
 
 fn main() -> eframe::Result<()> {
+    // Wayland não deixa um programa passar à frente do jogo nem ler atalhos: Aurora e emuladores usam o XWayland
+    #[cfg(not(windows))]
+    if std::env::var_os("DISPLAY").is_some() {
+        std::env::remove_var("WAYLAND_DISPLAY");
+        std::env::set_var("QT_QPA_PLATFORM", "xcb");
+        std::env::set_var("SDL_VIDEODRIVER", "x11");
+        // abrir AppImage sem depender do FUSE
+        std::env::set_var("APPIMAGE_EXTRACT_AND_RUN", "1");
+    }
     std::panic::set_hook(Box::new(|info| {
         let _ = std::fs::write(
             paths::data_dir().join("crash.log"),

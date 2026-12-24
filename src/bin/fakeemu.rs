@@ -1,5 +1,37 @@
 //! Emulador de mentira para os testes de ponta a ponta: registra como foi aberto, "joga" por um instante e grava um save.
 //! Escreve "args.txt" (um argumento por linha) ao lado do próprio exe e "<jogo>.sav" (conteúdo de FAKE_SAVE) ao lado do jogo.
+#[cfg(not(windows))]
+fn always_on_top_window() {
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::*;
+    use x11rb::wrapper::ConnectionExt as _;
+    let Ok((conn, n)) = x11rb::connect(None) else { return };
+    let s = &conn.setup().roots[n];
+    let (root, w, h) = (s.root, s.width_in_pixels, s.height_in_pixels);
+    let atom = |name: &str| conn.intern_atom(false, name.as_bytes()).unwrap().reply().unwrap().atom;
+    let id = conn.generate_id().unwrap();
+    let aux = CreateWindowAux::new().background_pixel(s.black_pixel);
+    conn.create_window(0, id, root, 0, 0, w, h, 0, WindowClass::INPUT_OUTPUT, 0, &aux)
+        .unwrap();
+    let state = [atom("_NET_WM_STATE_FULLSCREEN"), atom("_NET_WM_STATE_ABOVE")];
+    conn.change_property32(PropMode::REPLACE, id, atom("_NET_WM_STATE"), AtomEnum::ATOM, &state)
+        .unwrap();
+    conn.change_property32(
+        PropMode::REPLACE,
+        id,
+        atom("_NET_WM_PID"),
+        AtomEnum::CARDINAL,
+        &[std::process::id()],
+    )
+    .unwrap();
+    conn.map_window(id).unwrap();
+    loop {
+        let _ = conn.configure_window(id, &ConfigureWindowAux::new().stack_mode(StackMode::ABOVE));
+        let _ = conn.flush();
+        std::thread::sleep(std::time::Duration::from_millis(300));
+    }
+}
+
 /// "ontop.txt" ao lado do exe: abre uma janela em tela cheia, sempre por cima, que volta ao topo a cada 300 ms.
 /// É o que o bsnes faz em tela cheia; o menu do Aurora tem que continuar visível por cima dela.
 #[cfg(windows)]
@@ -179,7 +211,6 @@ fn main() {
             std::thread::spawn(move || game_window(mode.trim().to_string(), class));
         }
     }
-    #[cfg(windows)]
     if std::env::current_exe()
         .ok()
         .is_some_and(|e| e.with_file_name("ontop.txt").exists())

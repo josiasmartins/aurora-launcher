@@ -205,10 +205,13 @@ fn halt() {
     let mut p = PLAYING.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(wav) = p.take() {
         crate::paths::dbg("música: parada");
+        #[cfg(windows)]
         if !mute() {
             use windows_sys::Win32::Media::Audio::PlaySoundW;
             unsafe { PlaySoundW(std::ptr::null(), std::ptr::null_mut(), 0) };
         }
+        #[cfg(not(windows))]
+        crate::audio::stop_music();
         retire(wav); // só depois de parar, e sem liberar já
     }
 }
@@ -220,6 +223,7 @@ fn start(my: u64, wav: Vec<u8>) {
     if GENERATION.load(Ordering::SeqCst) != my {
         return;
     }
+    #[cfg(windows)]
     if !mute() {
         use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_LOOP, SND_MEMORY, SND_NODEFAULT};
         unsafe { PlaySoundW(std::ptr::null(), std::ptr::null_mut(), 0) };
@@ -235,7 +239,14 @@ fn start(my: u64, wav: Vec<u8>) {
             )
         };
         crate::paths::dbg(&format!("música: PlaySound ok={ok} ({} bytes)", w.len()));
-    } else if let Some(old) = p.replace(wav) {
+        return;
+    }
+    #[cfg(not(windows))]
+    if !mute() {
+        let ok = crate::audio::loop_music(&wav);
+        crate::paths::dbg(&format!("música: ALSA ok={ok} ({} bytes)", wav.len()));
+    }
+    if let Some(old) = p.replace(wav) {
         retire(old);
     }
 }
@@ -295,6 +306,7 @@ mod tests {
         );
     }
 
+    #[cfg(windows)]
     /// Volume (0 a 1) que ESTE processo está mandando para a saída de som agora, lido do mixer do Windows.
     fn peak() -> f32 {
         use windows::core::Interface;
@@ -323,6 +335,7 @@ mod tests {
         top
     }
 
+    #[cfg_attr(not(windows), allow(dead_code))]
     fn tone() -> crate::gamemusic::Pcm {
         // 20 s de um tom baixinho, como uma música de jogo
         let samples = (0..48_000 * 20 * 2)
@@ -335,10 +348,12 @@ mod tests {
         }
     }
 
+    #[cfg_attr(not(windows), allow(dead_code))]
     fn settle() {
         std::thread::sleep(std::time::Duration::from_millis(500));
     }
 
+    #[cfg(windows)]
     /// Com o áudio de verdade: o som para quando a música para, mesmo depois de trocas rápidas, e uma música que ficou
     /// pronta tarde (o usuário já mudou de jogo) não começa a tocar.
     /// `cargo test --release --bin aurora real_audio_silence -- --ignored --nocapture`
@@ -388,6 +403,7 @@ mod tests {
         );
     }
 
+    #[cfg(windows)]
     /// Com o driver de áudio de verdade: troca/para a música centenas de vezes seguidas, soltando o buffer logo em
     /// seguida (como o programa fazia). Sem a correção o processo morre com acesso inválido em wdmaud.drv.
     /// `cargo test --release --bin aurora real_audio_stress -- --ignored --nocapture` (toca de verdade, em volume baixo).

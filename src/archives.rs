@@ -1,7 +1,6 @@
 //! Jogos baixados em .zip/.7z: descompacta sozinho, ao lado do arquivo (que é mantido).
 //! Só em pastas de um console (ex.: D:\PS1) e só quando o conteúdo é de jogo: nada de programas.
 use crate::systems;
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use walkdir::WalkDir;
@@ -34,13 +33,21 @@ fn safe_contents(names: &[&str]) -> bool {
         && files.iter().any(|n| GAME.contains(&ext(n).as_str()))
 }
 
+#[cfg(windows)]
 pub(crate) fn tar() -> Command {
+    use std::os::windows::process::CommandExt;
     let root = std::env::var_os("SystemRoot")
         .map(PathBuf::from)
         .unwrap_or_else(|| "C:\\Windows".into());
     let mut c = Command::new(root.join("System32").join("tar.exe"));
     c.creation_flags(0x0800_0000); // sem janela
     c
+}
+
+/// No Linux o `tar` comum não abre .zip; o `bsdtar` (libarchive) abre, com os mesmos argumentos.
+#[cfg(not(windows))]
+pub(crate) fn tar() -> Command {
+    Command::new("bsdtar")
 }
 
 fn is_7z(p: &Path) -> bool {

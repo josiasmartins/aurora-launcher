@@ -17,11 +17,14 @@ fn config_file(exe: &Path) -> Option<PathBuf> {
     if dir.join("portable.ini").is_file() {
         return Some(dir.join("config.ini"));
     }
-    Some(
-        PathBuf::from(std::env::var_os("APPDATA")?)
-            .join("mGBA")
-            .join("config.ini"),
-    )
+    #[cfg(windows)]
+    let base = PathBuf::from(std::env::var_os("APPDATA")?).join("mGBA");
+    #[cfg(not(windows))]
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".config")))?
+        .join("mgba");
+    Some(base.join("config.ini"))
 }
 
 /// Direcional (hat 0) do controle. Os números são as teclas do GBA no mGBA: direita 4, esquerda 5, cima 6, baixo 7.

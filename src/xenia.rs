@@ -1,11 +1,16 @@
 //! Deixa o Xenia abrir direto no jogo, sem janelas na primeira execução:
 //! o aviso inicial é marcado como visto e o perfil de jogador é criado automaticamente
 //! (pelo próprio Xenia: o Aurora só "aperta" os botões do diálogo dele).
+#[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
+#[cfg(windows)]
 use std::time::{Duration, Instant};
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM, RECT};
+#[cfg(windows)]
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
+#[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetClientRect, GetWindowLongPtrW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
     IsWindowVisible, PostMessageW, SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE,
@@ -71,12 +76,19 @@ pub fn apply_name(emu: &str, exe: &Path, name: &str) {
     }
 }
 
+#[cfg(windows)]
 fn reg(args: &[&str]) -> bool {
     std::process::Command::new("reg")
         .args(args)
         .creation_flags(0x0800_0000)
         .output()
         .is_ok_and(|o| o.status.success())
+}
+
+/// O registro só existe no Windows.
+#[cfg(not(windows))]
+fn reg(_args: &[&str]) -> bool {
+    false
 }
 
 /// Chamar antes de abrir o Xenia. Devolve true se o aviso inicial foi dispensado agora (primeira vez).
@@ -127,11 +139,13 @@ pub fn first_profile(exe: &Path) -> Option<String> {
     None
 }
 
+#[cfg(windows)]
 struct Find {
     pid: u32,
     hwnd: HWND,
 }
 
+#[cfg(windows)]
 unsafe extern "system" fn enum_cb(h: HWND, l: LPARAM) -> BOOL {
     let f = &mut *(l as *mut Find);
     let mut pid = 0u32;
@@ -143,6 +157,7 @@ unsafe extern "system" fn enum_cb(h: HWND, l: LPARAM) -> BOOL {
     1
 }
 
+#[cfg(windows)]
 pub(crate) fn window_of(pid: u32) -> Option<HWND> {
     let mut f = Find {
         pid,
@@ -152,6 +167,7 @@ pub(crate) fn window_of(pid: u32) -> Option<HWND> {
     (!f.hwnd.is_null()).then_some(f.hwnd)
 }
 
+#[cfg(windows)]
 /// Deixa invisíveis as janelas de um processo (menos a que tiver `keep` no título) e devolve os títulos.
 pub(crate) fn hide_windows(pid: u32, keep: &str) -> Vec<String> {
     unsafe extern "system" fn all(h: HWND, l: LPARAM) -> BOOL {
@@ -178,6 +194,7 @@ pub(crate) fn hide_windows(pid: u32, keep: &str) -> Vec<String> {
         .collect()
 }
 
+#[cfg(windows)]
 /// Pergunta de confirmação (janela larga e baixa, com `title` no título) de um processo: responde "Yes"
 /// com a tecla Y. A barra de progresso, que tem o mesmo título, é mais quadrada e fica intacta.
 pub(crate) fn answer_yes(pid: u32, title: &str) -> bool {
@@ -225,6 +242,7 @@ pub(crate) fn answer_yes(pid: u32, title: &str) -> bool {
     answered
 }
 
+#[cfg(windows)]
 /// Totalmente transparente, fora da barra de tarefas, sem roubar o foco e atrás de tudo.
 /// (Fora da tela não serve: o Xenia para de desenhar e não processa os cliques.)
 fn hide(h: HWND) {
@@ -237,10 +255,12 @@ fn hide(h: HWND) {
     }
 }
 
+#[cfg(windows)]
 fn post(h: HWND, msg: u32, w: usize, l: isize) {
     unsafe { PostMessageW(h, msg, w, l) };
 }
 
+#[cfg(windows)]
 /// Clique enviado direto à janela (não mexe no mouse): fração do tamanho + deslocamento em pixels a 125%.
 fn click(h: HWND, fx: f32, fy: f32, dx: f32, dy: f32) {
     let mut r: RECT = unsafe { std::mem::zeroed() };
@@ -409,6 +429,7 @@ pub fn create_profile(exe: &Path, name: &str, target: &Path) -> Option<String> {
     done
 }
 
+#[cfg(windows)]
 /// Preenche o diálogo "No Profiles Found" com a janela do Xenia invisível.
 fn drive_dialog(exe: &Path, name: &str, content: &Path) -> Option<String> {
     let mut cmd = std::process::Command::new(exe);
@@ -477,6 +498,20 @@ pub fn set_logged(exe: &Path, slots: &[Option<String>; 4]) {
         })
         .collect();
     let _ = std::fs::write(cfg, new.join("\n") + "\n");
+}
+
+// O Xenia só existe para Windows; no Linux não há janela dele para controlar.
+#[cfg(not(windows))]
+pub(crate) fn hide_windows(_pid: u32, _keep: &str) -> Vec<String> {
+    vec![]
+}
+#[cfg(not(windows))]
+pub(crate) fn answer_yes(_pid: u32, _title: &str) -> bool {
+    false
+}
+#[cfg(not(windows))]
+fn drive_dialog(_exe: &Path, _name: &str, _content: &Path) -> Option<String> {
+    None
 }
 
 #[cfg(test)]
@@ -548,6 +583,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&t);
     }
 
+    #[cfg(windows)]
     /// Cria dois perfis num Xenia de verdade (apontado por AURORA_XENIA_TEST), gravando numa pasta temporária.
     #[test]
     #[ignore]

@@ -99,6 +99,7 @@ fn every_console_the_product_promises_is_there() {
     }
 }
 
+#[cfg(windows)]
 #[test]
 fn emulator_table_is_consistent() {
     let mut ids: Vec<&str> = EMUS.iter().map(|e| e.id).collect();
@@ -166,6 +167,7 @@ fn every_store_emulator_is_a_known_emulator() {
     }
 }
 
+#[cfg(windows)]
 #[test]
 fn exe_detection_ignores_installers_and_tools() {
     let rpcs3 = emulators::by_id("rpcs3").unwrap();
@@ -303,7 +305,7 @@ fn every_console_has_exactly_one_emulator() {
 
 #[test]
 fn system_is_guessed_from_the_folder_names() {
-    let id = |p: &str| systems::hint_from_path(Path::new(p)).map(|s| s.id);
+    let id = |p: &str| systems::hint_from_path(&sample(p)).map(|s| s.id);
     assert_eq!(id("D:\\PSVITA\\GRAVITY RUSH\\jogo.vpk"), Some("psvita"));
     assert_eq!(id("D:\\PS3\\games\\jogo.iso"), Some("ps3"));
     assert_eq!(id("D:\\GBA\\jogo.gba"), Some("gba"));
@@ -319,7 +321,7 @@ fn mega_drive_roms_are_recognised_by_extension_and_folder() {
     for e in ["md", "gen", "smd", "32x"] {
         assert_eq!(systems::candidates(e)[0].id, "megadrive", ".{e}");
     }
-    let id = |p: &str| systems::hint_from_path(Path::new(p)).map(|s| s.id);
+    let id = |p: &str| systems::hint_from_path(&sample(p)).map(|s| s.id);
     assert_eq!(id("D:\\Roms\\Mega Drive\\Sonic.bin"), Some("megadrive"));
     assert_eq!(id("D:\\Roms\\Genesis\\Sonic.bin"), Some("megadrive"));
     assert_eq!(id("D:\\Roms\\MD\\Sonic.bin"), Some("megadrive"));
@@ -332,7 +334,7 @@ fn nes_roms_are_recognised_by_extension_and_folder() {
     for e in ["nes", "unf", "unif", "fds"] {
         assert_eq!(systems::candidates(e)[0].id, "nes", ".{e}");
     }
-    let id = |p: &str| systems::hint_from_path(Path::new(p)).map(|s| s.id);
+    let id = |p: &str| systems::hint_from_path(&sample(p)).map(|s| s.id);
     assert_eq!(id("D:\\Roms\\NES\\Jogo.zip"), Some("nes"));
     assert_eq!(id("D:\\Roms\\Famicom\\Jogo.zip"), Some("nes"));
     assert_eq!(systems::by_id("nes").unwrap().emus, ["mesen"]);
@@ -346,7 +348,7 @@ fn snes_roms_are_recognised_by_extension_and_folder() {
     for e in ["sfc", "smc", "swc", "fig"] {
         assert_eq!(systems::candidates(e)[0].id, "snes", ".{e}");
     }
-    let id = |p: &str| systems::hint_from_path(Path::new(p)).map(|s| s.id);
+    let id = |p: &str| systems::hint_from_path(&sample(p)).map(|s| s.id);
     assert_eq!(id("D:\\Roms\\SNES\\Jogo.zip"), Some("snes"));
     assert_eq!(id("D:\\Roms\\Super Nintendo\\Jogo.zip"), Some("snes"));
     assert_eq!(systems::by_id("snes").unwrap().emus, ["bsnes"]);
@@ -510,6 +512,7 @@ fn rescan_keeps_favorites_history_and_manual_choices() {
     assert_eq!(again[0].system, "gc", "sistema escolhido pelo usuário foi desfeito");
 }
 
+#[cfg(windows)]
 #[test]
 fn a_ps5_game_launches_through_kytyps5_with_its_folder() {
     let t = Tmp::new("ps5");
@@ -826,4 +829,18 @@ fn different_vita_games_are_never_merged() {
     let mut v = vec![mk("Gravity Rush"), mk("Gravity Rush 2"), mk("Persona 4 Golden")];
     library::dedupe_vita(&mut v);
     assert_eq!(v.len(), 3);
+}
+
+/// Os exemplos são escritos com "\\"; fora do Windows o separador é "/".
+fn sample(p: &str) -> std::path::PathBuf {
+    std::path::PathBuf::from(p.replace('\\', std::path::MAIN_SEPARATOR_STR))
+}
+
+#[cfg(not(windows))]
+#[test]
+fn linux_emulators_are_recognised_without_exe() {
+    let found = |id: &str, name: &str| emulators::exe_matches(emulators::by_id(id).unwrap(), name);
+    assert!(found("mgba", "mgba-qt") && found("mgba", "mGBA-0.10.AppImage"));
+    assert!(found("dolphin", "dolphin-emu") && !found("dolphin", "dolphin"));
+    assert!(!found("mgba", "mgba.6.gz") && !found("pcsx2", "pcsx2-updater"));
 }

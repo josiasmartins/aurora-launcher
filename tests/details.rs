@@ -37,11 +37,15 @@ fn setup(seed: bool) -> impl FnOnce(&PathBuf, &PathBuf) {
             )
             .unwrap();
         }
+        // emulador de mentira: sem ele o teste abriria o que estiver instalado na máquina
+        let fake = data.join("fakeemu.exe");
+        std::fs::copy(env!("CARGO_BIN_EXE_fakeemu"), &fake).unwrap();
         std::fs::write(
             data.join("config.toml"),
             format!(
-                "first_run_done = true\naccount_asked = true\nrom_dirs = [{:?}]\n",
-                roms.to_string_lossy()
+                "first_run_done = true\naccount_asked = true\nrom_dirs = [{:?}]\n[emu_manual]\nmgba = {:?}\n",
+                roms.to_string_lossy(),
+                fake.to_string_lossy()
             ),
         )
         .unwrap();

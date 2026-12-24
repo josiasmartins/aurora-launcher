@@ -494,6 +494,8 @@ pub fn guess_rom_dirs() -> Vec<PathBuf> {
             bases.push(r);
         }
     }
+    #[cfg(not(windows))]
+    bases.extend(mounted_drives());
     let mut found = vec![];
     for b in bases {
         if let Ok(rd) = std::fs::read_dir(&b) {
@@ -653,6 +655,19 @@ pub fn game_code(g: &Game) -> Option<String> {
     sfo_get(&bytes, key)
         .map(|c| c.trim().to_string())
         .filter(|c| !c.is_empty())
+}
+
+/// Pen drives e HDs montados no Linux (o equivalente às letras de unidade do Windows).
+#[cfg(not(windows))]
+pub(crate) fn mounted_drives() -> Vec<PathBuf> {
+    let children = |p: PathBuf| std::fs::read_dir(p).into_iter().flatten().flatten().map(|e| e.path());
+    let mut out: Vec<PathBuf> = children("/mnt".into()).collect();
+    for base in ["/media", "/run/media"] {
+        // /media/<usuário>/<disco>
+        out.extend(children(base.into()).flat_map(children));
+    }
+    out.retain(|p| p.is_dir());
+    out
 }
 
 #[cfg(test)]

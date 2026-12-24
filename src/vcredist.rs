@@ -31,6 +31,9 @@ fn missing_in(system: &Path, emu_dir: Option<&Path>) -> bool {
 }
 
 pub fn missing(emu_dir: Option<&Path>) -> bool {
+    if cfg!(not(windows)) {
+        return false;
+    }
     missing_in(&system_dir(), emu_dir)
 }
 
@@ -90,6 +93,7 @@ fn download(url: &str, to: &Path, prog: &Progress, tick: &dyn Fn()) -> Result<()
     Ok(())
 }
 
+#[cfg(windows)]
 /// Só executa como administrador um arquivo com assinatura válida da Microsoft.
 pub(crate) fn signed_by_microsoft(file: &Path) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
@@ -115,6 +119,7 @@ pub(crate) fn signed_by_microsoft(file: &Path) -> Result<(), String> {
     }
 }
 
+#[cfg(windows)]
 /// Roda o instalador pedindo permissão de administrador (a única pergunta do Windows) e espera terminar.
 fn run_elevated(file: &Path, args: &str) -> Result<u32, String> {
     use windows_sys::Win32::Foundation::CloseHandle;
@@ -157,7 +162,17 @@ fn exit_result(code: u32) -> Result<(), String> {
     }
 }
 
-#[cfg(test)]
+#[cfg(not(windows))]
+pub(crate) fn signed_by_microsoft(_file: &Path) -> Result<(), String> {
+    Err("o Visual C++ é só do Windows".into())
+}
+
+#[cfg(not(windows))]
+fn run_elevated(_file: &Path, _args: &str) -> Result<u32, String> {
+    Err("o Visual C++ é só do Windows".into())
+}
+
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
 

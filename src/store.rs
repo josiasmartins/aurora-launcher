@@ -294,22 +294,41 @@ pub(crate) fn parse_assets(html: &str, repo: &str) -> Vec<(String, String)> {
     out
 }
 
+/// De onde vem o pacote deste emulador neste sistema.
+fn source(p: &Pkg) -> (&'static str, &'static [&'static str], &'static [&'static str]) {
+    #[cfg(not(windows))]
+    if let Some(s) = crate::linux_store::source(p.id) {
+        return s;
+    }
+    (p.repo, p.want, p.deny)
+}
+
+fn is_package(name: &str) -> bool {
+    #[cfg(not(windows))]
+    return crate::linux_store::is_package(name);
+    #[cfg(windows)]
+    {
+        let l = name.to_lowercase();
+        l.ends_with(".zip") || l.ends_with(".7z")
+    }
+}
+
 fn pick_asset(p: &Pkg, assets: &[(String, String)]) -> Option<(String, String)> {
+    let (_, want, deny) = source(p);
     assets
         .iter()
         .find(|(name, _)| {
             let l = name.to_lowercase();
-            (l.ends_with(".zip") || l.ends_with(".7z"))
-                && p.want.iter().all(|w| l.contains(w))
-                && !p.deny.iter().any(|d| l.contains(d))
+            is_package(&l) && want.iter().all(|w| l.contains(w)) && !deny.iter().any(|d| l.contains(d))
         })
         .cloned()
 }
 
 /// Versão e arquivo pela página pública do projeto (nunca usa a API, que limita 60 consultas por hora).
 fn fetch_release_web(p: &Pkg) -> Result<Release, String> {
-    let tag = web_latest_tag(p.repo).ok_or("sem conexão com o GitHub")?;
-    let assets = web_assets(p.repo, &tag)?;
+    let repo = source(p).0;
+    let tag = web_latest_tag(repo).ok_or("sem conexão com o GitHub")?;
+    let assets = web_assets(repo, &tag)?;
     let (_, url) = pick_asset(p, &assets).ok_or("nenhum pacote para Windows")?;
     let size = agent()
         .head(&url)
@@ -362,10 +381,17 @@ const BLASTEM_SITE: &str = "https://www.retrodev.com/blastem/";
 
 /// Acha na página de downloads o zip estável do Windows 64 bits: ("1.0.0", "blastem-win64-1.0.0.zip").
 fn parse_blastem(html: &str) -> Option<(String, String)> {
+    #[cfg(windows)]
+    return parse_blastem_as(html, "blastem-win64-", ".zip");
+    #[cfg(not(windows))]
+    parse_blastem_as(html, "blastem64-", ".tar.gz")
+}
+
+fn parse_blastem_as(html: &str, prefix: &str, suffix: &str) -> Option<(String, String)> {
     let mut best: Option<(Vec<u64>, String, String)> = None;
     for part in html.split("href=\"").skip(1) {
         let file = part.split('"').next()?;
-        let Some(ver) = file.strip_prefix("blastem-win64-").and_then(|r| r.strip_suffix(".zip")) else {
+        let Some(ver) = file.strip_prefix(prefix).and_then(|r| r.strip_suffix(suffix)) else {
             continue;
         };
         if file.contains('/') || ver.is_empty() || !ver.chars().all(|c| c.is_ascii_digit() || c == '.') {
@@ -459,6 +485,7 @@ pub fn fetch_release(p: &Pkg) -> Result<Release, String> {
     if p.id == "blastem" {
         return fetch_blastem();
     }
+    let (repo, want, deny) = source(p);
     // GitHub: primeiro a página pública do projeto (sem limite); a API só se a página falhar
     if p.id != "eden" {
         if let Ok(r) = fetch_release_web(p) {
@@ -471,7 +498,7 @@ pub fn fetch_release(p: &Pkg) -> Result<Release, String> {
     } else {
         "https://api.github.com"
     };
-    let url = format!("{host}/repos/{}/releases/latest", p.repo);
+    let url = format!("{host}/repos/{repo}/releases/latest");
     let v: serde_json::Value = agent()
         .get(&url)
         .set("Accept", "application/vnd.github+json")
@@ -486,10 +513,10 @@ pub fn fetch_release(p: &Pkg) -> Result<Release, String> {
     for a in v["assets"].as_array().ok_or("sem arquivos")? {
         let name = a["name"].as_str().unwrap_or("");
         let l = name.to_lowercase();
-        if !(l.ends_with(".zip") || l.ends_with(".7z")) {
+        if !is_package(&l) {
             continue;
         }
-        if p.want.iter().all(|w| l.contains(w)) && !p.deny.iter().any(|d| l.contains(d)) {
+        if want.iter().all(|w| l.contains(w)) && !deny.iter().any(|d| l.contains(d)) {
             let url = a["browser_download_url"].as_str().unwrap_or("").to_string();
             if p.id == "eden" && !url.starts_with("https://stable.eden-emu.dev/") {
                 return Err("endereço de download inesperado".into());
@@ -567,7 +594,9 @@ pub fn is_managed(exe: &Path) -> bool {
 fn find_exe(id: &str, root: &Path) -> Option<PathBuf> {
     let emu = crate::emulators::by_id(id)?;
     let mut best: Option<((usize, bool), PathBuf)> = None;
-    for e in walkdir::WalkDir::new(root).max_depth(4).into_iter().flatten() {
+    // o pacote Linux do Xenia guarda o programa em build/bin/Linux/Release
+    let depth = if cfg!(windows) { 4 } else { 6 };
+    for e in walkdir::WalkDir::new(root).max_depth(depth).into_iter().flatten() {
         if !e.file_type().is_file() {
             continue;
         }
@@ -590,13 +619,18 @@ pub fn install(p: &Pkg, rel: &Release, prog: &Progress, on_tick: &dyn Fn()) -> R
     let dl = emus_dir().join("_download");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&dl).map_err(|e| e.to_string())?;
-    let ext = if rel.url.to_lowercase().ends_with(".7z") {
-        "7z"
-    } else {
-        "zip"
-    };
+    let low = rel.url.to_lowercase();
+    let ext = ["7z", "appimage", "tar.gz", "tar.xz", "tar_.xz"]
+        .into_iter()
+        .find(|e| low.ends_with(&format!(".{e}")))
+        .unwrap_or("zip");
     let file = dl.join(format!("{}.{ext}", p.id));
     let r = (|| -> Result<PathBuf, String> {
+        // sem versão Linux: o Wine vem junto, antes do emulador
+        #[cfg(not(windows))]
+        if crate::emulators::WINE_ONLY.contains(&p.id) {
+            crate::wine::ensure(prog, on_tick)?;
+        }
         prog.phase.store(0, Ordering::Relaxed);
         prog.done.store(0, Ordering::Relaxed);
         let resp = agent()
@@ -638,8 +672,18 @@ pub fn install(p: &Pkg, rel: &Release, prog: &Progress, on_tick: &dyn Fn()) -> R
         }
         prog.phase.store(2, Ordering::Relaxed);
         on_tick();
+        #[cfg(not(windows))]
+        if ext == "appimage" {
+            crate::linux_store::place_appimage(&file, &rel.url, &dir)?;
+        } else {
+            crate::archives::unpack(&file, &dir).map_err(|e| format!("falha ao extrair: {e}"))?;
+        }
+        #[cfg(windows)]
         crate::archives::unpack(&file, &dir).map_err(|e| format!("falha ao extrair: {e}"))?;
-        find_exe(p.id, &dir).ok_or_else(|| "executável não encontrado no pacote".to_string())
+        let exe = find_exe(p.id, &dir).ok_or_else(|| "executável não encontrado no pacote".to_string())?;
+        #[cfg(not(windows))]
+        crate::linux_store::make_executable(&exe)?;
+        Ok(exe)
     })();
     let _ = std::fs::remove_file(&file);
     r
@@ -705,6 +749,7 @@ mod uninstall_tests {
 mod web_tests {
     use super::*;
 
+    #[cfg(windows)]
     #[test]
     fn reads_assets_from_the_public_release_page() {
         let html = r#"<li><a href="/azahar-emu/azahar/releases/download/2124.3/azahar-windows-msvc-2124.3.zip" rel="nofollow">azahar-windows-msvc-2124.3.zip</a></li>
@@ -746,6 +791,17 @@ mod web_tests {
 mod blastem_tests {
     use super::*;
 
+    #[cfg(not(windows))]
+    #[test]
+    fn the_blastem_page_gives_the_newest_linux_tarball() {
+        let html = r#"<a href="blastem-win64-9.9.zip">w</a><a href="blastem64-0.6.2.tar.gz">a</a><a href="blastem64-1.0.0.tar.gz">b</a>"#;
+        assert_eq!(
+            super::parse_blastem(html),
+            Some(("1.0.0".into(), "blastem64-1.0.0.tar.gz".into()))
+        );
+    }
+
+    #[cfg(windows)]
     #[test]
     fn the_blastem_page_gives_the_newest_stable_windows_zip() {
         let html = r#"<a href="blastem32-1.0.0.tar.gz">x</a><a href="blastem-win32-1.0.0.zip">x</a>

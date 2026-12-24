@@ -209,6 +209,7 @@ enum Msg {
 static TX: std::sync::OnceLock<std::sync::mpsc::Sender<Msg>> = std::sync::OnceLock::new();
 static BORN: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
 
+#[cfg(windows)]
 fn play_mem(w: &'static [u8]) {
     use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
     let ok = unsafe {
@@ -257,6 +258,7 @@ fn pcm_of(wav: &[u8]) -> Vec<i16> {
         .collect()
 }
 
+#[cfg(windows)]
 struct WaveOut {
     hwo: windows_sys::Win32::Media::Audio::HWAVEOUT,
     hdr: Vec<windows_sys::Win32::Media::Audio::WAVEHDR>,
@@ -270,6 +272,7 @@ struct WaveOut {
     pub underruns: u32,
 }
 
+#[cfg(windows)]
 impl WaveOut {
     fn open() -> Option<WaveOut> {
         use windows_sys::Win32::Media::Audio::*;
@@ -350,6 +353,28 @@ impl WaveOut {
         self.queued[i] = r == 0;
         self.next = (i + 1) % self.hdr.len();
         true
+    }
+}
+
+#[cfg(not(windows))]
+fn play_mem(w: &'static [u8]) {
+    crate::audio::play_once(w);
+    crate::paths::dbg(&format!("sound len={}", w.len()));
+}
+
+/// Os efeitos num fluxo contínuo do ALSA, em que os tiques se sobrepõem.
+#[cfg(not(windows))]
+struct WaveOut(crate::audio::Out);
+
+#[cfg(not(windows))]
+impl WaveOut {
+    fn open() -> Option<WaveOut> {
+        crate::audio::Out::open(RATE, 1).map(WaveOut)
+    }
+    fn pump(&mut self, voices: &mut Vec<Voice>) {
+        let mut out = [0i16; BLOCK];
+        mix_block(voices, &mut out);
+        self.0.write(&out);
     }
 }
 
@@ -697,6 +722,7 @@ mod tests {
         }
     }
 
+    #[cfg(windows)]
     /// Medição no aparelho de som real: 40 tiques a cada 45 ms (segurar a direção) e 10 trocas de aba.
     /// Conta quantas vezes a fila do driver esvaziou com som para tocar (picote).
     #[test]

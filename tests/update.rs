@@ -1,6 +1,8 @@
 //! A atualização do próprio Aurora acontece toda dentro do programa: notas da versão na tela, download,
 //! conferência do hash e troca do executável. Um servidor local faz o papel do GitHub, e o teste roda uma
 //! CÓPIA do aurora.exe, então o programa real nunca é trocado.
+// a atualização automática ainda é só do Windows
+#![cfg(windows)]
 mod common;
 use common::*;
 use sha2::{Digest, Sha256};

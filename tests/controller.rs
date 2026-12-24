@@ -1,3 +1,4 @@
+#![cfg(windows)]
 //! Mapeamento do controle Xbox em cada emulador (só roda com o controle ligado).
 #![allow(unused_imports)]
 mod common;
