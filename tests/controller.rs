@@ -296,11 +296,14 @@ fn e2e_pad_mgba_users_own_mapping_is_left_alone() {
         std::fs::write(emu.join("portable.ini"), "").unwrap();
         std::fs::write(emu.join("config.ini"), mine).unwrap();
     });
-    assert_eq!(
-        std::fs::read_to_string(emu.join("config.ini")).unwrap().trim(),
-        mine.trim(),
-        "o mapeamento do usuário foi alterado"
+    let after = std::fs::read_to_string(emu.join("config.ini")).unwrap();
+    // o do controle fica igual; o teclado, que ele não tinha mapeado, entra num bloco separado
+    assert!(
+        after.starts_with(mine.trim()),
+        "o mapeamento do usuário foi alterado: {after}"
     );
+    assert!(after.contains("[gba.input.QT_K]"), "{after}");
+    assert_eq!(after.matches("[gba.input.SDLB]").count(), 1, "{after}");
 }
 
 #[test]

@@ -589,6 +589,36 @@ fn e2e_n64_screen_is_not_painted_black_between_frames() {
     );
 }
 
+/// O plugin de fábrica seguia piscando no notebook Dell: o Aurora passa o jogo para o GLideN64, no modo do monitor.
+#[test]
+fn e2e_n64_uses_gliden_in_the_monitor_mode() {
+    if skip() {
+        return;
+    }
+    const DISPLAY: &str = "1366x768@60|1366x768@60,1366x768@40";
+    let (_r, _, emu) = launch_case_env(
+        "n64-gliden-project64",
+        &N64,
+        &[("AURORA_DISPLAY", DISPLAY)],
+        |_, _, emu| {
+            let gl = emu.join("Plugin").join("GFX").join("GLideN64");
+            std::fs::create_dir_all(&gl).unwrap();
+            std::fs::write(gl.join("GLideN64.dll"), "").unwrap();
+            std::fs::write(
+                gl.join("GLideN64.ini"),
+                "[General]\nversion=7\n[video]\nfullscreenWidth=640\nfullscreenHeight=480\n",
+            )
+            .unwrap();
+        },
+    );
+    let cfg = std::fs::read_to_string(emu.join("Config").join("Project64.cfg")).unwrap();
+    assert!(cfg.contains("Graphics Dll=GFX\\GLideN64\\GLideN64.dll"), "{cfg}");
+    let ini = std::fs::read_to_string(emu.join("Plugin/GFX/GLideN64/GLideN64.ini")).unwrap();
+    for line in ["fullscreenWidth=1366", "fullscreenHeight=768", "fullscreenRefresh=60"] {
+        assert!(ini.lines().any(|l| l == line), "{line}\n{ini}");
+    }
+}
+
 /// Abre um jogo de N64 que já tinha a limpeza salva e diz se o plugin ainda limparia o buffer.
 fn n64_clears(name: &str) -> bool {
     let (_r, _, emu) = launch_case_env(name, &N64, &[], |_, _, emu| {

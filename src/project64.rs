@@ -8,7 +8,12 @@
 //! escolha salva, pega o ÚLTIMO modo listado com a resolução atual, seja qual for a frequência. Num monitor real isso
 //! foi de 60 para 29 Hz e derrubou o sinal (tela preta). O Aurora aponta o plugin para o modo que já está em uso.
 //!
-//! Piscada: por padrão o plugin pinta o buffer de preto depois de cada quadro (`buff_clear`, `newSwapBuffers` em
+//! Plugin de vídeo: o Aurora usa o GLideN64, que vem no próprio Project64. Ele monta o quadro fora da tela e só
+//! copia o quadro pronto. Com o plugin de fábrica (Project64-Video), num notebook Dell Inspiron 14 3000 a tela seguia
+//! piscando em preto mesmo com a limpeza desligada. O GLideN64 desta versão não tem modo sem bordas e vem pedindo
+//! 640x480: o Aurora escreve nele o modo que o monitor já usa, para a tela cheia não trocar nada.
+//!
+//! Piscada (vale para o plugin de fábrica): por padrão o plugin pinta o buffer de preto depois de cada quadro (`buff_clear`, `newSwapBuffers` em
 //! `Main.cpp`). Num notebook Dell Inspiron 14 3000 esse preto aparecia na tela, em faixas. O Aurora sempre desliga
 //! a limpeza: o que sobra no buffer é o quadro anterior, não preto.
 use std::path::Path;
@@ -18,6 +23,28 @@ const LANGUAGE: &str = "English";
 const NRAGE: &str = "Input\\PJ64_NRage.dll";
 /// O plugin de controle que vem de fábrica: é o que lê o teclado (o N-Rage do Aurora só lê o controle Xbox).
 const KEYS_PLUGIN: &str = "Input\\Project64-Input.dll";
+
+const GLIDEN: &str = "GFX\\GLideN64\\GLideN64.dll";
+const FACTORY_GFX: &str = "GFX\\Project64-Video.dll";
+
+/// Troca o plugin de fábrica pelo GLideN64. `None` = o usuário escolheu outro, que fica.
+fn graphics_plugin(text: &str) -> Option<String> {
+    let current = text
+        .lines()
+        .find_map(|l| l.strip_prefix("Graphics Dll="))
+        .map(str::trim);
+    if current.is_some_and(|c| c != GLIDEN && c != FACTORY_GFX) {
+        return None;
+    }
+    Some(set(text, "Plugin", "Graphics Dll", GLIDEN, true))
+}
+
+/// `GLideN64.ini` com a tela cheia no modo que já está em uso.
+fn gliden_video(ini: &str, (w, h, hz): (u32, u32, u32)) -> String {
+    let t = set(ini, "video", "fullscreenWidth", &w.to_string(), true);
+    let t = set(&t, "video", "fullscreenHeight", &h.to_string(), true);
+    set(&t, "video", "fullscreenRefresh", &hz.to_string(), true)
+}
 
 /// Teclado do N64 no formato do plugin: (botão, código SDL da tecla). Setas no analógico, WASD no direcional,
 /// K = A, J = B, T F G H nos botões C, 1 = Z, Q = L, E = R, Enter = Start.
@@ -169,7 +196,22 @@ pub fn prepare(exe: &Path, fullscreen: bool, pads: usize) {
     let _ = std::fs::create_dir_all(&cfg);
     let file = cfg.join("Project64.cfg");
     let current = std::fs::read_to_string(&file).unwrap_or_default();
-    let new = settings(&current, fullscreen, current_mode_index(), pads);
+    let mut new = settings(&current, fullscreen, current_mode_index(), pads);
+    // só com o plugin presente, o ini dele legível e o modo do monitor conhecido: faltando um, fica o de fábrica
+    let gliden = dir.join("Plugin").join("GFX").join("GLideN64");
+    let ini = gliden.join("GLideN64.ini");
+    if let (true, Ok(video), Some((_, mode))) = (
+        gliden.join("GLideN64.dll").is_file(),
+        std::fs::read_to_string(&ini),
+        display_modes(),
+    ) {
+        if let Some(t) = graphics_plugin(&new) {
+            let wanted = gliden_video(&video, mode);
+            if wanted == video.replace("\r\n", "\n") || std::fs::write(&ini, wanted).is_ok() {
+                new = t;
+            }
+        }
+    }
     if new != current.replace("\r\n", "\n") {
         let _ = std::fs::write(&file, new);
     }
@@ -259,6 +301,35 @@ mod tests {
         assert!(pad.contains("Controller Dll=Input\\PJ64_NRage.dll"), "{pad}");
         let own = "[Plugin]\nController Dll=Input\\outro.dll\n";
         assert!(settings(own, true, Some(0), 0).contains("Controller Dll=Input\\outro.dll"));
+    }
+
+    #[test]
+    fn the_factory_video_plugin_is_replaced_and_another_choice_is_kept() {
+        for before in ["", "[Plugin]\nGraphics Dll=GFX\\Project64-Video.dll\n"] {
+            let t = graphics_plugin(before).unwrap();
+            assert!(t.contains("Graphics Dll=GFX\\GLideN64\\GLideN64.dll"), "{t}");
+            assert_eq!(graphics_plugin(&t).unwrap(), t);
+        }
+        assert_eq!(
+            graphics_plugin("[Plugin]\nGraphics Dll=GFX\\Jabo_Direct3D8.dll\n"),
+            None
+        );
+    }
+
+    #[test]
+    fn gliden_is_told_to_use_the_mode_the_monitor_is_already_in() {
+        let shipped = "[General]\r\nversion=7\r\n\r\n[video]\r\nfullscreenWidth=640\r\nfullscreenHeight=480\r\nfullscreenRefresh=60\r\nmultisampling=0\r\n";
+        let t = gliden_video(shipped, (1366, 768, 59));
+        for line in [
+            "version=7",
+            "fullscreenWidth=1366",
+            "fullscreenHeight=768",
+            "fullscreenRefresh=59",
+            "multisampling=0",
+        ] {
+            assert!(t.lines().any(|l| l == line), "{line}\n{t}");
+        }
+        assert_eq!(t.matches("fullscreenWidth").count(), 1);
     }
 
     #[test]

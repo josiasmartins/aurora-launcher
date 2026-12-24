@@ -207,7 +207,7 @@ In **Settings** (or in each game's options) choose the emulator's default, the c
 
 **Show FPS, CPU, GPU and memory in game** puts a panel in the corner of the screen. FPS is the number of frames delivered to the screen (limited to the monitor's refresh rate).
 
-**Flickering screen on some notebooks:** Aurora makes the full-screen game window 2 pixels taller than the screen (clipped, nothing shows outside it) so the graphics driver does not switch it to exclusive full screen. This is automatic. Nintendo 64 games also run with the video plugin's buffer clearing turned off (`buff_clear=0`), so it does not paint the screen black between frames.
+**Flickering screen on some notebooks:** Aurora makes the full-screen game window 2 pixels taller than the screen (clipped, nothing shows outside it) so the graphics driver does not switch it to exclusive full screen. This is automatic. Nintendo 64 games use the GLideN64 video plugin that ships with Project64, which shows only finished frames, unless you chose another video plugin yourself.
 
 ## PS Vita
 
