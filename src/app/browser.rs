@@ -55,6 +55,9 @@ impl App {
         }
         self.refresh_browser();
         self.screen = Screen::Browser;
+        let (_, sub, hints) = browser_texts(mode);
+        let labels: Vec<&str> = hints.iter().map(|h| h.1).collect();
+        paths::dbg(&format!("browser hints: {} | {sub}", labels.join(", ")));
     }
 
     pub(crate) fn refresh_browser(&mut self) {
@@ -189,18 +192,7 @@ impl App {
     }
 
     pub(crate) fn draw_browser(&mut self, ui: &mut egui::Ui, p: &egui::Painter, rect: Rect, u: f32, accent: [u8; 3]) {
-        let (title, sub) = match self.browser.mode {
-            BrowseMode::Folder(FolderFor::Roms) => (
-                "Escolher pasta de jogos",
-                "A abrir  ·  Y usar a pasta atual  ·  X usar a pasta destacada  ·  B voltar",
-            ),
-            BrowseMode::Folder(FolderFor::Cloud) => (
-                "Escolher a pasta da nuvem",
-                "A abrir  ·  Y usar a pasta atual  ·  X usar a pasta destacada  ·  B voltar",
-            ),
-            BrowseMode::Exe(_) => ("Escolher o executável do emulador", "A abrir/selecionar  ·  B voltar"),
-            BrowseMode::Bios => ("Escolher a BIOS do PS2", "A abrir/selecionar  ·  B voltar"),
-        };
+        let (title, sub, _) = browser_texts(self.browser.mode);
         let path = self
             .browser
             .cwd
@@ -331,5 +323,57 @@ impl App {
             );
         }
         clicked
+    }
+}
+
+/// Título, texto do topo e atalhos do rodapé do navegador. Os atalhos de "usar pasta" só existem
+/// quando se escolhe uma pasta: escolhendo um arquivo, eles não fazem nada.
+pub(crate) fn browser_texts(mode: BrowseMode) -> (&'static str, &'static str, &'static [(&'static str, &'static str)]) {
+    const FOLDER: &[(&str, &str)] = &[
+        ("A", "Abrir"),
+        ("B", "Subir"),
+        ("Y", "Usar pasta atual"),
+        ("X", "Usar destacada"),
+    ];
+    const FILE: &[(&str, &str)] = &[("A", "Abrir"), ("B", "Subir")];
+    const PICK: &str = "A abrir  ·  Y usar a pasta atual  ·  X usar a pasta destacada  ·  B voltar";
+    match mode {
+        BrowseMode::Folder(FolderFor::Roms) => ("Escolher pasta de jogos", PICK, FOLDER),
+        BrowseMode::Folder(FolderFor::Cloud) => ("Escolher a pasta da nuvem", PICK, FOLDER),
+        BrowseMode::Exe(_) => (
+            "Escolher o executável do emulador",
+            "Escolha o arquivo .exe do emulador.",
+            FILE,
+        ),
+        BrowseMode::Bios => (
+            "Escolher a BIOS do PS2",
+            "Escolha o arquivo .bin de 4 MB copiado do seu PS2.",
+            FILE,
+        ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn picking_a_file_offers_no_folder_shortcut_and_names_no_controller_button() {
+        for mode in [BrowseMode::Bios, BrowseMode::Exe("pcsx2")] {
+            let (_, sub, hints) = browser_texts(mode);
+            assert_eq!(hints, [("A", "Abrir"), ("B", "Subir")]);
+            assert!(!sub.starts_with("A ") && !sub.contains("B voltar"), "{sub}");
+        }
+    }
+
+    #[test]
+    fn picking_a_folder_keeps_the_folder_shortcuts() {
+        for mode in [
+            BrowseMode::Folder(FolderFor::Roms),
+            BrowseMode::Folder(FolderFor::Cloud),
+        ] {
+            let (_, _, hints) = browser_texts(mode);
+            assert!(hints.contains(&("Y", "Usar pasta atual")) && hints.contains(&("X", "Usar destacada")));
+        }
     }
 }

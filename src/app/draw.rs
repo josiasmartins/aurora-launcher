@@ -842,12 +842,7 @@ impl App {
                 ("B", "Voltar"),
                 ("Y", "Limpar / desinstalar emulador"),
             ],
-            Screen::Browser => &[
-                ("A", "Abrir"),
-                ("B", "Subir"),
-                ("Y", "Usar pasta atual"),
-                ("X", "Usar destacada"),
-            ],
+            Screen::Browser => crate::app::browser::browser_texts(self.browser.mode).2,
             Screen::Osk => &[
                 ("A", "Digitar"),
                 ("B", "Apagar"),

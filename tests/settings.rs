@@ -282,6 +282,10 @@ fn e2e_ps2_bios_chosen_in_aurora_is_copied_and_the_game_opens_by_itself() {
     let mut r = ps2_without_bios("ps2pick", "accept,accept,accept,accept", true);
     let log = wait_log(&mut r, "exited after", 40);
     assert!(log.contains("bios missing") && log.contains("bios imported"), "{log}");
+    assert!(
+        log.contains("browser hints: Abrir, Subir | Escolha o arquivo .bin"),
+        "a escolha da BIOS não oferece atalhos de pasta\n{log}"
+    );
     let emu = r.data.join("emulators/pcsx2");
     assert!(emu.join("bios/scph.bin").is_file(), "{log}");
     let ini = std::fs::read_to_string(emu.join("inis/PCSX2.ini")).unwrap();
