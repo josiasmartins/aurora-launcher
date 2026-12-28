@@ -641,3 +641,11 @@ pub fn send_key(vk: u16, down: bool) {
     let flags = ext | if down { 0 } else { KEYEVENTF_KEYUP };
     unsafe { keybd_event(vk as u8, scan, flags, 0) };
 }
+
+/// Modo ultra: o Windows atende o emulador antes dos programas que ficam em segundo plano.
+pub fn raise_priority(child: &std::process::Child) {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::System::Threading::{SetPriorityClass, ABOVE_NORMAL_PRIORITY_CLASS};
+    // SAFETY: o identificador é do processo que acabamos de criar e continua aberto enquanto `child` existir
+    unsafe { SetPriorityClass(child.as_raw_handle() as _, ABOVE_NORMAL_PRIORITY_CLASS) };
+}

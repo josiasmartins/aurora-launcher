@@ -7,6 +7,7 @@ pub enum MI {
     Details,
     Fav,
     GfxMode,
+    GfxUltra,
     GfxScale,
     GfxBackend,
     GfxVsync,
@@ -55,6 +56,7 @@ impl App {
             )),
             Some(x) => {
                 v.push((MI::GfxMode, "Gráficos deste jogo".into(), "Personalizado".into()));
+                v.push((MI::GfxUltra, "   Modo ultra desempenho".into(), x.ultra_label().into()));
                 v.push((MI::GfxScale, "   Resolução".into(), x.scale_label()));
                 v.push((MI::GfxBackend, "   Renderizador".into(), x.backend_label().into()));
                 v.push((MI::GfxVsync, "   VSync".into(), x.vsync_label().into()));
@@ -118,9 +120,10 @@ impl App {
                         self.games[gi].gfx = if self.games[gi].gfx.is_some() { None } else { Some(glob) };
                         library::save(&self.games);
                     }
-                    MI::GfxScale | MI::GfxBackend | MI::GfxVsync => {
+                    MI::GfxUltra | MI::GfxScale | MI::GfxBackend | MI::GfxVsync => {
                         if let Some(x) = self.games[gi].gfx.as_mut() {
                             match item {
+                                MI::GfxUltra => x.ultra = !x.ultra,
                                 MI::GfxScale => x.cycle_scale(d),
                                 MI::GfxBackend => x.cycle_backend(d),
                                 _ => x.cycle_vsync(d),

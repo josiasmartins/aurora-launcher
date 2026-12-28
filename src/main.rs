@@ -35,6 +35,7 @@ mod store;
 mod suite;
 mod systems;
 mod ui;
+mod ultra;
 mod updates;
 mod vcredist;
 mod vita;

@@ -18,6 +18,8 @@ pub struct Gfx {
     pub backend: u8,
     /// 0 = padrão, 1 = ligado, 2 = desligado.
     pub vsync: u8,
+    /// Modo ultra desempenho: passa por cima da resolução e do VSync (ver `ultra.rs`).
+    pub ultra: bool,
 }
 
 fn cyc(v: u8, max: u8, d: i32) -> u8 {
@@ -26,7 +28,20 @@ fn cyc(v: u8, max: u8, d: i32) -> u8 {
 
 impl Gfx {
     pub fn is_default(&self) -> bool {
-        self.height() == 0 && self.backend == 0 && self.vsync == 0
+        !self.ultra && self.height() == 0 && self.backend == 0 && self.vsync == 0
+    }
+    /// O que vale de fato ao abrir o jogo.
+    pub fn effective(&self) -> Gfx {
+        if self.ultra {
+            Gfx {
+                res: NATIVE,
+                scale: 0,
+                vsync: 2,
+                ..*self
+            }
+        } else {
+            *self
+        }
     }
     pub fn height(&self) -> u16 {
         match (self.res, self.scale) {
@@ -39,6 +54,9 @@ impl Gfx {
         }
     }
     pub fn scale_label(&self) -> String {
+        if self.ultra {
+            return "Mínima (modo ultra)".into();
+        }
         match self.height() {
             NATIVE => "Nativa do console",
             720 => "720p (HD)",
@@ -52,10 +70,23 @@ impl Gfx {
     pub fn backend_label(&self) -> &'static str {
         ["Padrão do emulador", "Vulkan", "DirectX", "OpenGL"][self.backend as usize % 4]
     }
+    pub fn ultra_label(&self) -> &'static str {
+        if self.ultra {
+            "Ligado"
+        } else {
+            "Desligado"
+        }
+    }
     pub fn vsync_label(&self) -> &'static str {
+        if self.ultra {
+            return "Desligado (modo ultra)";
+        }
         ["Padrão do emulador", "Ligado", "Desligado"][self.vsync as usize % 3]
     }
     pub fn cycle_scale(&mut self, d: i32) {
+        if self.ultra {
+            return;
+        }
         let i = HEIGHTS.iter().position(|&h| h == self.height()).unwrap_or(0) as u8;
         (self.res, self.scale) = (HEIGHTS[cyc(i, 5, d) as usize], 0);
     }
@@ -63,6 +94,9 @@ impl Gfx {
         self.backend = cyc(self.backend, 3, d);
     }
     pub fn cycle_vsync(&mut self, d: i32) {
+        if self.ultra {
+            return;
+        }
         self.vsync = cyc(self.vsync, 2, d);
     }
     #[cfg(test)]
@@ -79,8 +113,8 @@ impl Gfx {
 /// Valores originais do emulador, guardados antes da primeira alteração (emulador -> chave -> valor).
 pub type Saved = HashMap<String, HashMap<String, String>>;
 
-#[derive(Clone, Copy, PartialEq)]
-enum Kind {
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum Kind {
     Ini,
     Yaml,
     Qt,
@@ -138,6 +172,7 @@ pub fn config_path(emu: &str, exe: &Path) -> Option<PathBuf> {
             .collect(),
         "vita3k" => vec![dir.join("config.yml")],
         "flycast" => vec![dir.join("emu.cfg")],
+        "project64" => vec![dir.join("Plugin/GFX/GLideN64/GLideN64.ini")],
         "melonds" => {
             let (a, b) = (dir.join("melonDS.toml"), appdata().join("melonDS/melonDS.toml"));
             if b.exists() && !a.exists() {
@@ -191,7 +226,15 @@ pub fn args(emu: &str, g: &Gfx) -> Vec<String> {
     if emu != "dolphin" {
         return vec![];
     }
+    let g = g.effective();
     let mut v = vec![];
+    if g.ultra {
+        v.extend(
+            crate::ultra::DOLPHIN
+                .iter()
+                .flat_map(|kv| ["-C".to_string(), kv.to_string()]),
+        );
+    }
     let mut set = |kv: String| v.extend(["-C".to_string(), kv]);
     if let Some(s) = scale_for(emu, g.height()) {
         set(format!("Graphics.Settings.InternalResolution={s}"));
@@ -497,6 +540,32 @@ fn settings_for(emu: &str, g: &Gfx) -> Vec<Setting> {
 
 const ABSENT: &str = "\u{1}";
 
+/// O perfil gráfico mais as opções do modo ultra. Desligado, elas entram sem valor: voltam ao que era antes.
+fn all_settings(emu: &str, g: &Gfx) -> Vec<Setting> {
+    let mut v = settings_for(emu, &g.effective());
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let below = crate::ultra::below_native(emu).filter(|_| g.ultra);
+    for s in &mut v {
+        if let (Some(low), "Resolution Scale" | "resolution_setup") = (below, s.key) {
+            s.val = Some(low.into());
+        }
+        // no DS, a nativa é mais leve no renderizador por software
+        if g.ultra && emu == "melonds" && s.key == "Renderer" {
+            s.val = Some("0".into());
+        }
+    }
+    for (kind, section, key, val) in crate::ultra::tweaks(emu, threads) {
+        v.push(Setting {
+            kind,
+            section,
+            key,
+            val: g.ultra.then(|| val.to_string()),
+            quote: false,
+        });
+    }
+    v
+}
+
 /// Acrescenta a chave que o arquivo ainda não tem.
 fn add_key(text: &str, s: &Setting, val: &str) -> String {
     let val = if s.quote { format!("\"{val}\"") } else { val.to_string() };
@@ -715,6 +784,10 @@ pub fn overlay_friendly(emu: &str, exe: &Path) {
 
 /// Aplica o perfil no emulador. Devolve quantas opções foram alteradas.
 pub fn apply(emu: &str, exe: &Path, g: &Gfx, saved: &mut Saved) -> Result<usize, String> {
+    // o Dolphin recebe tudo na linha de comando (`args`)
+    if emu == "dolphin" {
+        return Ok(0);
+    }
     let Some(path) = config_path(emu, exe) else {
         return Err(format!("config. gráfica do {emu} não encontrada"));
     };
@@ -737,7 +810,7 @@ pub fn apply(emu: &str, exe: &Path, g: &Gfx, saved: &mut Saved) -> Result<usize,
         Err(e) => return Err(e.to_string()),
     };
     let mut n = 0;
-    for s in settings_for(emu, g) {
+    for s in all_settings(emu, g) {
         let id = format!("{}.{}", s.section.unwrap_or(""), s.key);
         let newval = match &s.val {
             Some(v) => v.clone(),
@@ -761,7 +834,8 @@ pub fn apply(emu: &str, exe: &Path, g: &Gfx, saved: &mut Saved) -> Result<usize,
                 }
                 text = nt;
             }
-            None if s.val.is_some() => {
+            // uma seção que falta no YAML não é criada por nós: o arquivo ficaria inválido
+            None if s.val.is_some() && !(s.kind == Kind::Yaml && s.section.is_some()) => {
                 store.entry(id).or_insert_with(|| ABSENT.to_string());
                 text = add_key(&text, &s, &newval);
                 n += 1;
@@ -974,6 +1048,7 @@ mod tests {
                             backend,
                             vsync,
                             scale: 0,
+                            ultra: vsync == 1,
                         };
                         let _ = settings_for(emu, &g);
                         let _ = args(emu, &g);
@@ -1035,6 +1110,94 @@ mod tests {
         assert_eq!(g.vsync, 0);
     }
 
+    fn ultra() -> Gfx {
+        Gfx {
+            ultra: true,
+            res: 2160,
+            vsync: 1,
+            ..Default::default()
+        }
+    }
+
+    /// Uma pasta só deste teste, com o arquivo de configuração já escrito pelo "emulador".
+    fn emulator_with(name: &str, file: &str, text: &str) -> (PathBuf, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("aurora-ultra-{name}-{}", std::process::id()));
+        let path = dir.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(dir.join("portable.ini"), "").unwrap();
+        std::fs::write(&path, text).unwrap();
+        (dir.join(format!("{name}.exe")), path)
+    }
+
+    #[test]
+    fn ultra_makes_ps2_lighter_and_turning_it_off_puts_back_what_was_there() {
+        let before = "[EmuCore/GS]\nupscale_multiplier = 3\nVsyncEnable = true\n";
+        let (exe, ini) = emulator_with("pcsx2", "inis/PCSX2.ini", before);
+        let mut saved = Saved::default();
+        apply("pcsx2", &exe, &ultra(), &mut saved).unwrap();
+        let t = std::fs::read_to_string(&ini).unwrap();
+        for line in [
+            "upscale_multiplier = 1",
+            "VsyncEnable = false",
+            "EECycleRate = -1",
+            "EECycleSkip = 1",
+            "accurate_blending_unit = 0",
+            "HWDownloadMode = 3",
+        ] {
+            assert!(t.lines().any(|l| l == line), "{line}\n{t}");
+        }
+        apply("pcsx2", &exe, &Gfx::default(), &mut saved).unwrap();
+        let t = std::fs::read_to_string(&ini).unwrap();
+        assert!(
+            t.contains("upscale_multiplier = 3") && t.contains("VsyncEnable = true"),
+            "{t}"
+        );
+        assert!(!t.contains("EECycle") && !t.contains("HWDownloadMode"), "{t}");
+        let _ = std::fs::remove_dir_all(exe.parent().unwrap());
+    }
+
+    #[test]
+    fn ultra_drops_ps3_below_native_and_never_breaks_a_short_yaml() {
+        let full =
+            "Video:\n  Resolution Scale: 100\n  MSAA: Auto\n  Shader Mode: Legacy\n  Anisotropic Filter Override: 0\n";
+        let (exe, yml) = emulator_with("rpcs3", "config/config.yml", full);
+        let mut saved = Saved::default();
+        apply("rpcs3", &exe, &ultra(), &mut saved).unwrap();
+        let t = std::fs::read_to_string(&yml).unwrap();
+        assert!(
+            t.contains("  Resolution Scale: 50") && t.contains("  MSAA: Disabled"),
+            "{t}"
+        );
+        apply("rpcs3", &exe, &Gfx::default(), &mut saved).unwrap();
+        assert_eq!(std::fs::read_to_string(&yml).unwrap(), full);
+        // sem a seção, nada de "[Video]" solto dentro do YAML
+        std::fs::write(&yml, "Core:\n  PPU Threads: 2\n").unwrap();
+        apply("rpcs3", &exe, &ultra(), &mut Saved::default()).unwrap();
+        assert!(!std::fs::read_to_string(&yml).unwrap().contains("[Video]"));
+        let _ = std::fs::remove_dir_all(exe.parent().unwrap());
+    }
+
+    #[test]
+    fn ultra_keeps_ds_on_the_software_renderer_with_its_compiler_on() {
+        let (exe, toml) = emulator_with("melonds", "melonDS.toml", "[3D]\nRenderer = 1\n");
+        apply("melonds", &exe, &ultra(), &mut Saved::default()).unwrap();
+        let t = std::fs::read_to_string(&toml).unwrap();
+        assert!(t.contains("Renderer = 0") && t.contains("[JIT]\nEnable = true"), "{t}");
+        let _ = std::fs::remove_dir_all(exe.parent().unwrap());
+    }
+
+    #[test]
+    fn ultra_tells_dolphin_on_the_command_line() {
+        let a = args("dolphin", &ultra());
+        for kv in [
+            "Graphics.Settings.InternalResolution=1",
+            "Graphics.Settings.ShaderCompilationMode=3",
+            "Graphics.Hardware.VSync=False",
+        ] {
+            assert!(a.contains(&kv.to_string()), "{kv}: {a:?}");
+        }
+    }
+
     #[test]
     fn dolphin_gets_options_on_the_command_line_not_in_its_files() {
         let a = args(
@@ -1043,7 +1206,7 @@ mod tests {
                 res: 1080,
                 backend: 1,
                 vsync: 1,
-                scale: 0,
+                ..Default::default()
             },
         );
         assert_eq!(a.iter().filter(|x| *x == "-C").count(), 3);

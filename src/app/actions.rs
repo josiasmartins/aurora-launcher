@@ -278,6 +278,11 @@ impl App {
             on(self.cfg.game_music),
         ));
         v.push((
+            Item::GfxUltra,
+            "Modo ultra desempenho (PC fraco)".into(),
+            gl.ultra_label().into(),
+        ));
+        v.push((
             Item::GfxScale,
             "Gráficos (todos os jogos): resolução".into(),
             gl.scale_label(),
@@ -420,6 +425,13 @@ impl App {
                             self.mus_want = None;
                         }
                     }
+                    Item::GfxUltra => {
+                        self.cfg.gfx_global.ultra = !self.cfg.gfx_global.ultra;
+                        self.cfg.save();
+                        if self.cfg.gfx_global.ultra {
+                            self.toast("Ultra: imagem mais simples, jogo mais leve");
+                        }
+                    }
                     Item::GfxScale => {
                         self.cfg.gfx_global.cycle_scale(d);
                         self.cfg.save();
@@ -552,6 +564,7 @@ pub(crate) fn section_of(i: &Item) -> &'static str {
         | Item::Stats
         | Item::Cover3d
         | Item::GameMusic
+        | Item::GfxUltra
         | Item::GfxScale
         | Item::GfxBackend
         | Item::GfxVsync => "Tela e desempenho",
@@ -579,6 +592,7 @@ pub(crate) fn icon_of(i: &Item) -> char {
         Item::Stats => '\u{E9D9}',
         Item::Cover3d => '\u{E7C5}',
         Item::GameMusic => '\u{E8D6}',
+        Item::GfxUltra => '\u{E945}',
         Item::GfxScale => '\u{E7F4}',
         Item::GfxBackend => '\u{E713}',
         Item::GfxVsync => '\u{E916}',

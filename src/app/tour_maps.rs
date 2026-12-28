@@ -143,6 +143,7 @@ pub(crate) const SETTINGS: [(&str, &[(&str, &str)]); 4] = [
         "Imagem e som",
         &[
             ("Aumentar a resolução", "720p, 1080p, 2K ou 4K"),
+            ("Modo ultra desempenho", "para PC fraco"),
             ("Renderizador", "Vulkan, DirectX ou OpenGL"),
             ("VSync", "ligar ou desligar"),
             ("FPS, CPU, GPU e memória", "mostrar no jogo"),

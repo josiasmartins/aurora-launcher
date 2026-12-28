@@ -250,7 +250,8 @@ impl App {
                 }
             }
             Err(e) => {
-                if !eff.is_default() {
+                // só reclama de uma escolha do usuário; os emuladores leves não têm o que ajustar no modo ultra
+                if !(crate::gfx::Gfx { ultra: false, ..eff }).is_default() {
                     self.toast(format!("Gráficos não aplicados: {e}"));
                 }
             }
@@ -277,6 +278,10 @@ impl App {
             } {
                 Err(e) => self.toast(format!("Falha ao abrir {}: {e}", emu.name)),
                 Ok(mut child) => {
+                    if eff.ultra {
+                        crate::winutil::raise_priority(&child);
+                        paths::dbg("ultra: prioridade do emulador elevada");
+                    }
                     if self.cfg.show_stats {
                         crate::stats::start(child.id());
                     }

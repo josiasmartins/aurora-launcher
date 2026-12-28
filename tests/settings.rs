@@ -255,6 +255,81 @@ fn ps2_without_bios(name: &str, script: &str, dump: bool) -> Run {
     })
 }
 
+/// PS2 pronto para jogar (BIOS ao lado dos jogos), com o que o teste quiser a mais no config.toml.
+fn ps2_ready(name: &str, script: &str, extra: &'static str) -> Run {
+    let exe = format!("{name}_pcsx2-qt.exe");
+    start_with(name, script, move |data, roms| {
+        let emu = data.join("emulators").join("pcsx2");
+        std::fs::create_dir_all(&emu).unwrap();
+        std::fs::copy(env!("CARGO_BIN_EXE_fakeemu"), emu.join(&exe)).unwrap();
+        std::fs::write(emu.join("portable.ini"), "").unwrap();
+        std::fs::create_dir_all(roms.join("PS2")).unwrap();
+        std::fs::write(roms.join("PS2/Dragon Ball.iso"), b"x").unwrap();
+        std::fs::create_dir_all(roms.join("BIOS")).unwrap();
+        std::fs::write(roms.join("BIOS/scph.bin"), vec![0u8; 4 * 1024 * 1024]).unwrap();
+        let toml = format!(
+            "first_run_done = true\naccount_asked = true\ncloud_auto = false\nrom_dirs = [{:?}]\n\n[emu_manual]\npcsx2 = {:?}\n{extra}",
+            roms.to_string_lossy(),
+            emu.join(&exe).to_string_lossy()
+        );
+        std::fs::write(data.join("config.toml"), toml).unwrap();
+    })
+}
+
+#[test]
+fn e2e_ultra_mode_is_turned_on_in_settings_and_the_ps2_game_opens_light() {
+    if skip() {
+        return;
+    }
+    let mut r = ps2_ready("ultraon", "settings,to:ultra desempenho,accept,back,accept", "");
+    let log = wait_log(&mut r, "exited after", 40);
+    assert!(log.contains("ultra: prioridade do emulador elevada"), "{log}");
+    assert!(cfg_of(&r).contains("ultra = true"), "{}", cfg_of(&r));
+    let ini = std::fs::read_to_string(r.data.join("emulators/pcsx2/inis/PCSX2.ini")).unwrap();
+    for line in [
+        "EECycleRate = -1",
+        "EECycleSkip = 1",
+        "upscale_multiplier = 1",
+        "VsyncEnable = false",
+        // o PCSX2 não pode escrever o aviso dele por cima do jogo
+        "WarnAboutUnsafeSettings = false",
+    ] {
+        assert!(ini.lines().any(|l| l == line), "{line}\n{ini}");
+    }
+}
+
+#[test]
+fn e2e_without_ultra_mode_the_ps2_speed_settings_are_left_alone() {
+    if skip() {
+        return;
+    }
+    let mut r = ps2_ready("ultraoff", "accept", "");
+    let log = wait_log(&mut r, "exited after", 40);
+    assert!(!log.contains("ultra:"), "{log}");
+    let ini = std::fs::read_to_string(r.data.join("emulators/pcsx2/inis/PCSX2.ini")).unwrap();
+    assert!(!ini.contains("EECycle") && !ini.contains("HWDownloadMode"), "{ini}");
+}
+
+#[test]
+fn e2e_ultra_mode_can_be_chosen_for_one_game_only() {
+    if skip() {
+        return;
+    }
+    // X abre as opções; "Gráficos deste jogo" vira personalizado e a linha seguinte é o modo ultra
+    let mut r = ps2_ready("ultragame", "menu,down,down,down,accept,down,accept,back", "");
+    wait_log(&mut r, "act Back -> home", 40);
+    let lib = std::fs::read_to_string(r.data.join("library.json")).unwrap();
+    assert!(
+        lib.contains("\"ultra\": true") || lib.contains("\"ultra\":true"),
+        "{lib}"
+    );
+    assert!(
+        !cfg_of(&r).contains("ultra = true"),
+        "o global não muda\n{}",
+        cfg_of(&r)
+    );
+}
+
 #[test]
 fn e2e_ps2_without_bios_aurora_asks_and_never_opens_the_emulator() {
     if skip() {

@@ -207,6 +207,20 @@ If RPCS3 does not have firmware yet, Aurora downloads the official package from 
 
 In **Settings** (or in each game's options) choose the emulator's default, the console's native resolution, 720p, 1080p, 2K or 4K. Each emulator has its own steps, so the value applied is the closest one; on Xbox 360, 2K uses the same as 1080p. shadPS4 and mGBA have no such setting through Aurora.
 
+**Ultra performance mode** (Settings, or a game's own graphics options) is meant for weak PCs. It trades picture quality for speed: native resolution (below native on PS3 and Switch), VSync off, the emulator process gets a higher priority, and each emulator gets its lighter options:
+
+| Emulator | What changes |
+|---|---|
+| PCSX2 (PS2) | EE cycle rate -1 and cycle skip 1, multithreaded VU1 (4+ threads), basic blending, unsynchronized GPU readbacks, no filtering extras |
+| DuckStation (PS1) | No MSAA, nearest texture filtering, no PGXP |
+| PPSSPP (PSP) | Frame skipping, no anisotropic filtering or texture upscaling |
+| Dolphin (GameCube/Wii) | Skips drawing while shaders compile, no MSAA/SSAA, unscaled EFB copies |
+| RPCS3 (PS3) | 50% resolution scale, no MSAA, async shader recompiler |
+| Project64 (N64) | GLideN64 at native resolution |
+| Azahar (3DS), melonDS (DS), Flycast (Dreamcast), Vita3K | Lighter renderer and shader options |
+
+Mega Drive, SNES, NES and Game Boy emulators are already light. Speed tricks can cause visual glitches or uneven motion in some games (above all on PS2): turn the mode off for that game, and Aurora puts the emulator's previous values back. It does not make a PC that is too weak run every game at full speed.
+
 **Show FPS, CPU, GPU and memory in game** puts a panel in the corner of the screen. FPS is the number of frames delivered to the screen (limited to the monitor's refresh rate).
 
 **Flickering screen on some notebooks:** Aurora makes the full-screen game window 2 pixels taller than the screen (clipped, nothing shows outside it) so the graphics driver does not switch it to exclusive full screen. This is automatic. Nintendo 64 games use the GLideN64 video plugin that ships with Project64, which shows only finished frames, unless you chose another video plugin yourself.

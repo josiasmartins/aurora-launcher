@@ -70,6 +70,7 @@ pub(crate) enum Item {
     Stats,
     Cover3d,
     GameMusic,
+    GfxUltra,
     GfxScale,
     GfxBackend,
     GfxVsync,
