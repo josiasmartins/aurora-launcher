@@ -143,9 +143,8 @@ pub(crate) const SETTINGS: [(&str, &[(&str, &str)]); 4] = [
         "Imagem e som",
         &[
             ("Aumentar a resolução", "720p, 1080p, 2K ou 4K"),
-            ("Modo ultra desempenho", "para PC fraco"),
-            ("Renderizador", "Vulkan, DirectX ou OpenGL"),
-            ("VSync", "ligar ou desligar"),
+            ("Modo ultra desempenho", "PC fraco; vem desligado"),
+            ("Renderizador e VSync", "Vulkan, DirectX, OpenGL"),
             ("FPS, CPU, GPU e memória", "mostrar no jogo"),
             ("Tela cheia", "nos jogos e no Aurora"),
             ("Capas em 3D", "ligar ou desligar"),
@@ -413,6 +412,13 @@ mod tests {
         for r in ["720p", "1080p", "2K", "4K"] {
             assert!(what.contains(r), "{r}");
         }
+    }
+
+    #[test]
+    fn the_tour_presents_the_ultra_performance_mode() {
+        assert!(SETTINGS[0].1.iter().any(|(n, _)| *n == "Modo ultra desempenho"));
+        // as duas listas da esquerda dividem a coluna: com mais linhas, os pontos da página passam por cima
+        assert!(SETTINGS[0].1.len() + SETTINGS[1].1.len() <= 10);
     }
 
     #[test]

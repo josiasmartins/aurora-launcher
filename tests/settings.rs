@@ -299,6 +299,35 @@ fn e2e_ultra_mode_is_turned_on_in_settings_and_the_ps2_game_opens_light() {
 }
 
 #[test]
+fn e2e_turning_ultra_mode_off_puts_the_ps2_settings_back() {
+    if skip() {
+        return;
+    }
+    let mut r = ps2_ready("ultraback", "accept", "\n[gfx_global]\nultra = true\n");
+    wait_log(&mut r, "exited after", 40);
+    let ini = r.data.join("emulators/pcsx2/inis/PCSX2.ini");
+    assert!(std::fs::read_to_string(&ini).unwrap().contains("EECycleRate = -1"));
+    // abre a Aurora de novo, desliga nas Configurações e joga
+    let _ = r.child.kill();
+    let _ = r.child.wait();
+    std::fs::remove_file(r.data.join("debug.log")).unwrap();
+    r.child = spawn(&r.data, "settings,to:ultra desempenho,accept,back,accept");
+    let log = wait_log(&mut r, "exited after", 40);
+    assert!(!log.contains("ultra:"), "{log}");
+    assert!(cfg_of(&r).contains("ultra = false"), "{}", cfg_of(&r));
+    let t = std::fs::read_to_string(&ini).unwrap();
+    for key in [
+        "EECycle",
+        "HWDownloadMode",
+        "upscale_multiplier",
+        "VsyncEnable",
+        "WarnAboutUnsafeSettings",
+    ] {
+        assert!(!t.contains(key), "{key} ficou depois de desligar\n{t}");
+    }
+}
+
+#[test]
 fn e2e_without_ultra_mode_the_ps2_speed_settings_are_left_alone() {
     if skip() {
         return;

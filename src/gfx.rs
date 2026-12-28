@@ -821,14 +821,20 @@ pub fn apply(emu: &str, exe: &Path, g: &Gfx, saved: &mut Saved) -> Result<usize,
                     n += 1;
                     continue;
                 }
-                Some(o) => o.clone(),
+                // devolvido uma vez, o valor volta a ser de quem usa: a Aurora não o reescreve mais
+                Some(_) => {
+                    n += 1;
+                    store.remove(&id).unwrap_or_default()
+                }
                 None => continue,
             },
         };
         // Para restaurar, o valor original já vem sem aspas.
         match patch_text(&text, &s, &newval) {
             Some((nt, old)) => {
-                store.entry(id).or_insert(old.clone());
+                if s.val.is_some() {
+                    store.entry(id).or_insert(old.clone());
+                }
                 if old != newval {
                     n += 1;
                 }
@@ -1183,6 +1189,33 @@ mod tests {
         apply("melonds", &exe, &ultra(), &mut Saved::default()).unwrap();
         let t = std::fs::read_to_string(&toml).unwrap();
         assert!(t.contains("Renderer = 0") && t.contains("[JIT]\nEnable = true"), "{t}");
+        let _ = std::fs::remove_dir_all(exe.parent().unwrap());
+    }
+
+    #[test]
+    fn ultra_is_off_until_someone_turns_it_on() {
+        assert!(!Gfx::default().ultra);
+        assert!(!crate::config::Config::default().gfx_global.ultra);
+        // configuração gravada por uma versão anterior, sem a opção
+        assert!(!serde_json::from_str::<Gfx>(r#"{"res":1080}"#).unwrap().ultra);
+    }
+
+    #[test]
+    fn once_given_back_a_value_belongs_to_the_user_again() {
+        let (exe, ini) = emulator_with("pcsx2-back", "inis/PCSX2.ini", "[EmuCore/GS]\nTriFilter = -1\n");
+        let mut saved = Saved::default();
+        let line = |t: &str| std::fs::read_to_string(&ini).unwrap().lines().any(|l| l == t);
+        apply("pcsx2", &exe, &ultra(), &mut saved).unwrap();
+        apply("pcsx2", &exe, &Gfx::default(), &mut saved).unwrap();
+        assert!(line("TriFilter = -1"));
+        // o usuário muda no próprio emulador: a próxima abertura não desfaz
+        std::fs::write(&ini, "[EmuCore/GS]\nTriFilter = 2\n").unwrap();
+        apply("pcsx2", &exe, &Gfx::default(), &mut saved).unwrap();
+        assert!(line("TriFilter = 2"));
+        // ligando e desligando outra vez, volta o valor de agora, não o antigo
+        apply("pcsx2", &exe, &ultra(), &mut saved).unwrap();
+        apply("pcsx2", &exe, &Gfx::default(), &mut saved).unwrap();
+        assert!(line("TriFilter = 2"));
         let _ = std::fs::remove_dir_all(exe.parent().unwrap());
     }
 
